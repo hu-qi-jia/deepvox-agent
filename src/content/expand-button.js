@@ -18,6 +18,7 @@
   const HOST_STYLE_LABEL = 'display:inline-flex;align-items:center;margin-left:8px;vertical-align:middle;';
   const HOST_STYLE_ABOVE = 'display:flex;margin-bottom:4px;';
 
+  // iOS 风格的胶囊按钮：淡蓝底、蓝字，按下时轻微缩小；配色跟随系统浅色 / 深色外观。
   const SHADOW_CSS = `
     :host { all: initial; }
     button {
@@ -26,21 +27,26 @@
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      height: 20px;
-      padding: 0 8px;
-      border: 1px solid #d0d3d6;
-      border-radius: 4px;
-      background: #fff;
-      color: #1677ff;
-      font: 12px/1 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      height: 22px;
+      padding: 0 9px 0 7px;
+      border-radius: 11px;
+      background: rgba(0, 122, 255, .12);
+      color: #007AFF;
+      font: 500 12px/1 -apple-system, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Segoe UI", "Microsoft YaHei", sans-serif;
+      transition: background-color 120ms ease, transform 120ms ease, opacity 120ms ease;
       white-space: nowrap;
       cursor: pointer;
       user-select: none;
     }
-    button:hover { border-color: #1677ff; background: #f0f7ff; }
-    button:active { background: #e0effe; }
-    button:focus-visible { outline: 2px solid #1677ff; outline-offset: 1px; }
-    svg { width: 12px; height: 12px; flex: none; }
+    button:hover { background: rgba(0, 122, 255, .2); }
+    button:active { transform: scale(.95); opacity: .7; }
+    button:focus-visible { outline: 2px solid #007AFF; outline-offset: 2px; }
+    @media (prefers-color-scheme: dark) {
+      button { background: rgba(10, 132, 255, .24); color: #409CFF; }
+      button:hover { background: rgba(10, 132, 255, .36); }
+    }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+    svg { width: 11px; height: 11px; flex: none; }
   `;
 
   function createIcon(doc) {

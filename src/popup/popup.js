@@ -20,21 +20,31 @@
     addField: $('add-field'),
     known: $('known-fields'),
     diagnostics: $('diagnostics'),
+    pageUrl: $('page-url'),
     recheck: $('recheck'),
     status: $('save-status'),
   };
 
   const STATUS_TEXT = { ok: '已找到', hidden: '未展开', missing: '未找到', changed: '结构不符' };
-  const STATUS_CLASS = { ok: 'ok', hidden: 'warn', missing: 'bad', changed: 'bad' };
+  const STATUS_CLASS = { ok: 'is-ok', hidden: 'is-warn', missing: 'is-bad', changed: 'is-bad' };
 
   let config = null;
   let statusTimer = null;
 
-  function flash(text) {
+  function el(tagName, className, text) {
+    const node = document.createElement(tagName);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function flash(text, isError) {
     els.status.textContent = text;
+    els.status.classList.toggle('is-error', !!isError);
+    els.status.classList.add('is-shown');
     clearTimeout(statusTimer);
     statusTimer = setTimeout(() => {
-      els.status.textContent = '';
+      els.status.classList.remove('is-shown');
     }, 1600);
   }
 
@@ -50,31 +60,24 @@
   function renderFields() {
     els.list.textContent = '';
     if (config.fields.length === 0) {
-      const li = document.createElement('li');
-      li.className = 'empty';
-      li.textContent = '白名单为空，页面上不会出现按钮';
-      els.list.appendChild(li);
+      els.list.appendChild(el('li', 'row row-empty', '白名单为空，页面上不会出现按钮'));
       return;
     }
     for (const id of config.fields) {
-      const li = document.createElement('li');
+      const li = el('li', 'row');
+      const main = el('div', 'row-main');
+      main.appendChild(el('span', 'row-label', fieldLabel(id)));
+      main.appendChild(el('code', 'row-sub', id));
 
-      const name = document.createElement('span');
-      name.className = 'field-name';
-      name.textContent = fieldLabel(id);
-
-      const code = document.createElement('code');
-      code.textContent = id;
-
-      const remove = document.createElement('button');
+      const remove = el('button', 'remove-btn', '移除');
       remove.type = 'button';
-      remove.className = 'link danger';
-      remove.textContent = '移除';
+      remove.setAttribute('aria-label', `移除 ${fieldLabel(id)}`);
       remove.addEventListener('click', () => {
         update({ fields: config.fields.filter((field) => field !== id) }, true);
       });
 
-      li.append(name, code, remove);
+      li.appendChild(main);
+      li.appendChild(remove);
       els.list.appendChild(li);
     }
   }
@@ -91,7 +94,7 @@
       flash('已保存');
       if (rediagnose) await runDiagnosis();
     } catch (error) {
-      flash('保存失败');
+      flash('保存失败', true);
       console.error('[呼入机器人助手] 保存配置失败：', error);
     }
   }
@@ -109,54 +112,36 @@
 
   function showDiagnosisMessage(text) {
     els.diagnostics.textContent = '';
-    const p = document.createElement('p');
-    p.className = 'hint';
-    p.textContent = text;
-    els.diagnostics.appendChild(p);
+    els.diagnostics.appendChild(el('div', 'row row-message', text));
   }
 
   function renderReport(report) {
-    els.diagnostics.textContent = '';
-
-    const url = document.createElement('p');
-    url.className = 'page-url';
-    url.textContent = report.url;
-    els.diagnostics.appendChild(url);
+    els.pageUrl.hidden = !report.url;
+    els.pageUrl.textContent = report.url || '';
 
     if (report.fields.length === 0) {
       showDiagnosisMessage('白名单为空，页面上不会出现按钮。');
       return;
     }
 
+    els.diagnostics.textContent = '';
     for (const field of report.fields) {
-      const row = document.createElement('div');
-      row.className = `diag-row ${STATUS_CLASS[field.status] || 'bad'}`;
+      const row = el('div', `row row-diag ${STATUS_CLASS[field.status] || 'is-bad'}`);
+      row.appendChild(el('span', 'diag-dot'));
 
-      const head = document.createElement('div');
-      head.className = 'diag-head';
+      const main = el('div', 'row-main');
+      main.appendChild(el('span', 'row-label', field.name));
+      if (field.name !== field.id) main.appendChild(el('code', 'row-sub', field.id));
+      if (field.reason) main.appendChild(el('span', 'row-note', field.reason));
+      row.appendChild(main);
 
-      const title = document.createElement('span');
-      title.className = 'diag-title';
-      title.textContent = field.name === field.id ? field.id : `${field.name} · ${field.id}`;
-
-      const badge = document.createElement('span');
-      badge.className = 'badge';
-      badge.textContent = STATUS_TEXT[field.status] || field.status;
-
-      head.append(title, badge);
-      row.appendChild(head);
-
-      if (field.reason) {
-        const reason = document.createElement('p');
-        reason.textContent = field.reason;
-        row.appendChild(reason);
-      }
-
+      row.appendChild(el('span', 'badge', STATUS_TEXT[field.status] || field.status));
       els.diagnostics.appendChild(row);
     }
   }
 
   async function runDiagnosis() {
+    els.pageUrl.hidden = true;
     showDiagnosisMessage('检测中…');
 
     let tab;

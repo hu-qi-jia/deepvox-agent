@@ -1,14 +1,16 @@
-// 全屏编辑弹窗（隔离世界）。
+// 全屏编辑弹窗（隔离世界）。视觉上是 iOS 风格：毛玻璃导航栏、分组卡片、胶囊按钮、警告框。
 //
 // 设计要点：
 // - 整个弹窗挂在一个 body 下的 Shadow DOM 宿主里：样式与页面隔离，页面的 React 重渲染碰不到它；
 //   关闭时把宿主整个移除，页面上不留任何痕迹。
 // - 打开时向页面桥接读字段值，转成显示文本（变量显示成 {{名称}}）放进文本域。
 // - 编辑由同步控制器（src/lib/sync-controller.js）负责：防抖、输入法、超限、失败重试都在那里。
-// - 关闭前先强制同步一次；还有未同步的改动（超限或失败）时要用户确认。
+// - 关闭前先强制同步一次；还有未同步的改动（超限或失败）时弹出警告框要用户确认。
 // - 键盘：Esc 请求关闭；Tab 在弹窗内的可聚焦元素之间循环，焦点不会跑到页面后面去。
 // - 滚轮 / 触摸滑动：不在文本域上的滚动事件一律拦掉，避免滚动页面背后的内容。
 // - 点遮罩不关闭（防误触丢内容）。
+//
+// 配色跟随系统的浅色 / 深色外观（prefers-color-scheme）。
 
 (function (root) {
   'use strict';
@@ -25,69 +27,149 @@
   const CSS = `
     :host { all: initial; }
     .pk-backdrop {
+      --pk-blue: #007AFF; --pk-green: #34C759; --pk-red: #FF3B30; --pk-orange: #FF9500;
+      --pk-label: #000; --pk-label-2: rgba(60, 60, 67, .6); --pk-label-3: rgba(60, 60, 67, .3);
+      --pk-bg: #F2F2F7; --pk-card: #FFF; --pk-separator: rgba(60, 60, 67, .29);
+      --pk-fill: rgba(120, 120, 128, .16); --pk-fill-2: rgba(120, 120, 128, .12);
+      --pk-nav: rgba(249, 249, 249, .82); --pk-alert: rgba(255, 255, 255, .86);
+      --pk-font: -apple-system, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Segoe UI", "Microsoft YaHei", sans-serif;
       position: fixed; inset: 0; z-index: 2147483647;
       display: flex; align-items: center; justify-content: center;
-      padding: 24px; box-sizing: border-box;
-      background: rgba(15, 23, 42, 0.45);
-      font: 14px/1.5 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-      color: #1f2329;
+      padding: 28px; box-sizing: border-box;
+      background: rgba(0, 0, 0, .4);
+      font: 15px/1.5 var(--pk-font);
+      color: var(--pk-label);
+      -webkit-font-smoothing: antialiased;
+    }
+    @media (prefers-color-scheme: dark) {
+      .pk-backdrop {
+        --pk-blue: #0A84FF; --pk-green: #30D158; --pk-red: #FF453A; --pk-orange: #FF9F0A;
+        --pk-label: #FFF; --pk-label-2: rgba(235, 235, 245, .6); --pk-label-3: rgba(235, 235, 245, .3);
+        --pk-bg: #1C1C1E; --pk-card: #2C2C2E; --pk-separator: rgba(84, 84, 88, .65);
+        --pk-fill: rgba(120, 120, 128, .36); --pk-fill-2: rgba(120, 120, 128, .24);
+        --pk-nav: rgba(28, 28, 30, .82); --pk-alert: rgba(44, 44, 46, .86);
+      }
     }
     .pk-sheet {
+      position: relative;
       display: flex; flex-direction: column;
-      width: min(1100px, 100%); height: min(860px, 100%);
-      background: #fff; border-radius: 12px; overflow: hidden;
-      box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+      width: min(1040px, 100%); height: min(840px, 100%);
+      background: var(--pk-bg);
+      border-radius: 22px;
+      box-shadow: 0 40px 90px rgba(0, 0, 0, .35), 0 0 0 .5px rgba(0, 0, 0, .1);
+      overflow: hidden;
+      animation: pk-sheet-in 320ms cubic-bezier(.32, .72, 0, 1);
     }
+    @keyframes pk-sheet-in {
+      from { opacity: 0; transform: translateY(24px) scale(.98); }
+      to { opacity: 1; transform: none; }
+    }
+    @keyframes pk-fade-in { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes pk-alert-in {
+      from { opacity: 0; transform: scale(1.08); }
+      to { opacity: 1; transform: none; }
+    }
+    @keyframes pk-pulse { 50% { opacity: .25; } }
+    @media (prefers-reduced-motion: reduce) {
+      .pk-sheet, .pk-confirm, .pk-alert { animation: none; }
+      .pk-status.pk-pending::before { animation: none; }
+    }
+
+    /* 导航栏：左边「关闭」，中间标题和计数，右边同步状态 */
     .pk-header {
-      display: flex; align-items: center; justify-content: space-between; gap: 16px;
-      padding: 14px 18px; border-bottom: 1px solid #e5e6eb;
+      flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px;
+      min-height: 56px; padding: 8px 12px; box-sizing: border-box;
+      background: var(--pk-nav);
+      -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: .5px solid var(--pk-separator);
     }
-    .pk-title-group { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
-    .pk-title { margin: 0; font-size: 16px; font-weight: 600; }
-    .pk-count { font-size: 12px; color: #8f959e; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .pk-count.pk-over { color: #d93026; }
-    .pk-btn {
-      flex: none; height: 30px; padding: 0 14px; border: 1px solid #d0d3d6; border-radius: 6px;
-      background: #fff; color: #1f2329; font: inherit; cursor: pointer;
+    .pk-nav-btn {
+      justify-self: start; height: 36px; padding: 0 10px; border: none; border-radius: 18px;
+      background: transparent; color: var(--pk-blue); font: 17px/1 var(--pk-font); cursor: pointer;
     }
-    .pk-btn:hover { border-color: #1677ff; color: #1677ff; }
-    .pk-btn:focus-visible { outline: 2px solid #1677ff; outline-offset: 1px; }
-    .pk-btn-danger { border-color: #d93026; color: #d93026; }
-    .pk-btn-danger:hover { border-color: #d93026; color: #d93026; background: #fff1f0; }
-    .pk-body { flex: 1; min-height: 0; display: flex; }
+    .pk-nav-btn:hover { background: var(--pk-fill-2); }
+    .pk-nav-btn:active { opacity: .4; }
+    .pk-nav-btn:focus-visible { outline: 2px solid var(--pk-blue); outline-offset: 1px; }
+    .pk-title-group { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+    .pk-title { margin: 0; font-size: 17px; font-weight: 600; line-height: 22px; }
+    .pk-count { font-size: 12px; line-height: 16px; color: var(--pk-label-2); font-variant-numeric: tabular-nums; }
+    .pk-count.pk-over { color: var(--pk-red); }
+    .pk-nav-status { justify-self: end; min-width: 0; display: flex; }
+    .pk-status {
+      display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; box-sizing: border-box;
+      max-width: 260px; border-radius: 13px;
+      font-size: 12px; font-weight: 500; color: var(--pk-green); background: rgba(52, 199, 89, .14);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .pk-status::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .pk-status.pk-pending { color: var(--pk-blue); background: rgba(0, 122, 255, .12); }
+    .pk-status.pk-pending::before { animation: pk-pulse 1s ease-in-out infinite; }
+    .pk-status.pk-bad { color: var(--pk-red); background: rgba(255, 59, 48, .12); }
+
+    /* 内容：一张分组卡片，里面是文本域 */
+    .pk-body { flex: 1; min-height: 0; display: flex; padding: 16px; box-sizing: border-box; }
+    .pk-card {
+      flex: 1; min-width: 0; display: flex;
+      background: var(--pk-card); border-radius: 14px;
+      box-shadow: 0 0 0 .5px var(--pk-separator);
+      overflow: hidden;
+    }
     .pk-editor {
       flex: 1; width: 100%; height: 100%; box-sizing: border-box;
       border: none; outline: none; resize: none; margin: 0; padding: 16px 18px;
-      font: 14px/1.75 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-      color: inherit; background: #fff;
+      background: transparent; color: var(--pk-label);
+      font: 15px/1.75 var(--pk-font);
       white-space: pre-wrap; overflow: auto; overscroll-behavior: contain; tab-size: 4;
     }
-    .pk-editor[readonly] { background: #fafbfc; }
+    .pk-editor[readonly] { color: var(--pk-label-2); }
     .pk-editor[hidden] { display: none; }
-    .pk-editor.pk-over { box-shadow: inset 0 0 0 2px rgba(217, 48, 38, 0.35); }
+    .pk-editor.pk-over { box-shadow: inset 0 0 0 2px rgba(255, 59, 48, .45); }
+    .pk-editor::selection { background: rgba(0, 122, 255, .25); }
     .pk-error {
       flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: 12px; padding: 24px; color: #646a73; text-align: center;
+      gap: 14px; padding: 24px; text-align: center; color: var(--pk-label-2);
     }
     .pk-error[hidden] { display: none; }
-    .pk-error p { margin: 0; }
+    .pk-error-text { margin: 0; font-size: 15px; }
+    .pk-btn {
+      height: 36px; padding: 0 18px; border: none; border-radius: 18px;
+      background: var(--pk-fill); color: var(--pk-blue); font: 500 15px/1 var(--pk-font); cursor: pointer;
+    }
+    .pk-btn:hover { background: var(--pk-fill); filter: brightness(.95); }
+    .pk-btn:active { opacity: .5; }
+    .pk-btn:focus-visible { outline: 2px solid var(--pk-blue); outline-offset: 2px; }
+
     .pk-warn {
-      margin: 0; padding: 8px 18px; font-size: 12px; color: #a86500;
-      background: #fff7e6; border-top: 1px solid #ffe1a8;
+      flex: none; margin: 0 16px 12px; padding: 9px 12px; border-radius: 10px;
+      font-size: 13px; line-height: 18px; color: var(--pk-orange); background: rgba(255, 149, 0, .12);
     }
     .pk-warn[hidden] { display: none; }
+    .pk-footer { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 20px 12px; font-size: 12px; color: var(--pk-label-3); }
+
+    /* 警告框：叠在弹窗上的 iOS 风格确认框 */
     .pk-confirm {
-      display: flex; align-items: center; justify-content: space-between; gap: 16px;
-      padding: 10px 18px; background: #fff1f0; border-top: 1px solid #ffccc7;
+      position: absolute; inset: 0; z-index: 2;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(0, 0, 0, .28);
+      animation: pk-fade-in 180ms ease-out;
     }
     .pk-confirm[hidden] { display: none; }
-    .pk-confirm p { margin: 0; font-size: 13px; color: #a8071a; }
-    .pk-confirm-actions { display: flex; gap: 8px; flex: none; }
-    .pk-footer {
-      display: flex; align-items: center; justify-content: space-between; gap: 16px;
-      padding: 10px 18px; border-top: 1px solid #e5e6eb; font-size: 12px; color: #8f959e;
+    .pk-alert {
+      width: min(300px, calc(100% - 48px)); border-radius: 16px; overflow: hidden; text-align: center;
+      background: var(--pk-alert);
+      -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, .25);
+      animation: pk-alert-in 260ms cubic-bezier(.32, .72, 0, 1);
     }
-    .pk-status.pk-bad { color: #d93026; }
+    .pk-alert-title { margin: 0; padding: 20px 20px 6px; font-size: 17px; font-weight: 600; line-height: 22px; }
+    .pk-alert-message { margin: 0; padding: 0 20px 18px; font-size: 13px; line-height: 18px; color: var(--pk-label-2); }
+    .pk-alert-actions { display: flex; flex-direction: column; border-top: .5px solid var(--pk-separator); }
+    .pk-alert-btn { height: 44px; border: none; background: transparent; color: var(--pk-blue); font: 17px/1 var(--pk-font); cursor: pointer; }
+    .pk-alert-btn + .pk-alert-btn { border-top: .5px solid var(--pk-separator); }
+    .pk-alert-btn:hover { background: var(--pk-fill-2); }
+    .pk-alert-btn:active { background: var(--pk-fill); }
+    .pk-alert-btn:focus-visible { outline: 2px solid var(--pk-blue); outline-offset: -3px; }
+    .pk-alert-btn-destructive { color: var(--pk-red); font-weight: 600; }
   `;
 
   /**
@@ -105,12 +187,17 @@
       return session !== null;
     }
 
-    function button(doc_, className, text) {
-      const el = doc_.createElement('button');
-      el.type = 'button';
-      el.className = className;
-      el.textContent = text;
-      return el;
+    function el(tagName, className, text) {
+      const node = doc.createElement(tagName);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function button(className, text) {
+      const node = el('button', className, text);
+      node.type = 'button';
+      return node;
     }
 
     function build(id) {
@@ -119,87 +206,83 @@
       host.style.cssText = HOST_STYLE;
       host.setAttribute('data-prompt-kit-field', id);
       const shadow = host.attachShadow({ mode: 'open' });
+      shadow.appendChild(el('style', '', CSS));
 
-      const style = doc.createElement('style');
-      style.textContent = CSS;
-
-      const backdrop = doc.createElement('div');
-      backdrop.className = 'pk-backdrop';
-
-      const sheet = doc.createElement('div');
-      sheet.className = 'pk-sheet';
+      const backdrop = el('div', 'pk-backdrop');
+      const sheet = el('div', 'pk-sheet');
       sheet.setAttribute('role', 'dialog');
       sheet.setAttribute('aria-modal', 'true');
       sheet.setAttribute('aria-labelledby', 'pk-title');
 
-      const header = doc.createElement('header');
-      header.className = 'pk-header';
-      const titleGroup = doc.createElement('div');
-      titleGroup.className = 'pk-title-group';
-      const title = doc.createElement('h2');
+      // 导航栏
+      const header = el('header', 'pk-header');
+      const closeButton = button('pk-nav-btn pk-close', '关闭');
+      const titleGroup = el('div', 'pk-title-group');
+      const title = el('h2', 'pk-title', PromptFields.fieldLabel(id));
       title.id = 'pk-title';
-      title.className = 'pk-title';
-      title.textContent = PromptFields.fieldLabel(id);
-      const count = doc.createElement('span');
-      count.className = 'pk-count';
+      const count = el('span', 'pk-count');
       titleGroup.appendChild(title);
       titleGroup.appendChild(count);
-      const closeButton = button(doc, 'pk-btn', '关闭');
-      header.appendChild(titleGroup);
+      const navStatus = el('div', 'pk-nav-status');
+      const status = el('span', 'pk-status');
+      status.setAttribute('role', 'status');
+      navStatus.appendChild(status);
       header.appendChild(closeButton);
+      header.appendChild(titleGroup);
+      header.appendChild(navStatus);
 
-      const body = doc.createElement('div');
-      body.className = 'pk-body';
-      const editor = doc.createElement('textarea');
-      editor.className = 'pk-editor';
+      // 内容卡片
+      const body = el('div', 'pk-body');
+      const card = el('div', 'pk-card');
+      const editor = el('textarea', 'pk-editor');
       editor.readOnly = true;
       editor.spellcheck = false;
       editor.setAttribute('aria-label', '字段内容');
       editor.value = '加载中…';
-      const errorBox = doc.createElement('div');
-      errorBox.className = 'pk-error';
+      const errorBox = el('div', 'pk-error');
       errorBox.hidden = true;
-      const errorText = doc.createElement('p');
-      const retryButton = button(doc, 'pk-btn', '重试');
+      const errorText = el('p', 'pk-error-text');
+      const retryButton = button('pk-btn pk-retry', '重试');
       errorBox.appendChild(errorText);
       errorBox.appendChild(retryButton);
-      body.appendChild(editor);
-      body.appendChild(errorBox);
+      card.appendChild(editor);
+      card.appendChild(errorBox);
+      body.appendChild(card);
 
-      const warn = doc.createElement('p');
-      warn.className = 'pk-warn';
+      const warn = el('p', 'pk-warn');
       warn.hidden = true;
 
-      const confirm = doc.createElement('div');
-      confirm.className = 'pk-confirm';
-      confirm.hidden = true;
-      const confirmText = doc.createElement('p');
-      const confirmActions = doc.createElement('div');
-      confirmActions.className = 'pk-confirm-actions';
-      const stayButton = button(doc, 'pk-btn', '继续编辑');
-      const discardButton = button(doc, 'pk-btn pk-btn-danger', '放弃改动并关闭');
-      confirmActions.appendChild(stayButton);
-      confirmActions.appendChild(discardButton);
-      confirm.appendChild(confirmText);
-      confirm.appendChild(confirmActions);
+      const footer = el('footer', 'pk-footer');
+      footer.appendChild(el('span', 'pk-hint', 'Esc 关闭'));
 
-      const footer = doc.createElement('footer');
-      footer.className = 'pk-footer';
-      const status = doc.createElement('span');
-      status.className = 'pk-status';
-      const hint = doc.createElement('span');
-      hint.className = 'pk-hint';
-      hint.textContent = 'Esc 关闭';
-      footer.appendChild(status);
-      footer.appendChild(hint);
+      // 警告框
+      const confirm = el('div', 'pk-confirm');
+      confirm.hidden = true;
+      confirm.setAttribute('role', 'alertdialog');
+      confirm.setAttribute('aria-modal', 'true');
+      confirm.setAttribute('aria-labelledby', 'pk-alert-title');
+      confirm.setAttribute('aria-describedby', 'pk-alert-message');
+      const alertBox = el('div', 'pk-alert');
+      const alertTitle = el('h3', 'pk-alert-title', '放弃未同步的改动？');
+      alertTitle.id = 'pk-alert-title';
+      const confirmText = el('p', 'pk-alert-message');
+      confirmText.id = 'pk-alert-message';
+      const alertActions = el('div', 'pk-alert-actions');
+      const stayButton = button('pk-alert-btn pk-stay', '继续编辑');
+      const discardButton = button('pk-alert-btn pk-alert-btn-destructive pk-discard', '放弃改动并关闭');
+      alertActions.appendChild(stayButton);
+      alertActions.appendChild(discardButton);
+      alertBox.appendChild(alertTitle);
+      alertBox.appendChild(confirmText);
+      alertBox.appendChild(alertActions);
+      confirm.appendChild(alertBox);
 
       sheet.appendChild(header);
       sheet.appendChild(body);
       sheet.appendChild(warn);
-      sheet.appendChild(confirm);
       sheet.appendChild(footer);
+      sheet.appendChild(confirm);
       backdrop.appendChild(sheet);
-      shadow.appendChild(style);
       shadow.appendChild(backdrop);
 
       return {
@@ -245,8 +328,9 @@
       ui.count.textContent = '';
       ui.count.classList.remove('pk-over');
       ui.editor.classList.remove('pk-over');
-      ui.status.classList.remove('pk-bad');
       ui.status.textContent = '';
+      ui.status.title = '';
+      ui.status.classList.remove('pk-bad', 'pk-pending');
     }
 
     function showError(message) {
@@ -257,6 +341,9 @@
       ui.errorText.textContent = `读取失败：${message}`;
       ui.count.textContent = '';
       ui.status.textContent = '读取失败';
+      ui.status.title = ui.status.textContent;
+      ui.status.classList.add('pk-bad');
+      ui.status.classList.remove('pk-pending');
     }
 
     function hideConfirm(ui) {
@@ -270,11 +357,15 @@
       const bad = over || state.status === 'error';
       ui.count.classList.toggle('pk-over', overLimit);
       ui.editor.classList.toggle('pk-over', overLimit);
+
+      let text = '已同步';
+      if (over) text = '超出上限，未同步';
+      else if (state.status === 'error') text = `同步失败：${state.error}`;
+      else if (state.status === 'pending') text = '同步中…';
+      ui.status.textContent = text;
+      ui.status.title = text;
       ui.status.classList.toggle('pk-bad', bad);
-      if (over) ui.status.textContent = '超出上限，未同步到页面';
-      else if (state.status === 'error') ui.status.textContent = `同步失败：${state.error}`;
-      else if (state.status === 'pending') ui.status.textContent = '同步中…';
-      else ui.status.textContent = '已同步';
+      ui.status.classList.toggle('pk-pending', state.status === 'pending');
 
       ui.warn.hidden = state.unknown.length === 0;
       ui.warn.textContent = state.unknown.length
@@ -326,12 +417,13 @@
       };
       const win = doc.defaultView;
       const hasWin = !!win && typeof win.addEventListener === 'function' && typeof win.removeEventListener === 'function';
+      const hasDocEvents = typeof doc.addEventListener === 'function' && typeof doc.removeEventListener === 'function';
 
       ui.editor.addEventListener('input', onInput);
       ui.editor.addEventListener('compositionstart', onCompositionStart);
       ui.editor.addEventListener('compositionend', onCompositionEnd);
       if (hasWin) win.addEventListener('blur', onBlur);
-      if (typeof doc.addEventListener === 'function') doc.addEventListener('visibilitychange', onVisibility);
+      if (hasDocEvents) doc.addEventListener('visibilitychange', onVisibility);
 
       ui.stopEditing = () => {
         controller.destroy();
@@ -339,7 +431,7 @@
         ui.editor.removeEventListener('compositionstart', onCompositionStart);
         ui.editor.removeEventListener('compositionend', onCompositionEnd);
         if (hasWin) win.removeEventListener('blur', onBlur);
-        if (typeof doc.removeEventListener === 'function') doc.removeEventListener('visibilitychange', onVisibility);
+        if (hasDocEvents) doc.removeEventListener('visibilitychange', onVisibility);
       };
 
       controller.start(display, used);
@@ -369,10 +461,15 @@
     function trapFocus(event) {
       const ui = session;
       if (!ui) return;
-      const focusables = [ui.closeButton];
-      if (!ui.editor.hidden) focusables.push(ui.editor);
-      if (!ui.errorBox.hidden) focusables.push(ui.retryButton);
-      if (!ui.confirm.hidden) focusables.push(ui.stayButton, ui.discardButton);
+      const focusables = [];
+      if (!ui.confirm.hidden) {
+        // 警告框打开时只在它的按钮之间循环。
+        focusables.push(ui.stayButton, ui.discardButton);
+      } else {
+        focusables.push(ui.closeButton);
+        if (!ui.editor.hidden) focusables.push(ui.editor);
+        if (!ui.errorBox.hidden) focusables.push(ui.retryButton);
+      }
       const last = focusables.length - 1;
       const index = focusables.indexOf(ui.shadow.activeElement);
       if (event.shiftKey) {
@@ -454,6 +551,10 @@
         hideConfirm(ui);
         ui.editor.focus();
       };
+      const onConfirmMouseDown = (event) => {
+        // 点警告框外面也不关闭，只是不让焦点跑掉。
+        if (event.target === ui.confirm) event.preventDefault();
+      };
       const win = doc.defaultView;
       const canCapture = !!win && typeof win.addEventListener === 'function' && typeof win.removeEventListener === 'function';
 
@@ -469,6 +570,7 @@
       ui.retryButton.addEventListener('click', load);
       ui.stayButton.addEventListener('click', onStay);
       ui.discardButton.addEventListener('click', close);
+      ui.confirm.addEventListener('mousedown', onConfirmMouseDown);
       ui.cleanup = () => {
         ui.backdrop.removeEventListener('keydown', onKeydown);
         ui.backdrop.removeEventListener('wheel', onScroll);
@@ -482,6 +584,7 @@
         ui.retryButton.removeEventListener('click', load);
         ui.stayButton.removeEventListener('click', onStay);
         ui.discardButton.removeEventListener('click', close);
+        ui.confirm.removeEventListener('mousedown', onConfirmMouseDown);
       };
 
       doc.body.appendChild(ui.host);

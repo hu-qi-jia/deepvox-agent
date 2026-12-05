@@ -49,33 +49,33 @@ function setup({ read = READ_OK } = {}) {
   return { doc, clock, io, modal };
 }
 
-/** 从假页面里把弹窗的各个元素找出来；没有弹窗时返回 null。 */
+/** 从假页面里把弹窗的各个元素找出来（按类名）；没有弹窗时返回 null。 */
 function uiOf(doc) {
   const host = doc.body.children.find((child) => child.id === HOST_ID);
   if (!host) return null;
-  const backdrop = host.shadowRoot.children[1];
+  const shadow = host.shadowRoot;
+  const backdrop = shadow.children[1];
   const sheet = backdrop.children[0];
-  const [header, body, warn, confirm, footer] = sheet.children;
-  const titleGroup = header.children[0];
+  const q = (selector) => sheet.querySelector(selector);
   return {
     host,
-    shadow: host.shadowRoot,
+    shadow,
     backdrop,
     sheet,
-    title: titleGroup.children[0],
-    count: titleGroup.children[1],
-    closeButton: header.children[1],
-    editor: body.children[0],
-    errorBox: body.children[1],
-    errorText: body.children[1].children[0],
-    retryButton: body.children[1].children[1],
-    warn,
-    confirm,
-    confirmText: confirm.children[0],
-    stayButton: confirm.children[1].children[0],
-    discardButton: confirm.children[1].children[1],
-    status: footer.children[0],
-    hint: footer.children[1],
+    title: q('.pk-title'),
+    count: q('.pk-count'),
+    closeButton: q('.pk-close'),
+    editor: q('.pk-editor'),
+    errorBox: q('.pk-error'),
+    errorText: q('.pk-error-text'),
+    retryButton: q('.pk-retry'),
+    warn: q('.pk-warn'),
+    confirm: q('.pk-confirm'),
+    confirmText: q('.pk-alert-message'),
+    stayButton: q('.pk-stay'),
+    discardButton: q('.pk-discard'),
+    status: q('.pk-status'),
+    hint: q('.pk-hint'),
   };
 }
 
@@ -342,7 +342,8 @@ test('超限：标红提示、不写入；删减到上限内后恢复同步', as
   let ui = uiOf(doc);
 
   type(ui, 'abcdef');
-  assert.equal(ui.status.textContent, '超出上限，未同步到页面');
+  assert.equal(ui.status.textContent, '超出上限，未同步');
+  assert.equal(ui.status.title, '超出上限，未同步');
   assert.equal(ui.status.classList.contains('pk-bad'), true);
   assert.equal(ui.count.textContent, '6 / 5');
   assert.equal(ui.count.classList.contains('pk-over'), true);
@@ -598,7 +599,7 @@ test('读取失败时重试按钮也参与焦点循环', async () => {
   assert.equal(ui.shadow.activeElement, ui.retryButton);
 });
 
-test('确认条出现时，它的按钮也参与焦点循环', async () => {
+test('警告框打开时，Tab 只在它的两个按钮之间循环；点警告框外面不关闭', async () => {
   const { doc, modal } = setup({ read: { ...READ_OK, value: 'ab', counter: 2, max: 2 } });
   modal.open(FLOW);
   await flush();
@@ -608,19 +609,34 @@ test('确认条出现时，它的按钮也参与焦点循环', async () => {
   pressEsc(ui);
   await flush();
   assert.equal(ui.confirm.hidden, false);
+  assert.equal(ui.confirm.getAttribute('role'), 'alertdialog');
 
-  // 焦点在第一个（关闭按钮）上按 Shift+Tab：绕到最后一个（放弃改动）
+  // 焦点不在警告框里时，Tab 回到第一个按钮
   ui.closeButton.focus();
+  const tab = createEvent('keydown', { key: 'Tab', bubbles: true });
+  ui.closeButton.dispatchEvent(tab);
+  assert.equal(tab.defaultPrevented, true);
+  assert.equal(ui.shadow.activeElement, ui.stayButton);
+
+  // 最后一个按钮按 Tab：绕回第一个
+  ui.discardButton.focus();
+  const wrap = createEvent('keydown', { key: 'Tab', bubbles: true });
+  ui.discardButton.dispatchEvent(wrap);
+  assert.equal(wrap.defaultPrevented, true);
+  assert.equal(ui.shadow.activeElement, ui.stayButton);
+
+  // 第一个按钮按 Shift+Tab：绕到最后一个
   const shiftTab = createEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true });
-  ui.closeButton.dispatchEvent(shiftTab);
+  ui.stayButton.dispatchEvent(shiftTab);
   assert.equal(shiftTab.defaultPrevented, true);
   assert.equal(ui.shadow.activeElement, ui.discardButton);
 
-  // 焦点在最后一个上按 Tab：绕回第一个
-  const tab = createEvent('keydown', { key: 'Tab', bubbles: true });
-  ui.discardButton.dispatchEvent(tab);
-  assert.equal(tab.defaultPrevented, true);
-  assert.equal(ui.shadow.activeElement, ui.closeButton);
+  // 点警告框外面：不关闭，焦点不跑
+  const mousedown = createEvent('mousedown', { bubbles: true });
+  ui.confirm.dispatchEvent(mousedown);
+  assert.equal(mousedown.defaultPrevented, true);
+  assert.equal(modal.isOpen(), true);
+  assert.equal(ui.confirm.hidden, false);
 });
 
 test('滚动：不在编辑器上的滚轮 / 触摸滑动被拦掉', async () => {
