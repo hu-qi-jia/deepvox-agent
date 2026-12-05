@@ -1,19 +1,29 @@
-// Claude Code 直写用的字段表：场景表单里所有「单值文本」字段。
+// Claude Code 直写用的字段表：两套「单值文本」字段。
 //
-// 不含列表类控件（完成条件、场景红线、采集变量、意图调教、关联工具）——
-// 那些是「一行一条、可增删」的结构，不是整段文本。
+// - 场景字段（scene）：选中某个场景时表单里的字段
+// - 全局字段（global）：选中「全局配置」卡片时表单里的字段
 //
-// 上限来自页面自己的表单规则（2026-12-05 从页面脚本确认）：
+// 都不含列表类控件（完成条件、场景红线、采集变量、意图调教、交接分组、满意度按键规则）、
+// 数字输入框和下拉框——那些不是「整段文本」。
+//
+// 场景字段的上限来自页面自己的表单规则（2026-12-05 从页面脚本确认）：
 // knowledge / systemPrompt 20000，processFlow 4000，boundaryConditions 500，
 // entryIntentDesc / completionGoalDesc 500，dialoguePrinciples / expressionConstraints 200，
 // emotionGuide 150，completeTextPolicy 120，sceneName 20，roleExtension / 正例 / 反例 50。
+//
+// 全局字段的上限同样来自页面脚本和 DOM 的 maxlength（2026-12-05 实测）：
+// roleAndStyle.name 30，styleDesc 60，greeting 500，firstTokenTimeoutText 200，
+// handoffText / hangupText 60，沉默提醒话术 40，沉默超限话术 60，满意度评价话术 500，
+// 全局覆盖的四个富文本与场景版一致（200 / 200 / 150 / 120）；
+// 智能承接的生成要求 / 表达风格 / 内容约束没有 maxlength，页面规则是 1000。
+// 两个「智能提示词」页面不校验长度，max 记为 null（不拦）。
 //
 // 不碰 DOM、不碰 chrome.*：内容脚本、MCP 服务器和 node 测试共用。
 
 (function (root) {
   'use strict';
 
-  const FIELDS = Object.freeze(
+  const SCENE_FIELDS = Object.freeze(
     [
       { id: 'sceneName', label: '场景名称', kind: 'input', max: 20 },
       { id: 'entryIntentDesc', label: '场景意图', kind: 'textarea', max: 500 },
@@ -32,24 +42,99 @@
     ].map((item) => Object.freeze(item)),
   );
 
-  const byId = new Map(FIELDS.map((field) => [field.id, field]));
+  // 只存在于接口里、页面上是列表控件的字段：跨场景读写用，不参与当前页面表单写入。
+  const SCENE_API_FIELDS = Object.freeze(
+    [{ id: 'completionConfig_criteria', label: '完成条件', kind: 'list', max: null }].map((item) => Object.freeze(item)),
+  );
+
+  const GLOBAL_FIELDS = Object.freeze(
+    [
+      { id: 'roleAndStyle_name', label: '角色名称', kind: 'input', max: 30 },
+      { id: 'roleAndStyle_styleDesc', label: '话术风格', kind: 'textarea', max: 60 },
+      { id: 'greeting', label: '开场白话术', kind: 'textarea', max: 500 },
+      { id: 'fallback_firstTokenTimeoutText', label: '模型异常兜底话术', kind: 'textarea', max: 200 },
+      { id: 'fallback_handoffText', label: '转人工话术', kind: 'input', max: 60 },
+      { id: 'fallback_hangupText', label: '挂断话术', kind: 'input', max: 60 },
+      { id: 'silenceReminder_texts_0', label: '沉默提醒话术', kind: 'input', max: 40 },
+      { id: 'silenceReminder_exceedText', label: '沉默超限话术', kind: 'input', max: 60 },
+      { id: 'silenceReminder_intelligentPrompt', label: '沉默提醒智能提示词', kind: 'textarea', max: null },
+      { id: 'silenceReminder_exceedIntelligentPrompt', label: '沉默超时智能提示词', kind: 'textarea', max: null },
+      { id: 'satisfactionSurvey_inviteText', label: '满意度评价话术', kind: 'textarea', max: 500 },
+      { id: 'roleAndStyle_dialoguePrinciples', label: '对话原则', kind: 'rich', max: 200 },
+      { id: 'roleAndStyle_expressionConstraints', label: '表达约束', kind: 'rich', max: 200 },
+      { id: 'roleAndStyle_emotionGuide', label: '情绪基线', kind: 'rich', max: 150 },
+      { id: 'roleAndStyle_completeTextPolicy', label: '完成话术策略', kind: 'rich', max: 120 },
+      { id: 'roleAndStyle_bridge_strategy_fallbackText', label: '兜底承接语', kind: 'input', max: 20 },
+      { id: 'roleAndStyle_bridge_custom_normal_requirements', label: '生成要求（常规）', kind: 'textarea', max: 1000 },
+      { id: 'roleAndStyle_bridge_custom_normal_style', label: '表达风格（常规）', kind: 'textarea', max: 1000 },
+      { id: 'roleAndStyle_bridge_custom_normal_constraints', label: '内容约束（常规）', kind: 'textarea', max: 1000 },
+      { id: 'roleAndStyle_bridge_custom_rich_requirements', label: '生成要求（富文本）', kind: 'textarea', max: 1000 },
+      { id: 'roleAndStyle_bridge_custom_rich_style', label: '表达风格（富文本）', kind: 'textarea', max: 1000 },
+      { id: 'roleAndStyle_bridge_custom_rich_constraints', label: '内容约束（富文本）', kind: 'textarea', max: 1000 },
+    ].map((item) => Object.freeze(item)),
+  );
+
   const normalize = (text) => String(text === null || text === undefined ? '' : text).replace(/\s+/g, '').toLowerCase();
-  const byLabel = new Map(FIELDS.map((field) => [normalize(field.label), field]));
+
+  function indexOf(fields) {
+    const byId = new Map();
+    const byLabel = new Map();
+    for (const field of fields) {
+      byId.set(field.id, field);
+      byLabel.set(normalize(field.label), field);
+    }
+    return { byId, byLabel };
+  }
+
+  const INDEXES = Object.freeze({
+    scene: Object.freeze(indexOf(SCENE_FIELDS)),
+    global: Object.freeze(indexOf(GLOBAL_FIELDS)),
+    sceneApi: Object.freeze(indexOf(SCENE_API_FIELDS)),
+  });
+
+  /** 当前目标对应的字段表：'scene'（默认）或 'global'。 */
+  function tableFor(target) {
+    return target === 'global' ? GLOBAL_FIELDS : SCENE_FIELDS;
+  }
 
   /** 字段 id 或中文名 → 字段定义；认不出来返回 null。「专家 Prompt」的空格不敏感。 */
-  function resolve(input) {
+  function resolve(input, target) {
     const key = String(input === null || input === undefined ? '' : input).trim();
     if (!key) return null;
-    if (byId.has(key)) return byId.get(key);
-    return byLabel.get(normalize(key)) || null;
+    const index = INDEXES[target === 'global' ? 'global' : 'scene'];
+    return index.byId.get(key) || index.byLabel.get(normalize(key)) || null;
   }
 
-  function labelOf(id) {
-    const field = byId.get(id);
-    return field ? field.label : id;
+  /** 不区分目标，两套表里任一个认出来就算数（服务器只用它做「字段名不认识」的早检查）。 */
+  function resolveAny(input) {
+    return resolve(input, 'scene') || resolve(input, 'global');
   }
 
-  const api = { FIELDS, resolve, labelOf, normalize };
+  /** 跨场景接口用的字段：14 个文本字段 + 列表类（完成条件）。 */
+  function resolveSceneApi(input) {
+    const key = String(input === null || input === undefined ? '' : input).trim();
+    if (!key) return null;
+    return INDEXES.scene.byId.get(key) || INDEXES.scene.byLabel.get(normalize(key)) || INDEXES.sceneApi.byId.get(key) || INDEXES.sceneApi.byLabel.get(normalize(key)) || null;
+  }
+
+  function labelOf(id, target) {
+    const fields = tableFor(target);
+    for (const field of fields) if (field.id === id) return field.label;
+    return id;
+  }
+
+  const api = {
+    SCENE_FIELDS,
+    SCENE_API_FIELDS,
+    GLOBAL_FIELDS,
+    FIELDS: SCENE_FIELDS,
+    tableFor,
+    resolve,
+    resolveAny,
+    resolveSceneApi,
+    labelOf,
+    normalize,
+  };
 
   if (typeof module === 'object' && module.exports) {
     module.exports = api;

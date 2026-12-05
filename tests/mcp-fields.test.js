@@ -57,3 +57,84 @@ test('字段名回查', () => {
   assert.equal(labelOf('sceneName'), '场景名称');
   assert.equal(labelOf('unknown'), 'unknown');
 });
+
+const { GLOBAL_FIELDS, tableFor, resolveAny } = require('../src/lib/mcp-fields.js');
+
+test('全局配置字段表覆盖 22 个单值文本字段', () => {
+  assert.equal(GLOBAL_FIELDS.length, 22);
+  const ids = GLOBAL_FIELDS.map((field) => field.id);
+  assert.equal(new Set(ids).size, ids.length, '字段 id 重复');
+  for (const id of [
+    'roleAndStyle_name',
+    'roleAndStyle_styleDesc',
+    'greeting',
+    'fallback_firstTokenTimeoutText',
+    'fallback_handoffText',
+    'fallback_hangupText',
+    'silenceReminder_texts_0',
+    'silenceReminder_exceedText',
+    'silenceReminder_intelligentPrompt',
+    'silenceReminder_exceedIntelligentPrompt',
+    'satisfactionSurvey_inviteText',
+    'roleAndStyle_dialoguePrinciples',
+    'roleAndStyle_expressionConstraints',
+    'roleAndStyle_emotionGuide',
+    'roleAndStyle_completeTextPolicy',
+    'roleAndStyle_bridge_strategy_fallbackText',
+    'roleAndStyle_bridge_custom_normal_requirements',
+    'roleAndStyle_bridge_custom_normal_style',
+    'roleAndStyle_bridge_custom_normal_constraints',
+    'roleAndStyle_bridge_custom_rich_requirements',
+    'roleAndStyle_bridge_custom_rich_style',
+    'roleAndStyle_bridge_custom_rich_constraints',
+  ]) {
+    assert.ok(ids.includes(id), `缺少字段 ${id}`);
+  }
+});
+
+test('全局字段上限和页面一致，未校验长度的记为 null', () => {
+  const max = Object.fromEntries(GLOBAL_FIELDS.map((field) => [field.id, field.max]));
+  assert.equal(max.roleAndStyle_name, 30);
+  assert.equal(max.roleAndStyle_styleDesc, 60);
+  assert.equal(max.greeting, 500);
+  assert.equal(max.fallback_firstTokenTimeoutText, 200);
+  assert.equal(max.silenceReminder_texts_0, 40);
+  assert.equal(max.satisfactionSurvey_inviteText, 500);
+  assert.equal(max.roleAndStyle_dialoguePrinciples, 200);
+  assert.equal(max.roleAndStyle_emotionGuide, 150);
+  assert.equal(max.roleAndStyle_bridge_custom_normal_requirements, 1000);
+  assert.equal(max.silenceReminder_intelligentPrompt, null);
+});
+
+test('同名标签按目标解析到各自的 id', () => {
+  assert.equal(resolve('对话原则', 'scene').id, 'promptConfig_dialoguePrinciples');
+  assert.equal(resolve('对话原则', 'global').id, 'roleAndStyle_dialoguePrinciples');
+  assert.equal(resolve('完成话术策略', 'scene').id, 'completionConfig_completeTextPolicy');
+  assert.equal(resolve('完成话术策略', 'global').id, 'roleAndStyle_completeTextPolicy');
+  assert.equal(resolve('情绪基线', 'global').id, 'roleAndStyle_emotionGuide');
+  assert.equal(resolve('情绪基线', 'scene'), null);
+  assert.equal(resolve('开场白话术', 'scene'), null);
+  assert.equal(resolve('开场白话术', 'global').id, 'greeting');
+  assert.equal(tableFor('global'), GLOBAL_FIELDS);
+  assert.equal(tableFor('scene'), FIELDS);
+  assert.equal(tableFor(undefined), FIELDS);
+});
+
+test('resolveAny 两套表都能认，服务器早检查用', () => {
+  assert.equal(resolveAny('开场白话术').id, 'greeting');
+  assert.equal(resolveAny('场景知识').id, 'promptConfig_knowledge');
+  assert.equal(resolveAny('不存在的'), null);
+  assert.equal(labelOf('greeting', 'global'), '开场白话术');
+});
+
+const { resolveSceneApi, SCENE_API_FIELDS } = require('../src/lib/mcp-fields.js');
+
+test('跨场景接口字段：完成条件是列表，只走接口不走页面表单', () => {
+  assert.equal(SCENE_API_FIELDS.length, 1);
+  assert.equal(SCENE_API_FIELDS[0].kind, 'list');
+  assert.equal(resolveSceneApi('完成条件').id, 'completionConfig_criteria');
+  assert.equal(resolveSceneApi('completionConfig_criteria').id, 'completionConfig_criteria');
+  assert.equal(resolveSceneApi('处理流程').id, 'promptConfig_processFlow');
+  assert.equal(resolveSceneApi('不存在的'), null);
+  assert.equal(resolve('完成条件'), null, '页面表单表里不应该有完成条件');
+});

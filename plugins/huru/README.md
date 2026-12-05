@@ -40,3 +40,5 @@ npm run plugin:sync
 ```
 
 `npm test` 里的 `tests/plugin.test.js` 会检查副本是否与源文件一致。
+
+插件是按版本缓存的（`~/.claude/plugins/cache/<市场>/<插件>/<版本>/`），**改了 `tools/` 或 `src/lib/` 之后**要：同步 → 把 `plugin.json` 和 `marketplace.json` 里的版本号加一 → `claude plugin update huru@huru-marketplace` → 重启会话。只改 Chrome 扩展（`src/`、`manifest.json`）不用动插件版本，重载扩展即可。

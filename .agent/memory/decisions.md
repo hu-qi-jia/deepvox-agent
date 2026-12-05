@@ -298,3 +298,32 @@
 - **决定**：仓库根放 `.claude-plugin/marketplace.json`，插件本体在 `plugins/huru/`（`plugin.json`、`.mcp.json`、`skills/huru`、`tools/`、`src/lib/`、`node_modules/ws`）。用 `claude plugin marketplace add <路径或 owner/repo>` + `claude plugin install huru@huru-marketplace --scope user` 安装。
 - **为什么**：本地目录安装不会跑 `npm install`，GitHub 安装也不可靠地装依赖，所以把 `ws`（约 195 KB，无传递依赖）直接随包带上；插件服务器不能引用插件目录以外的文件，所以 `mcp-server.mjs` 用到的共享模块（`mcp-fields.js`、`messages.js`、`tools/lib/*`）复制一份进插件。
 - **代价 / 影响**：副本会漂移 → `npm run plugin:sync` 同步，`tests/plugin.test.js` 逐字节比对并做一次独立启动冒烟。版本文件默认目录从「插件目录/.huru」改成「当前项目/.huru」（`CLAUDE_PROJECT_DIR || cwd`），否则会写进插件缓存。工具名变成 `mcp__plugin_huru_huru__*`，技能是 `/huru:huru`（插件技能带命名空间，裸 `/huru` 仍归项目技能）。装插件后要删掉项目 `.mcp.json`，否则两个进程抢 47820。
+
+## 2026-12-05 — 「全局配置」复用同一套工具，按当前卡片自动切换字段表
+
+- **背景**：页面右侧「全局配置」是和场景并列的一张卡片，选中后表单换成机器人级字段。`huru_scan` 扫出基础 11 个 + 高级 11 个可写文本字段，另有数字、下拉和列表类控件。
+- **决定**：不新增工具；`huru_status` / `huru_pull` / `huru_push` 在页面里存在 `roleAndStyle_name` 时改用 `GLOBAL_FIELDS`，否则用场景表。同名标签（对话原则、表达约束、完成话术策略）按目标解析。版本目录自然变成 `.huru/<机器人id>/全局配置/`。
+- **为什么**：使用者的操作习惯不变；用 DOM 存在性判断比读卡片文字稳（场景名是用户可改的）。
+- **代价 / 影响**：只能操作当前打开的那张卡片；数字、下拉、列表类控件（交接分组、意图调教示例、满意度按键规则）不做；两个「智能提示词」页面不校验长度，`max` 记为 `null`；页面里有 3 个 id 都是 `container` 的富文本编辑器，id 重复无法定位，也不做。
+
+## 2026-12-05 — 跨场景走页面自己的接口：先只读，再写入
+
+- **背景**：使用者问能否不打开场景直接写。在页面脚本里确认了接口：`config/scene/detail`（GET，`robotId` + `sceneId`）、`config/scene/save`（POST，整份场景配置，带 `rowVersion`）、`config/global/detail` / `global/save`、`config/history` / `restore`。
+- **决定**：先做只读——`huru_pull` 新增 `scene` 参数，走 `scene/list` 找到 sceneId、`scene/detail` 取完整配置，按字段 id 的路径（`promptConfig_x` → `promptConfig.x`）取值，富文本转成 `{{变量名}}` 存快照；返回 `structure` 和 `rowVersion` 给写入用。
+- **写入的做法（待实现）**：从 detail 出发只替换指定字段，POST `scene/save`，带 `rowVersion` 防并发，写完再 detail 核对，前后各存一版快照。
+- **为什么先读**：写入直接改服务器数据、绕过页面表单校验；先用只读确认真实结构和 rowVersion 语义，避免把整份配置写坏。
+- **否决的方案**：自动切场景再写表单（页面会闪、可能丢掉未保存内容、最后仍需使用者点保存）。
+
+## 2026-12-05 — 端口被占用时服务器改为代理，避免重启丢工具
+
+- **背景**：每个会话启动一个 MCP 服务器；重启留下的孤儿进程占着 47820，新服务器 EADDRINUSE 退出后工具直接不可用，使用者已经遇到两次。
+- **决定**：`createBridge` 在 http 服务报 EADDRINUSE 时切成代理模式，不再监听；`call()` 改成 `POST http://127.0.0.1:47820/rpc`，由占着端口的实例执行。`/rpc` 拒绝带非扩展 Origin 的请求（浏览器页面发 POST 会带 Origin），本机进程不带 Origin 可以使用。
+- **为什么**：比退出健壮，不需要使用者先检查孤儿进程。
+- **代价 / 影响**：WS 只由主实例承担，代理实例的本机调用多一跳 HTTP；旧版本服务器没有 `/rpc`，混用会 404，需要一起升级。ws 会把底层 http 的 error 再发到 WebSocketServer 上，两个 error 事件都要接。
+
+## 2026-12-05 — 当前页面写入后自动点页面「保存」；跨场景补上「完成条件」
+
+- **背景**：使用者要求写入后自动保存；空场景走 scene/save 时后端要求场景目标 / 完成条件 / 处理流程齐全，而完成条件是页面上的列表控件。
+- **决定**：① `huru_push` 写当前页面后默认调用内容脚本 `save_page`，点击页面自己的「保存」按钮（等同用户手点，保存整张表单）；传 `save: false` 关闭。② 完成条件在接口里是 `completionConfig.criteria` 字符串数组，跨场景读写按「一行一条」处理，放进 `SCENE_API_FIELDS`，不参与当前页面表单读写。③ 接口成功码按 0 和 200 都算成功（detail 实测返回 200）。
+- **为什么**：点页面自己的保存不会丢页面上其它未保存改动；接口直接保存以服务器旧配置为底，会丢掉用户没保存的表单改动，所以没选它做默认。
+- **代价 / 影响**：自动保存会真的写服务器；不想保存要显式 `save: false`。写空场景必须同时给完成条件，否则后端拒绝。

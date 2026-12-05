@@ -10,7 +10,7 @@ const { createMcpTools } = require('../src/content/mcp-tools.js');
 
 const G = '﻿';
 
-function fakeDoc(scene) {
+function fakeDoc(scene, options = {}) {
   const span = { textContent: scene || '' };
   const card = {
     classList: { contains: (name) => name === 'bg-blue-50' },
@@ -20,7 +20,12 @@ function fakeDoc(scene) {
     title: '呼入机器人-AgentBot',
     location: { href: 'https://b.163.com/deepvox/agentbot?id=10303' },
     defaultView: {},
-    querySelectorAll: (selector) => (selector === '.border-blue-400' && scene ? [card] : []),
+    getElementById: (id) => (options.global && id === 'roleAndStyle_name' ? {} : null),
+    querySelectorAll: (selector) => {
+      if (selector === '.border-blue-400' && scene) return [card];
+      if (selector.indexOf('button') >= 0) return options.buttons || [];
+      return [];
+    },
   };
 }
 
@@ -91,12 +96,17 @@ function setup(options = {}) {
   };
 
   const tools = createMcpTools({
-    doc: fakeDoc(options.scene === undefined ? '门店信息查询' : options.scene),
-    fieldIo,
-    fetchImpl: async () => ({
-      ok: true,
-      json: async () => ({ data: [{ sceneId: 99, sceneName: '门店信息查询', enabled: 1 }] }),
+    doc: fakeDoc(options.scene === undefined ? '门店信息查询' : options.scene, {
+      global: !!options.global,
+      buttons: options.buttons,
     }),
+    fieldIo,
+    fetchImpl:
+      options.fetchImpl ||
+      (async () => ({
+        ok: true,
+        json: async () => ({ data: [{ sceneId: 99, sceneName: '门店信息查询', enabled: 1 }] }),
+      })),
   });
   return { tools, writes, calls, values };
 }
@@ -267,4 +277,271 @@ test('scan_fields：列出输入框、文本域和富文本编辑器，跳过勾
   assert.equal(result.fields[1].visible, false);
   assert.equal(result.fields[2].kind, 'rich');
   assert.equal(result.fields[2].length, 3);
+});
+
+test('status：选中全局配置时列出 22 个全局字段', async () => {
+  const { tools } = setup({ global: true, scene: '全局配置' });
+  const result = await tools.call('status', {});
+  assert.equal(result.ok, true);
+  assert.equal(result.target, 'global');
+  assert.equal(result.fields.length, 22);
+  assert.equal(result.fields[0].label, '角色名称');
+  assert.equal(result.fields[21].label, '内容约束（富文本）');
+});
+
+test('write_fields：全局字段按自己的表解析和校验', async () => {
+  const { tools, writes } = setup({
+    global: true,
+    values: { greeting: { kind: 'textarea', value: '', max: 500 } },
+  });
+  const result = await tools.call('write_fields', { fields: [{ key: '开场白话术', text: '您好，很高兴为您服务。' }] });
+  assert.equal(result.ok, true);
+  assert.equal(result.target, 'global');
+  assert.equal(writes[0].id, 'greeting');
+});
+
+test('write_fields：全局配置下场景专属字段报不认识', async () => {
+  const { tools, writes } = setup({ global: true });
+  const result = await tools.call('write_fields', { fields: [{ key: '场景知识', text: 'x' }] });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /不认识的字段/);
+  assert.equal(writes.length, 0);
+});
+
+test('write_fields：没有上限的全局字段不拦长度', async () => {
+  const { tools, writes } = setup({
+    global: true,
+    values: { silenceReminder_intelligentPrompt: { kind: 'textarea', value: '', max: null } },
+  });
+  const text = 'x'.repeat(5000);
+  const result = await tools.call('write_fields', { fields: [{ key: '沉默提醒智能提示词', text }] });
+  assert.equal(result.ok, true);
+  assert.equal(writes[0].value.length, 5000);
+});
+
+test('read_scene：不打开场景，通过页面接口读它的字段', async () => {
+  const raw = `你好\uFEFF\${13778}\uFEFF`;
+  const fetchImpl = async (url) => {
+    if (url.indexOf('scene/list') >= 0) {
+      return { ok: true, json: async () => ({ data: [{ sceneId: 's2', sceneName: '机型推荐', enabled: 1 }] }) };
+    }
+    if (url.indexOf('scene/detail') >= 0) {
+      return {
+        ok: true,
+        json: async () => ({
+          data: {
+            sceneId: 's2',
+            sceneName: '机型推荐',
+            rowVersion: 7,
+            entryIntentDesc: '推荐机型',
+            promptConfig: { processFlow: raw, knowledge: '知识库' },
+            completionConfig: { completeTextPolicy: '收尾' },
+          },
+        }),
+      };
+    }
+    return { ok: false, json: async () => ({}) };
+  };
+  const { tools } = setup({ fetchImpl });
+  const result = await tools.call('read_scene', { scene: '机型推荐' });
+  assert.equal(result.ok, true);
+  assert.equal(result.sceneName, '机型推荐');
+  assert.equal(result.sceneId, 's2');
+  assert.equal(result.rowVersion, 7);
+  assert.deepEqual(
+    result.structure.slice().sort(),
+    ['completionConfig', 'entryIntentDesc', 'promptConfig', 'rowVersion', 'sceneId', 'sceneName'].sort(),
+  );
+  const byId = Object.fromEntries(result.fields.map((field) => [field.id, field]));
+  assert.equal(byId.entryIntentDesc.text, '推荐机型');
+  assert.equal(byId.promptConfig_processFlow.text, '你好{{门店名称}}');
+  assert.equal(byId.promptConfig_processFlow.count, codec.countText(raw));
+  assert.equal(byId.completionConfig_completeTextPolicy.text, '收尾');
+  assert.equal(byId.sceneName.text, '机型推荐');
+  assert.equal(byId.completionConfig_criteria.text, '');
+  assert.equal(byId.completionConfig_criteria.kind, 'list');
+
+  const withRaw = await tools.call('read_scene', { scene: '机型推荐', raw: true });
+  assert.equal(withRaw.detail.rowVersion, 7);
+  assert.equal(withRaw.detail.promptConfig.knowledge, '知识库');
+});
+
+test('read_scene：场景名不存在时报可读错误', async () => {
+  const { tools } = setup({
+    fetchImpl: async () => ({ ok: true, json: async () => ({ data: [{ sceneId: 's1', sceneName: '别的场景', enabled: 1 }] }) }),
+  });
+  const result = await tools.call('read_scene', { scene: '不存在的场景' });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /没有叫「不存在的场景」的场景/);
+});
+
+function sceneApi(options = {}) {
+  const raw = options.raw === undefined ? `旧内容${G}\${13778}${G}` : options.raw;
+  let detail = {
+    id: 'row1',
+    robotId: '10303',
+    sceneId: 's2',
+    sceneName: '机型推荐',
+    rowVersion: 7,
+    dbCreateTime: 't1',
+    dbUpdateTime: 't2',
+    entryIntentDesc: '旧意图',
+    promptConfig: { processFlow: raw, knowledge: '旧知识' },
+    completionConfig: { completeTextPolicy: '收尾', criteria: ['旧条件'] },
+  };
+  const posts = [];
+  const fetchImpl = async (url, init = {}) => {
+    if (url.indexOf('scene/list') >= 0) {
+      return { ok: true, json: async () => ({ data: [{ sceneId: 's2', sceneName: '机型推荐', enabled: 1 }] }) };
+    }
+    if (url.indexOf('scene/detail') >= 0) {
+      return { ok: true, json: async () => ({ code: 0, data: JSON.parse(JSON.stringify(detail)) }) };
+    }
+    if (url.indexOf('scene/save') >= 0) {
+      posts.push({ url, init, body: JSON.parse(init.body) });
+      detail = { ...JSON.parse(init.body), rowVersion: (detail.rowVersion || 0) + 1 };
+      return { ok: true, json: async () => ({ code: 200, msg: 'success', data: null }) };
+    }
+    throw new Error(`没预料到的请求：${url}`);
+  };
+  return { fetchImpl, posts, detail: () => detail };
+}
+
+test('write_scene：从 detail 出发只替换指定字段，带 rowVersion 保存并回读核对', async () => {
+  const api = sceneApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('write_scene', {
+    scene: '机型推荐',
+    fields: [
+      { key: '场景意图', text: '新意图' },
+      { key: '处理流程', text: '新内容 {{门店名称}}' },
+    ],
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.verified, true);
+  assert.equal(result.rowVersion, 7);
+  assert.equal(result.rowVersionAfter, 8);
+  assert.equal(api.posts.length, 1);
+  const body = api.posts[0].body;
+  assert.equal(body.robotId, '10303');
+  assert.equal(body.rowVersion, 7);
+  assert.equal(body.sceneName, '机型推荐');
+  assert.equal(body.entryIntentDesc, '新意图');
+  assert.equal(body.promptConfig.processFlow, `新内容 ${G}\${13778}${G}`);
+  assert.equal(body.promptConfig.knowledge, '旧知识');
+  assert.equal(body.completionConfig.completeTextPolicy, '收尾');
+  assert.equal('dbCreateTime' in body, false);
+  assert.equal('dbUpdateTime' in body, false);
+});
+
+test('write_scene：完成条件按行写成数组', async () => {
+  const api = sceneApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('write_scene', {
+    scene: '机型推荐',
+    fields: [{ key: '完成条件', text: '第一条\n第二条\n' }],
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.verified, true);
+  assert.deepEqual(api.posts[0].body.completionConfig.criteria, ['第一条', '第二条']);
+});
+
+test('write_scene：完成条件为空时拒绝', async () => {
+  const api = sceneApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('write_scene', { scene: '机型推荐', fields: [{ key: '完成条件', text: '  \n ' }] });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /至少写一条/);
+  assert.equal(api.posts.length, 0);
+});
+
+test('write_scene：未知变量整批拒绝，不发保存请求', async () => {
+  const api = sceneApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('write_scene', {
+    scene: '机型推荐',
+    fields: [
+      { key: '场景意图', text: '可以写' },
+      { key: '处理流程', text: '引用 {{不存在的变量}}' },
+    ],
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /不存在的变量/);
+  assert.equal(api.posts.length, 0);
+});
+
+test('write_scene：超限整批拒绝，不发保存请求', async () => {
+  const api = sceneApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('write_scene', {
+    scene: '机型推荐',
+    fields: [{ key: '场景意图', text: 'x'.repeat(501) }],
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /501\/500/);
+  assert.equal(api.posts.length, 0);
+});
+
+test('write_scene：保存接口返回 code 非 0 时报错', async () => {
+  const api = sceneApi();
+  const { tools } = setup({
+    fetchImpl: async (url, init = {}) => {
+      if (url.indexOf('scene/save') >= 0) return { ok: true, json: async () => ({ code: 500, msg: '版本冲突' }) };
+      return api.fetchImpl(url, init);
+    },
+  });
+  const result = await tools.call('write_scene', { scene: '机型推荐', fields: [{ key: '场景意图', text: '新意图' }] });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /版本冲突/);
+});
+
+function fakeButton(text, options = {}) {
+  return {
+    textContent: text,
+    disabled: !!options.disabled,
+    getBoundingClientRect: () => (options.hidden ? { width: 0, height: 0 } : { width: 80, height: 32 }),
+    click() {
+      if (options.onClick) options.onClick();
+    },
+  };
+}
+
+test('save_page：点可见的「保存」，跳过草稿、隐藏和禁用', async () => {
+  let clicked = 0;
+  const buttons = [
+    fakeButton('保存草稿', { onClick: () => (clicked += 1) }),
+    fakeButton('保存', { hidden: true, onClick: () => (clicked += 1) }),
+    fakeButton('保存', { disabled: true, onClick: () => (clicked += 1) }),
+    fakeButton('保存配置', { onClick: () => (clicked += 1) }),
+    fakeButton('保存', { onClick: () => (clicked += 1) }),
+  ];
+  const { tools } = setup({ buttons });
+  const result = await tools.call('save_page', {});
+  assert.equal(result.ok, true);
+  assert.equal(result.label, '保存');
+  assert.equal(clicked, 1, '应该只点一次，且点的是可见的「保存」');
+});
+
+test('save_page：没有可点的保存按钮时报错', async () => {
+  const { tools } = setup({ buttons: [fakeButton('保存草稿'), fakeButton('保存', { disabled: true })] });
+  const result = await tools.call('save_page', {});
+  assert.equal(result.ok, false);
+  assert.match(result.error, /保存/);
+});
+
+test('save_page：dryRun 只报告按钮，不点击', async () => {
+  let clicked = 0;
+  const buttons = [
+    fakeButton('保存', { onClick: () => (clicked += 1) }),
+    fakeButton('保存草稿', { hidden: true, onClick: () => (clicked += 1) }),
+  ];
+  const { tools } = setup({ buttons });
+  const result = await tools.call('save_page', { dryRun: true });
+  assert.equal(result.ok, true);
+  assert.equal(result.dryRun, true);
+  assert.deepEqual(result.buttons.map((item) => [item.text, item.visible]), [['保存', true]]);
+  assert.equal(clicked, 0);
+
+  const none = await setup({ buttons: [] }).tools.call('save_page', { dryRun: true });
+  assert.deepEqual(none.buttons, []);
 });

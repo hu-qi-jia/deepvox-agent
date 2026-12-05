@@ -19,7 +19,7 @@ import { createRpc, createLineReader } from './lib/mcp-rpc.mjs';
 import { buildDoc, parseDoc, isoLocal, versionDir, writeVersion, latestVersion } from './lib/version-doc.mjs';
 
 const require = createRequire(import.meta.url);
-const { resolve: resolveField } = require('../src/lib/mcp-fields.js');
+const { resolveAny: resolveField, resolveSceneApi } = require('../src/lib/mcp-fields.js');
 const { MCP_PORT: DEFAULT_PORT } = require('../src/lib/messages.js');
 
 const log = (text) => process.stderr.write(`[huru-mcp] ${text}\n`);
@@ -33,11 +33,8 @@ const HOME = process.env.HURU_HOME
 const bridge = createBridge({
   port: PORT,
   log,
-  onError(error) {
-    if (error && error.code === 'EADDRINUSE') {
-      log(`端口 ${PORT} 已被占用：可能已经有一个 Claude Code 会话在使用它。`);
-      process.exit(1);
-    }
+  onProxy() {
+    log(`端口 ${PORT} 已有服务器，本实例改为代理，不再监听。`);
   },
 });
 
@@ -63,7 +60,7 @@ function sameFields(previous, next) {
 }
 
 function sceneMeta(page) {
-  return { robotId: page.robotId, scene: page.sceneName, sceneId: page.sceneId };
+  return { robotId: page.robotId, scene: page.sceneName, sceneId: page.sceneId, target: page.target };
 }
 
 /** 读当前页面全部字段；失败或场景不明时返回可读错误。 */
@@ -92,6 +89,25 @@ async function saveVersion(page, { kind, note, date }) {
   return { path: writeVersion(dir, date, doc), doc, dir, fields };
 }
 
+/** 跨场景写入前后的快照：read_scene 的结果直接存一版。 */
+async function saveSceneSnapshot(scene, { kind, note, date }) {
+  const dir = versionDir(HOME, scene.robotId, scene.sceneName);
+  const fields = scene.fields.map((field) => ({
+    label: field.label,
+    text: field.available ? field.text || '' : '',
+  }));
+  const doc = buildDoc({
+    robot: scene.robotId,
+    scene: scene.sceneName,
+    sceneId: scene.sceneId,
+    time: isoLocal(date),
+    kind,
+    note,
+    fields,
+  });
+  return { path: writeVersion(dir, date, doc) };
+}
+
 async function toolStatus() {
   const connection = bridge.status();
   if (!connection.connected) {
@@ -110,6 +126,7 @@ async function toolStatus() {
       robotId: page.robotId,
       scene: page.sceneName,
       sceneId: page.sceneId,
+      target: page.target,
       scenes: page.scenes,
       warning: page.warning || undefined,
       page: page.page,
@@ -145,8 +162,31 @@ async function toolScan() {
   }
 }
 
-async function toolPull(args) {  const { page, error } = await readPage();
-  if (error) return { ok: false, error };
+async function toolPull(args) {
+  const sceneName = typeof args.scene === 'string' ? args.scene.trim() : '';
+  let page = null;
+  let extra = {};
+  if (sceneName) {
+    let result;
+    try {
+      result = await bridge.call('read_scene', { scene: sceneName });
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+    if (!result || result.ok === false) return { ok: false, error: (result && result.error) || '读取场景失败' };
+    page = {
+      robotId: result.robotId,
+      sceneName: result.sceneName,
+      sceneId: result.sceneId,
+      target: 'scene',
+      fields: result.fields,
+    };
+    extra = { structure: result.structure, rowVersion: result.rowVersion };
+  } else {
+    const read = await readPage();
+    if (read.error) return { ok: false, error: read.error };
+    page = read.page;
+  }
 
   const date = new Date();
   const note = typeof args.note === 'string' && args.note.trim() ? args.note.trim() : '拉取页面当前内容';
@@ -165,6 +205,7 @@ async function toolPull(args) {  const { page, error } = await readPage();
       unchanged: true,
       path: previous.path,
       ...sceneMeta(page),
+      ...extra,
       fields: summarize(page.fields),
       note: '内容和上一版相同，没有新建文件。',
     };
@@ -186,13 +227,77 @@ async function toolPull(args) {  const { page, error } = await readPage();
     unchanged: false,
     path: file,
     ...sceneMeta(page),
+    ...extra,
     fields: summarize(page.fields),
     ...(args.includeText ? { content: doc } : {}),
-    note: '已存成一版。修改这个文件后，用 huru_push 传文件路径即可写回页面。',
+    note: sceneName
+      ? '已通过页面接口读出该场景（没有切换页面）。修改这个文件后，用 huru_push 传场景名和文件路径写回。'
+      : '已存成一版。修改这个文件后，用 huru_push 传文件路径即可写回页面。',
+  };
+}
+
+/** 跨场景写入：不切页面，走页面接口改服务器上的场景配置。 */
+async function pushScene(targetScene, entries, note, source) {
+  let before;
+  try {
+    before = await bridge.call('read_scene', { scene: targetScene });
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+  if (!before || before.ok === false) return { ok: false, error: (before && before.error) || '读取场景失败' };
+
+  let written;
+  try {
+    written = await bridge.call('write_scene', { scene: targetScene, fields: entries });
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+  if (!written || written.ok === false) {
+    return { ok: false, error: (written && written.error) || '写入失败', written };
+  }
+
+  let beforeVersion = null;
+  let afterVersion = null;
+  let warning = written.warning || '';
+  const date = new Date();
+  try {
+    const saved = await saveSceneSnapshot(before, { kind: 'pull', note: `写入前快照${note ? ` · ${note}` : ''}`, date });
+    beforeVersion = saved.path;
+  } catch (error) {
+    warning = `${warning ? `${warning}；` : ''}写入前快照保存失败：${error.message}`;
+  }
+  try {
+    const after = await bridge.call('read_scene', { scene: targetScene });
+    if (after && after.ok !== false) {
+      const saved = await saveSceneSnapshot(after, { kind: 'push', note: note || source || '接口写入', date: new Date() });
+      afterVersion = saved.path;
+    } else {
+      warning = `${warning ? `${warning}；` : ''}写入后回读失败，没有存快照。`;
+    }
+  } catch (error) {
+    warning = `${warning ? `${warning}；` : ''}写入后快照保存失败：${error.message}`;
+  }
+
+  return {
+    ok: true,
+    scene: targetScene,
+    target: 'scene',
+    written: true,
+    verified: written.verified !== false,
+    robotId: written.robotId,
+    rowVersion: written.rowVersion,
+    rowVersionAfter: written.rowVersionAfter,
+    results: written.fields,
+    version: afterVersion || undefined,
+    beforeVersion: beforeVersion || undefined,
+    source: source || undefined,
+    warning: warning || undefined,
+    note: '已通过页面接口写入服务器，不需要在页面上点保存。',
   };
 }
 
 async function toolPush(args) {
+  const targetScene = typeof args.scene === 'string' ? args.scene.trim() : '';
   let entries = null;
   let note = typeof args.note === 'string' ? args.note.trim() : '';
   let source = null;
@@ -214,12 +319,18 @@ async function toolPush(args) {
       return { ok: false, error: error.message };
     }
     if (!status || status.ok === false) return { ok: false, error: (status && status.error) || '页面没有响应' };
-    if (!status.sceneName) return { ok: false, error: status.warning || '无法确定当前场景' };
     if (parsed.meta.robot && String(parsed.meta.robot) !== String(status.robotId)) {
       return { ok: false, error: `文件属于机器人 ${parsed.meta.robot}，当前页面是 ${status.robotId}。` };
     }
-    if (parsed.meta.scene && parsed.meta.scene !== status.sceneName) {
-      return { ok: false, error: `文件属于场景「${parsed.meta.scene}」，当前打开的是「${status.sceneName}」。` };
+    if (targetScene) {
+      if (parsed.meta.scene && parsed.meta.scene !== targetScene) {
+        return { ok: false, error: `文件属于场景「${parsed.meta.scene}」，要写的是「${targetScene}」。` };
+      }
+    } else {
+      if (!status.sceneName) return { ok: false, error: status.warning || '无法确定当前场景' };
+      if (parsed.meta.scene && parsed.meta.scene !== status.sceneName) {
+        return { ok: false, error: `文件属于场景「${parsed.meta.scene}」，当前打开的是「${status.sceneName}」。` };
+      }
     }
 
     entries = Object.keys(parsed.fields).map((label) => ({ key: label, text: parsed.fields[label] }));
@@ -235,14 +346,29 @@ async function toolPush(args) {
   if (!entries || !entries.length) {
     return { ok: false, error: '没有要写入的内容：传 file（推荐）或 fields。' };
   }
-  const unknown = entries.filter((entry) => !resolveField(entry.key)).map((entry) => entry.key);
+  const resolveForTarget = targetScene ? resolveSceneApi : resolveField;
+  const unknown = entries.filter((entry) => !resolveForTarget(entry.key)).map((entry) => entry.key);
   if (unknown.length) {
     return { ok: false, error: `不认识的字段：${unknown.join('、')}` };
   }
 
+  if (targetScene) return pushScene(targetScene, entries, note, source);
+
   const written = await bridge.call('write_fields', { fields: entries });
   if (!written || written.ok === false) {
     return { ok: false, error: (written && written.error) || '写入失败', results: written && written.results };
+  }
+
+  let saved = false;
+  let saveError = '';
+  if (args.save !== false) {
+    try {
+      const saveResult = await bridge.call('save_page');
+      if (saveResult && saveResult.ok) saved = true;
+      else saveError = (saveResult && saveResult.error) || '自动保存失败';
+    } catch (error) {
+      saveError = error.message;
+    }
   }
 
   let version = null;
@@ -253,22 +379,27 @@ async function toolPush(args) {
     if (error) {
       warning = `已写入页面，但回读失败，没有存版本：${error}`;
     } else {
-      const saved = await saveVersion(page, { kind: 'push', note: note || source || '', date: new Date() });
-      version = saved.path;
+      const snapshot = await saveVersion(page, { kind: 'push', note: note || source || '', date: new Date() });
+      version = snapshot.path;
       summary = summarize(page.fields);
     }
   } catch (error) {
     warning = `已写入页面，但存版本失败：${error.message}`;
   }
+  if (saveError) {
+    warning = `${warning ? `${warning}；` : ''}已写入页面，但自动保存失败：${saveError}，请在页面上手动保存。`;
+  }
 
   return {
     ok: true,
     results: written.results,
+    target: written.target,
+    saved,
     version,
     fields: summary || undefined,
     source: source || undefined,
     warning: warning || undefined,
-    note: '页面上的内容已经更新；还需要你在页面上点「保存」才会生效。',
+    note: saved ? '已写入页面并自动保存。' : '页面上的内容已经更新；还需要你在页面上点「保存」才会生效。',
   };
 }
 
@@ -292,6 +423,10 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        scene: {
+          type: 'string',
+          description: '不打开这个场景也能读：传场景名，走页面接口读它的完整配置（只读，不切换页面）。不传则读当前页面。',
+        },
         note: { type: 'string', description: '这一版的说明，写进版本文件' },
         includeText: { type: 'boolean', description: '为 true 时把完整内容也放进返回结果（默认只返回路径和字数）' },
       },
@@ -301,13 +436,21 @@ const TOOLS = [
   {
     name: 'huru_push',
     description:
-      '把内容写进扩展当前打开的场景。推荐传 file：版本文件的路径，工具直接读文件，不需要把全文放进参数。也可以传 fields（字段中文名 → 文本）。写入前会校验每个字段的上限和 {{变量名}}；全部通过才写。写完自动存一版快照。写的是页面表单，使用者还需要在页面上点「保存」。只操作当前打开的场景。',
+      '把内容写进场景。默认写扩展当前打开的场景：先写页面表单，写完自动点页面自己的「保存」按钮（传 save:false 可只改表单不保存）。传 scene 则跨场景写入：不切换页面，走页面接口把指定字段写进服务器（带 rowVersion 防并发，写完回读核对，前后各存一版快照）。推荐传 file：版本文件的路径，工具直接读文件；也可以传 fields（字段中文名 → 文本）。写入前会校验每个字段的上限和 {{变量名}}；全部通过才写。',
     inputSchema: {
       type: 'object',
       properties: {
+        scene: {
+          type: 'string',
+          description: '场景名。传了就跨场景直接写服务器（不用打开该场景，也不用点保存）；不传则写当前打开的场景表单。',
+        },
+        save: {
+          type: 'boolean',
+          description: '写当前页面时是否自动点「保存」，默认 true；传 false 只改表单。跨场景写入忽略此项（本来就直接写服务器）。',
+        },
         file: {
           type: 'string',
-          description: '版本文件路径。文件里的 robot / scene 必须和当前页面一致；只写文件里出现的字段。',
+          description: '版本文件路径。传了 scene 时文件里的 scene 必须和它一致；只写文件里出现的字段。',
         },
         fields: {
           type: 'object',

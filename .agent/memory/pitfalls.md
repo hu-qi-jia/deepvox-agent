@@ -150,3 +150,10 @@
 - **隐藏字段读取丢了参数**：`createFieldIo` 的 `read(id)` 把 `options` 吞掉了，`readField(doc, id)` 没有拿到 `allowHidden`，隐藏页签里的「专家 Prompt」明明读得到却报「面板没有展开」。凡是薄封装，参数要原样透传；测试只覆盖了 `readField` 的直接调用，没覆盖 `io.read(id, opts)`。
 - **空字段找不到 onChange**：新建场景的处理流程是空的，组件 props 的 `value` 是 `undefined`，桥接按 `typeof props.value === 'string'` 判断就一个都匹配不上，报「找不到字段的表单 onChange」。按 `id` 命中时不要看 value 类型；查找起点从 `el.parentElement` 扩到 `el` 本身。
 - **版本去重永远不生效**：富文本读出来的值结尾带换行，`buildDoc` 写文件时会把结尾空白去掉，而 `sameFields` 拿「未处理的当前值」和「已去掉空白的旧值」比较，永远不相等，每次 pull 都新建一版。比较前两边都做同样的 `/\s+$/` 归一化。测试数据要带上结尾换行才能覆盖到。
+
+## 2026-12-05 — 插件按版本缓存，改完代码不生效；重启后旧进程占端口导致工具消失
+
+- **现象**：改完 `tools/mcp-server.mjs` 并 `npm run plugin:sync`，重启 Claude Code 后调用工具还是旧行为；再重启一次，`mcp__plugin_huru_huru__*` 直接报「No such tool available」。
+- **原因**：① 插件不是就地读仓库，是按版本复制到 `~/.claude/plugins/cache/<市场>/<插件>/<版本>/`，同版本不会重新拉取；② 上一次会话的 MCP 服务器进程在重启后仍活着并占着 47820，新会话的服务器 EADDRINUSE 后退出，工具没注册上。
+- **解法**：改服务器代码要 bump `plugin.json` 和 `marketplace.json` 的版本号 → `claude plugin update huru@huru-marketplace --scope user` → 重启会话。重启前用 `netstat -ano | findstr 47820` 看有没有孤儿进程，有就 `taskkill /PID <pid> /F`。服务器已加「端口被占用就代理到已有实例」的兜底，之后不会再因为孤儿进程丢工具。
+- **怎么避免**：插件 README 写了完整流程；`claude plugin update` 成功时会提示 "Restart to apply changes"。

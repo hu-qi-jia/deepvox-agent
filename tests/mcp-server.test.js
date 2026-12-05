@@ -122,11 +122,41 @@ function responder(method, params) {
       ],
     };
   }
+  if (method === 'read_scene') {
+    return {
+      ok: true,
+      robotId: '10303',
+      sceneName: params.scene,
+      sceneId: 's9',
+      structure: ['sceneName', 'rowVersion'],
+      rowVersion: 3,
+      fields: [
+        { id: 'sceneName', label: '场景名称', kind: 'input', available: true, hidden: false, text: params.scene, count: 4, max: 20 },
+        { id: 'completionConfig_criteria', label: '完成条件', kind: 'list', available: true, hidden: false, text: '', count: 0, max: null },
+      ],
+    };
+  }
+  if (method === 'write_scene') {
+    return {
+      ok: true,
+      written: true,
+      verified: true,
+      robotId: '10303',
+      sceneName: params.scene,
+      sceneId: 's9',
+      rowVersion: 3,
+      rowVersionAfter: 4,
+      fields: (params.fields || []).map((item) => ({ id: item.key, label: item.key, count: item.text.length, max: 4000 })),
+    };
+  }
   if (method === 'write_fields') {
     return {
       ok: true,
       results: (params.fields || []).map((item) => ({ id: item.key, label: item.key, count: 1, max: 4000 })),
     };
+  }
+  if (method === 'save_page') {
+    return { ok: true, label: '保存' };
   }
   return { ok: false, error: `假扩展不认识 ${method}` };
 }
@@ -214,6 +244,13 @@ test('MCP 服务器：初始化、状态、拉取、推送、版本文件', asyn
   const scanned = await server.call(8, 'huru_scan', {});
   assert.equal(scanned.ok, true);
   assert.equal(scanned.fields[0].id, 'greeting');
+
+  const other = await server.call(9, 'huru_pull', { scene: '另一个场景' });
+  assert.equal(other.ok, true);
+  assert.equal(other.scene, '另一个场景');
+  assert.equal(other.rowVersion, 3);
+  assert.ok(fs.existsSync(other.path), '没有生成版本文件');
+  assert.match(other.path, /另一个场景/);
 });
 
 test('MCP 服务器：推送文件时校验机器人 / 场景', async (t) => {
@@ -269,6 +306,97 @@ test('MCP 服务器：推送文件时校验机器人 / 场景', async (t) => {
   assert.match(fs.readFileSync(accepted.version, 'utf8'), /note: 从文件推送/);
 });
 
+test('MCP 服务器：写当前页面后默认自动保存，save:false 只改表单', async (t) => {
+  const { server, extension, home } = await startServer();
+  t.after(() => {
+    server.stop();
+    try {
+      extension.ws.close();
+    } catch (error) {
+      // 忽略。
+    }
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  const auto = await server.call(1, 'huru_push', { fields: { 处理流程: '自动保存' } });
+  assert.equal(auto.ok, true, JSON.stringify(auto));
+  assert.equal(auto.saved, true);
+  assert.match(auto.note, /自动保存/);
+
+  const manual = await server.call(2, 'huru_push', { fields: { 处理流程: '只改表单' }, save: false });
+  assert.equal(manual.ok, true, JSON.stringify(manual));
+  assert.equal(manual.saved, false);
+  assert.match(manual.note, /点「保存」/);
+});
+
+test('MCP 服务器：跨场景写入先读后写，前后各存一版快照', async (t) => {
+  const { server, extension, home } = await startServer();
+  t.after(() => {
+    server.stop();
+    try {
+      extension.ws.close();
+    } catch (error) {
+      // 忽略。
+    }
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  const pushed = await server.call(1, 'huru_push', {
+    scene: '另一个场景',
+    fields: { 处理流程: '新的流程内容' },
+    note: '跨场景测试',
+  });
+  assert.equal(pushed.ok, true, JSON.stringify(pushed));
+  assert.equal(pushed.scene, '另一个场景');
+  assert.equal(pushed.verified, true);
+  assert.equal(pushed.rowVersionAfter, 4);
+  assert.ok(pushed.beforeVersion, '没有写入前快照');
+  assert.ok(pushed.version, '没有写入后快照');
+  const beforeDoc = fs.readFileSync(pushed.beforeVersion, 'utf8');
+  assert.match(beforeDoc, /kind: pull/);
+  assert.match(beforeDoc, /写入前快照 · 跨场景测试/);
+  const afterDoc = fs.readFileSync(pushed.version, 'utf8');
+  assert.match(afterDoc, /kind: push/);
+  assert.match(afterDoc, /跨场景测试/);
+});
+
+test('MCP 服务器：跨场景写文件时校验场景名', async (t) => {
+  const { server, extension, home } = await startServer();
+  t.after(() => {
+    server.stop();
+    try {
+      extension.ws.close();
+    } catch (error) {
+      // 忽略。
+    }
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  const { buildDoc } = await import('../tools/lib/version-doc.mjs');
+  const file = path.join(home, 'scene.md');
+  fs.writeFileSync(
+    file,
+    buildDoc({
+      robot: '10303',
+      scene: '另一个场景',
+      sceneId: 's9',
+      time: 't',
+      kind: 'pull',
+      note: '',
+      fields: [{ label: '处理流程', text: 'x' }],
+    }),
+    'utf8',
+  );
+
+  const rejected = await server.call(1, 'huru_push', { scene: '不同的场景', file });
+  assert.equal(rejected.ok, false);
+  assert.match(rejected.error, /另一个场景/);
+
+  const accepted = await server.call(2, 'huru_push', { scene: '另一个场景', file });
+  assert.equal(accepted.ok, true, JSON.stringify(accepted));
+  assert.equal(accepted.scene, '另一个场景');
+});
+
 test('MCP 服务器：非扩展来源的连接会被拒绝', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'huru-mcp-origin-'));
   let server = null;
@@ -311,4 +439,48 @@ test('MCP 服务器：非扩展来源的连接会被拒绝', async (t) => {
     setTimeout(() => resolve({ closed: false, code: 0 }), 1500);
   });
   assert.equal(outcome.closed, true, '网页来源的连接不应该保持');
+});
+
+test('MCP 服务器：端口被占用时代理到已有实例', async (t) => {
+  const homeA = fs.mkdtempSync(path.join(os.tmpdir(), 'huru-proxy-a-'));
+  const homeB = fs.mkdtempSync(path.join(os.tmpdir(), 'huru-proxy-b-'));
+  const port = 49000 + Math.floor(Math.random() * 800);
+  const a = startChild(port, homeA);
+  let extension = null;
+  try {
+    extension = await connectWithRetry(port, () => a.child.exitCode !== null);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    extension.ws.on('message', (raw) => {
+      const message = JSON.parse(String(raw));
+      if (message.type !== 'call') return;
+      const result = responder(message.method, message.params || {});
+      extension.ws.send(JSON.stringify({ type: 'result', id: message.id, ...result }));
+    });
+    a.write({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
+    await a.next();
+
+    const b = startChild(port, homeB);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      b.write({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
+      const init = await b.next();
+      assert.equal(init.result.protocolVersion, '2025-06-18');
+      const status = await b.call(2, 'huru_status');
+      assert.equal(status.connected, true, JSON.stringify(status));
+      assert.equal(status.scene, '门店信息查询');
+    } finally {
+      b.stop();
+    }
+  } finally {
+    a.stop();
+    if (extension) {
+      try {
+        extension.ws.close();
+      } catch (error) {
+        // 忽略。
+      }
+    }
+    fs.rmSync(homeA, { recursive: true, force: true });
+    fs.rmSync(homeB, { recursive: true, force: true });
+  }
 });

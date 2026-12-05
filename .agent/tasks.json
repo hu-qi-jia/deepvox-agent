@@ -288,6 +288,52 @@
         "T21"
       ],
       "note": "2026-12-05 完成打包：.claude-plugin/marketplace.json + plugins/huru/（plugin.json、.mcp.json、skills/huru、tools、src/lib、node_modules/ws）；HURU_HOME 默认改成当前项目下的 .huru；npm run plugin:sync 同步副本，tests/plugin.test.js 守住漂移并做启动冒烟。npm test 346 条通过。安装插件、删除项目 .mcp.json 由使用者执行。"
+    },
+    {
+      "id": "T23",
+      "title": "MCP 支持「全局配置」的 22 个文本字段",
+      "status": "done",
+      "size": "M",
+      "spec_ref": "AC-17 ~ AC-19",
+      "acceptance": "选中「全局配置」卡片时 status / pull / push 自动改用全局字段表；同名标签按目标解析；上限按页面上限校验，页面不校验的字段不拦；npm test 通过。",
+      "deps": [
+        "T22"
+      ],
+      "note": "2026-12-05 完成。huru_scan 扫出全局配置基础 11 + 高级 11 个文本字段并确认上限；新增 GLOBAL_FIELDS 表和「DOM 里有 roleAndStyle_name 就是全局」的判断；数字、下拉、列表类控件不做；npm test 354 条通过。真实页面待验收。"
+    },
+    {
+      "id": "T24",
+      "title": "跨场景只读：huru_pull 传 scene 走页面接口",
+      "status": "done",
+      "size": "M",
+      "spec_ref": "AC-18",
+      "acceptance": "不打开场景，huru_pull({scene:\"场景名\"}) 走 scene/list + scene/detail 读出 14 个字段并存版本文件；富文本转成 {{变量名}}；返回 structure 和 rowVersion；npm test 通过。",
+      "deps": [
+        "T23"
+      ],
+      "note": "2026-12-05 完成。内容脚本新增 read_scene，服务端 huru_pull 增加 scene 参数；npm test 356 条通过。真实页面结构待确认。"
+    },
+    {
+      "id": "T25",
+      "title": "跨场景写入：scene/save",
+      "status": "done",
+      "size": "L",
+      "spec_ref": "AC-19",
+      "acceptance": "huru_push({scene, file|fields}) 从 scene/detail 出发只替换指定字段，POST scene/save（带 rowVersion），写完再 detail 核对；未知变量和超限整批拒绝；前后各存一版快照。",
+      "deps": [
+        "T24"
+      ],
+      "note": "2026-12-05 完成。内容脚本新增 write_scene：detail 出发、只替换指定字段、scene/save 带 rowVersion、写完回读 JSON 级核对；服务端 huru_push 支持 scene，前后各存快照。真实页面验证：机型推荐原样写回 rowVersion 2→3；测试一~四一次填 15 个字段（14 文本 + 完成条件），rowVersion 0→1，核对全部一致。接口成功码实测 0/200 都算成功。完成条件 = completionConfig.criteria 字符串数组，按行读写。"
+    },
+    {
+      "id": "T26",
+      "title": "当前页面写入后自动保存",
+      "status": "done",
+      "size": "S",
+      "spec_ref": "AC-19",
+      "acceptance": "huru_push 写当前页面后默认点页面自己的「保存」按钮；save:false 可只改表单；找不到按钮时给出可读 warning；npm test 通过。",
+      "deps": [],
+      "note": "2026-12-05 完成。内容脚本新增 save_page（过滤草稿/隐藏/禁用，偏好文字为「保存」），服务端写完调用并返回 saved；真实页面 dryRun 看到唯一可见可用「保存」按钮。npm test 370 条通过。"
     }
   ]
 }
