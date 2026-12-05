@@ -1,0 +1,206 @@
+// 「展开」按钮：在白名单字段的标签行挂一个按钮，点击后发出 prompt-kit:expand 事件。
+//
+// 设计要点：
+// - 按钮放在 Shadow DOM 里，页面的样式进不来，我们的样式也出不去；宿主元素挂在字段的
+//   标签行（.ant-form-item-label）末尾，所以位置跟着页面布局走，不用自己算坐标。
+// - 页面是 React 渲染的，可能随时把我们的宿主节点移除，也可能把面板折叠 / 展开。
+//   所以用 MutationObserver 监听页面变化，防抖后重新对齐：缺了就补，多了就删，
+//   位置不对就挪，字段不可见（面板没展开）就不挂。
+// - 不直接改页面的业务状态，只往页面上加一个按钮；弹窗由 T5 监听 prompt-kit:expand 打开。
+
+(function (root) {
+  'use strict';
+
+  const HOST_CLASS = 'prompt-kit-expand-host';
+  const EXPAND_EVENT = 'prompt-kit:expand';
+  const SYNC_DELAY_MS = 80;
+
+  const HOST_STYLE_LABEL = 'display:inline-flex;align-items:center;margin-left:8px;vertical-align:middle;';
+  const HOST_STYLE_ABOVE = 'display:flex;margin-bottom:4px;';
+
+  const SHADOW_CSS = `
+    :host { all: initial; }
+    button {
+      all: unset;
+      box-sizing: border-box;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 20px;
+      padding: 0 8px;
+      border: 1px solid #d0d3d6;
+      border-radius: 4px;
+      background: #fff;
+      color: #1677ff;
+      font: 12px/1 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      white-space: nowrap;
+      cursor: pointer;
+      user-select: none;
+    }
+    button:hover { border-color: #1677ff; background: #f0f7ff; }
+    button:active { background: #e0effe; }
+    button:focus-visible { outline: 2px solid #1677ff; outline-offset: 1px; }
+    svg { width: 12px; height: 12px; flex: none; }
+  `;
+
+  function createIcon(doc) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = doc.createElementNS(NS, 'svg');
+    for (const [name, value] of Object.entries({
+      viewBox: '0 0 16 16',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': '1.5',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    })) {
+      svg.setAttribute(name, value);
+    }
+    const path = doc.createElementNS(NS, 'path');
+    path.setAttribute('d', 'M10 2h4v4M6 14H2v-4M14 2L9.5 6.5M2 14l4.5-4.5');
+    svg.appendChild(path);
+    return svg;
+  }
+
+  /** mode：'label' 挂在标签行末尾；'above' 字段没有标签行时挂在控件区最前面。 */
+  function createButton(doc, id, mode) {
+    const host = doc.createElement('span');
+    host.className = HOST_CLASS;
+    host.setAttribute('data-prompt-kit-field', id);
+    host.style.cssText = mode === 'label' ? HOST_STYLE_LABEL : HOST_STYLE_ABOVE;
+
+    const shadow = host.attachShadow({ mode: 'open' });
+    const style = doc.createElement('style');
+    style.textContent = SHADOW_CSS;
+
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.setAttribute('title', '展开查看全部内容');
+    button.setAttribute('aria-label', '展开查看全部内容');
+    button.appendChild(createIcon(doc));
+    button.appendChild(doc.createTextNode('展开'));
+    button.addEventListener('click', () => {
+      host.dispatchEvent(new CustomEvent(EXPAND_EVENT, { detail: { id }, bubbles: true, composed: true }));
+    });
+
+    shadow.appendChild(style);
+    shadow.appendChild(button);
+    return host;
+  }
+
+  function findMount(field) {
+    const item = field.formItem;
+    if (!item || typeof item.querySelector !== 'function') return null;
+    const labelCol = item.querySelector('.ant-form-item-label');
+    if (labelCol) return { target: labelCol, mode: 'label' };
+    const content = item.querySelector('.ant-form-item-control-input-content');
+    if (content) return { target: content, mode: 'above' };
+    return null;
+  }
+
+  /**
+   * @param doc 页面文档
+   * @param env 可选，测试时注入 { MutationObserver, setTimeout, clearTimeout }
+   */
+  function createExpandButtons(doc, env) {
+    const setTimer = (env && env.setTimeout) || setTimeout;
+    const clearTimer = (env && env.clearTimeout) || clearTimeout;
+
+    const hosts = new Map(); // 字段 id -> 宿主元素
+    let config = { enabled: false, fields: [] };
+    let observer = null;
+    let timer = null;
+
+    function removeHost(id) {
+      const host = hosts.get(id);
+      if (!host) return;
+      host.remove();
+      hosts.delete(id);
+    }
+
+    /** 把页面上的按钮对齐到当前配置和页面状态。 */
+    function sync() {
+      timer = null;
+      const wanted = config.enabled ? config.fields : [];
+
+      for (const id of [...hosts.keys()]) {
+        if (!wanted.includes(id)) removeHost(id);
+      }
+
+      for (const id of wanted) {
+        const field = PromptFields.locateField(doc, id);
+        const mount = field.status === 'ok' ? findMount(field) : null;
+        const host = hosts.get(id);
+
+        if (!mount) {
+          if (host) removeHost(id);
+          continue;
+        }
+        if (host && host.isConnected && mount.target.contains(host)) continue;
+
+        if (host) removeHost(id);
+        const next = createButton(doc, id, mount.mode);
+        if (mount.mode === 'label') {
+          mount.target.appendChild(next);
+        } else {
+          mount.target.insertBefore(next, mount.target.firstChild || null);
+        }
+        hosts.set(id, next);
+      }
+    }
+
+    function schedule() {
+      if (timer !== null) return;
+      timer = setTimer(sync, SYNC_DELAY_MS);
+    }
+
+    function setConfig(next) {
+      config = {
+        enabled: !!(next && next.enabled),
+        fields: next && Array.isArray(next.fields) ? next.fields.slice() : [],
+      };
+      sync();
+    }
+
+    function start() {
+      if (observer) return;
+      const ObserverImpl =
+        (env && env.MutationObserver) || (typeof MutationObserver === 'function' ? MutationObserver : null);
+      if (!ObserverImpl) {
+        sync();
+        return;
+      }
+      observer = new ObserverImpl(schedule);
+      observer.observe(doc.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class', 'style', 'hidden'],
+      });
+      sync();
+    }
+
+    function destroy() {
+      if (observer) {
+        observer.disconnect();
+        observer = null;
+      }
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
+      for (const id of [...hosts.keys()]) removeHost(id);
+    }
+
+    return { setConfig, start, destroy, sync };
+  }
+
+  const api = { HOST_CLASS, EXPAND_EVENT, SYNC_DELAY_MS, createExpandButtons };
+
+  if (typeof module === 'object' && module.exports) {
+    module.exports = api;
+  } else {
+    root.PromptExpandButtons = api;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this);

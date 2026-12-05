@@ -47,6 +47,13 @@
 - **解法**：验证前后都要重新选中场景并核对计数；刷新是丢弃内存改动的可靠手段。
 - **怎么避免**：把「当前场景 + 计数」当作验证的基准，刷新后先核对再继续。
 
+## 2026-12-05 — 按钮不出现：内容脚本调用了模块里不存在的方法，整个脚本在第一行就停了
+
+- **现象**：重新加载扩展并刷新页面后，字段标签行没有「展开」按钮；页面控制台也没有「配置已加载」那行日志，配置页的诊断拿不到回应。
+- **原因**：`src/content/index.js` 写的是 `PromptExpandButtons.create(document)`，而模块导出的工厂叫 `createExpandButtons`。这一行抛 `TypeError: PromptExpandButtons.create is not a function`，IIFE 直接中断，后面的配置读取、诊断应答都没执行。
+- **解法**：改正调用名；并把按钮的初始化和每次对齐单独用 try/catch 包住，按钮模块坏了不连累配置读取和诊断。
+- **怎么避免**：假 DOM 测试是直接调用工厂函数的，没经过 `index.js`，所以拦不住；`tests/manifest.test.js` 原来也只核对模块名。现在静态检查会核对成员名——入口脚本里出现的 `PromptXxx.yyy`，模块的 `api` 对象里必须有 `yyy`（已验证：把调用改回 `create` 会被拦下）。
+
 ## 2026-12-05 — 配置页一片空白：popup.html 没加载 popup.js 用到的模块
 
 - **现象**：打开配置页，开关没勾、白名单是空的、诊断区没有内容；页面控制台报 `Cannot destructure property 'getStore' of 'PromptConfig' as it is undefined`。

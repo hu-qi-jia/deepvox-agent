@@ -11,17 +11,33 @@ const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const manifest = JSON.parse(read('manifest.json'));
 
 /**
- * entryCode 里用到的 Prompt* 全局，必须由 providerCodes 里某个脚本提供。
- * 模块统一用 `root.PromptXxx = api` 挂全局，所以按这个写法识别。
+ * entryCode 里用到的 Prompt* 全局，必须由 providerCodes 里某个脚本提供；
+ * 用到的成员（PromptXxx.yyy）也必须在那个模块的 api 对象里。
+ * 模块统一用 `const api = { ... }; root.PromptXxx = api` 导出，所以按这个写法识别。
  */
 function assertGlobalsProvided(label, entryCode, providerCodes) {
-  const provided = new Set();
-  for (const code of providerCodes) {
-    for (const match of code.matchAll(/\broot\.(Prompt\w+)\s*=/g)) provided.add(match[1]);
+  const provided = new Map(); // 全局名 -> api 的成员集合
+  for (const rawCode of providerCodes) {
+    // api 字面量里可能夹着注释，先去掉再解析。
+    const code = rawCode.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
+    const globalName = (code.match(/\broot\.(Prompt\w+)\s*=\s*api\b/) || [])[1];
+    const literal = (code.match(/\bconst api = \{([^}]*)\}/) || [])[1];
+    if (!globalName || literal === undefined) continue;
+    const members = literal
+      .split(',')
+      .map((part) => part.split(':')[0].trim())
+      .filter(Boolean);
+    provided.set(globalName, new Set(members));
   }
+
   const used = new Set([...entryCode.matchAll(/\b(Prompt\w+)\b/g)].map((match) => match[1]));
   for (const name of used) {
     assert.ok(provided.has(name), `${label} 用到了 ${name}，但没有加载提供它的脚本`);
+  }
+  for (const match of entryCode.matchAll(/\b(Prompt\w+)\.(\w+)/g)) {
+    const [, name, member] = match;
+    const members = provided.get(name);
+    assert.ok(members && members.has(member), `${label} 调用了 ${name}.${member}，但该模块没有这个成员`);
   }
 }
 
