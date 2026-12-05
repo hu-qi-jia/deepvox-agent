@@ -1,0 +1,31 @@
+// 隔离世界入口：展开按钮、弹窗、配置读取都在这里。
+//
+// 约定：
+// - 页面状态的读写不直接做，通过自定义事件交给 page-bridge.js（MAIN 世界）。
+// - 纯函数（变量互转、计数）放 src/lib/value-codec.js，这里只做 UI 与流程。
+//
+// 待实现（见 .agent/tasks.json）：
+// - TODO(T3)：enabled 为真时定位两个字段，在标签行挂「展开」按钮，页面重渲染后重挂；关闭时移除
+// - TODO(T5)：全屏弹窗，读取并显示字段内容
+// - TODO(T6)：实时同步、超限拦截、关闭确认
+
+(() => {
+  'use strict';
+
+  // manifest 的 matches 已经限定页面，这里再挡一次路径。
+  if (!/^\/deepvox\/agentbot(\/|$)/.test(location.pathname)) return;
+
+  const describe = (config) => `功能${config.enabled ? '开' : '关'}，字段 ${config.fields.length} 个`;
+
+  (async () => {
+    const store = PromptConfig.getStore();
+    const config = await store.load();
+    console.info(`[呼入机器人助手] 配置已加载：${describe(config)}`);
+
+    store.onChange((next) => {
+      console.info(`[呼入机器人助手] 配置已更新：${describe(next)}`);
+    });
+  })().catch((error) => {
+    console.warn('[呼入机器人助手] 配置读取失败：', error);
+  });
+})();

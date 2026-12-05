@@ -1,0 +1,424 @@
+itcher-btn",{
+active:t===a.value,first:0===o,last:o===e.length-1}
+),onClick:()=>l(a.value)}
+,a.label)))}
+}
+,73381:function(e,t,l){
+"use strict";
+l.d(t,{
+A3:function(){
+return o}
+,Ac:function(){
+return r}
+,Fl:function(){
+return s}
+,LN:function(){
+return m}
+,Rn:function(){
+return d}
+,YT:function(){
+return p}
+,aw:function(){
+return c}
+,q8:function(){
+return u}
+,tJ:function(){
+return i}
+,xM:function(){
+return n}
+}
+),l(23792),l(3362),l(62953);
+var a=l(72183);
+let r=(e="",t)=>n({
+name:e,preset:t,pageNum:1,pageSize:200,sort:"name",orderType:"asc"}
+),n=e=>(0,a.E)("/api/deepvox/console/apiInfo/page/list",{
+method:"POST",data:e}
+),o=async()=>{
+let e=[],t=1,l=0;
+do{
+var a,r;
+let o=await n({
+name:"",preset:0,pageNum:t,pageSize:200,sort:"name",orderType:"asc"}
+),i=(null==(a=o.data)?void 0:a.list)||[];
+if(e.push(...i),l=Number((null==(r=o.data)?void 0:r.total)||e.length),!i.length)break;
+t+=1}
+while(e.length<l);
+return e}
+,i=e=>(0,a.E)("/api/deepvox/console/apiInfo/detail",{
+method:"GET",params:{
+id:e}
+}
+),s=e=>(0,a.E)("/api/deepvox/console/apiInfo/save",{
+method:"POST",data:e}
+),c=e=>(0,a.E)("/api/deepvox/console/apiInfo/edit",{
+method:"POST",data:e}
+),u=e=>(0,a.E)("/api/deepvox/console/apiInfo/remove",{
+method:"GET",params:{
+id:e}
+}
+),d=()=>(0,a.E)("/api/deepvox/console/tenant/info",{
+method:"GET"}
+),m=()=>(0,a.E)("/api/deepvox/console/openapi/list",{
+method:"GET"}
+),p=e=>(0,a.E)("/api/deepvox/console/openapi/save",{
+method:"POST",data:e}
+)}
+,73416:function(e,t,l){
+"use strict";
+var a,r,n;
+l.d(t,{
+Qu:function(){
+return o}
+,td:function(){
+return s}
+,wY:function(){
+return i}
+}
+);
+let o=((a={
+}
+)[a.Initialized=-1]="Initialized",a[a.Draft=0]="Draft",a[a.Publishing=1]="Publishing",a[a.Ready=2]="Ready",a[a.Updated=3]="Updated",a),i=((r={
+}
+)[r.Script=0]="Script",r[r.Keyword=1]="Keyword",r[r.Question=2]="Question",r),s=((n={
+}
+)[n.Main=0]="Main",n[n.Sub=1]="Sub",n)}
+,74007:function(e,t,l){
+"use strict";
+var a=l(64467);
+l(23792),l(27495),l(25440),l(42762),l(23500),l(62953);
+var r=l(9703),n=l(19010),o=l(86674);
+let i=o.A.import("blots/embed");
+class s{
+constructor(e,t){
+this.variableOnly=t.variableOnly||!1,this.container=e,this.lastSavedRange=null,this.onChange=t.onChange,this.id=t.id||"",this.branchOptions=t.branchOptions||[],this.onBranchShortcut=t.onBranchShortcut,this.onBranchEdit=t.onBranchEdit,this.initEditor(t),this.setupEventListeners()}
+initEditor(e){
+let t=document.createElement("div");
+this.id&&t.setAttribute("id",this.id),t.className=e.fillHeight?"m-custom-rich-editor h-full":"m-custom-rich-editor",this.container.appendChild(t);
+let l=new o.A(t,{
+theme:"snow",placeholder:e.placeholder||"请输入话术，最多500字",modules:{
+toolbar:null,clipboard:{
+pastePlainText:!0}
+}
+}
+);
+this.editor=l;
+let a=e.value||"",i=(0,n.bB)(a,e.varMap,e.branchOptions,!this.variableOnly);
+i=i.map(e=>(0,r.A)(e)?{
+insert:e}
+:"branch"===e.type?{
+insert:{
+branch:e}
+}
+:{
+insert:{
+variable:e}
+}
+),this.editor.setContents(i),this.markInvalidBranches()}
+setupEventListeners(){
+this.editor.on("editor-change",()=>{
+this.fireChange()}
+),this.selectionChangeHandler=e=>{
+e&&(this.lastSavedRange={
+index:e.index,length:e.length||0}
+)}
+,this.editor.on("selection-change",this.selectionChangeHandler),this.branchKeydownHandler=e=>{
+if("{
+"!==e.key||!this.onBranchShortcut)return;
+let t=this.editor.getSelection(!0),l=t?this.editor.getBounds(t.index):{
+top:0,left:0,height:0}
+;
+this.onBranchShortcut({
+top:l.top+l.height+36,left:l.left+12}
+),t&&window.setTimeout(()=>{
+this.lastSavedRange={
+index:t.index,length:1}
+}
+,0)}
+,this.branchDblClickHandler=e=>{
+var t;
+let l=e.target,a=null==(t=l.closest)?void 0:t.call(l,".branchTag");
+if(!a||!this.onBranchEdit)return;
+let r=o.A.find(a),n=this.editor.getIndex(r);
+this.editor.setSelection(n,1),this.lastSavedRange={
+index:n,length:1}
+,this.onBranchEdit(u.value(a))}
+,this.branchClickHandler=e=>{
+var t;
+let l=e.target;
+if(!(null!=(t=l.closest)&&t.call(l,".branchTagClose")))return;
+let a=l.closest(".branchTag");
+if(!a)return;
+e.preventDefault(),e.stopPropagation();
+let r=o.A.find(a),n=this.editor.getIndex(r);
+this.editor.deleteText(n,1),this.fireChange()}
+,this.variableCaretClickHandler=()=>{
+this.focusAfterTrailingVariable()}
+,this.editor.root.addEventListener("keydown",this.branchKeydownHandler),this.editor.root.addEventListener("click",this.branchClickHandler),this.editor.root.addEventListener("dblclick",this.branchDblClickHandler),this.editor.root.addEventListener("click",this.variableCaretClickHandler)}
+removeEventListeners(){
+this.editor.off("editor-change"),this.selectionChangeHandler&&this.editor.off("selection-change",this.selectionChangeHandler),this.branchKeydownHandler&&this.editor.root.removeEventListener("keydown",this.branchKeydownHandler),this.branchClickHandler&&this.editor.root.removeEventListener("click",this.branchClickHandler),this.branchDblClickHandler&&this.editor.root.removeEventListener("dblclick",this.branchDblClickHandler),this.variableCaretClickHandler&&this.editor.root.removeEventListener("click",this.variableCaretClickHandler)}
+fireChange(){
+var e,t;
+null==(e=this.onChange)||e.call(this,(0,n.O$)((null==(t=this.editor.getContents())?void 0:t.ops)||[]))}
+focus(){
+this.editor.focus()}
+getNode(){
+return this.editor}
+getContent(){
+var e;
+return(0,n.O$)((null==(e=this.editor.getContents())?void 0:e.ops)||[])}
+setContent(e,t){
+let l=(0,n.bB)(e||"",t,this.branchOptions,!this.variableOnly);
+l=l.map(e=>(0,r.A)(e)?{
+insert:e}
+:"branch"===e.type?{
+insert:{
+branch:e}
+}
+:{
+insert:{
+variable:e}
+}
+),this.editor.setContents(l),this.fireChange()}
+setBranchOptions(e=[]){
+this.branchOptions=e,this.markInvalidBranches()}
+saveSelection(){
+let e=this.editor.getSelection(!1);
+return e&&(this.lastSavedRange={
+index:e.index,length:e.length||0}
+),this.lastSavedRange}
+getSavedRange(){
+return this.lastSavedRange}
+clearSavedRange(){
+this.lastSavedRange=null}
+focusAfterTrailingVariable(){
+var e,t;
+let l=Math.max(0,this.editor.getLength()-1),a=this.editor.getSelection(!1),n=[...(null==(e=this.editor.getContents())?void 0:e.ops)||[]].reverse().find(e=>!((0,r.A)(e.insert)&&/^\n*$/.test(e.insert)));
+if(!(null!=n&&null!=(t=n.insert)&&t.variable)||a&&a.index<l-1)return!1;
+s.focusRootWithoutScroll(this.editor.root),this.editor.setSelection(l,0,"silent");
+let o=Array.from(this.editor.root.querySelectorAll(".varItem")),i=o[o.length-1];
+return i&&window.requestAnimationFrame(()=>{
+let e=window.getSelection();
+if(!this.editor||!e)return;
+let t=document.createRange();
+t.setStartAfter(i),t.collapse(!0),e.removeAllRanges(),e.addRange(t)}
+),!0}
+markInvalidBranches(){
+let e=new Set((this.branchOptions||[]).map(e=>e.name));
+this.editor.root.querySelectorAll(".branchTag").forEach(t=>{
+let l=t.getAttribute("data-branch-name")||"",a=!!l&&!e.has(l);
+t.classList.toggle("branchTagInvalid",a),t.setAttribute("title",a?"该结束条件分支已不存在":"")}
+)}
+scrollBranchIntoView(e){
+let t=()=>{
+s.getScrollableParents(e).forEach(t=>{
+let l=e.getBoundingClientRect(),a=t.getBoundingClientRect(),r=l.top-a.top-(t.clientHeight-l.height)/2,n=l.left-a.left-(t.clientWidth-l.width)/2;
+t.scrollTop+=r,t.scrollLeft+=n}
+),e.scrollIntoView({
+behavior:"smooth",block:"center",inline:"nearest"}
+)}
+;
+t(),window.requestAnimationFrame(t),window.setTimeout(t,180)}
+focusBranch(e){
+let t=String(e||"").trim();
+if(!t||!this.editor)return!1;
+let l=Array.from(this.editor.root.querySelectorAll(".branchTag")).find(e=>(e.getAttribute("data-branch-name")||"").trim()===t);
+if(!l)return!1;
+let a=o.A.find(l),r=this.editor.getIndex(a);
+return this.lastSavedRange={
+index:r,length:1}
+,this.scrollBranchIntoView(l),window.setTimeout(()=>{
+this.editor&&(s.focusRootWithoutScroll(this.editor.root),this.editor.setSelection(r,1,"silent"))}
+,120),!0}
+destroy(){
+this.removeEventListeners(),this.editor=null}
+}
+(0,a.A)(s,"resolveRange",(e,t)=>{
+var l;
+let a=t.getSelection(!1),r=null==(l=e.getSavedRange)?void 0:l.call(e);
+return a||r||{
+index:t.getLength(),length:0}
+}
+),(0,a.A)(s,"getScrollableParents",e=>{
+let t=[],l=e.parentElement;
+for(;
+l&&l!==document.body;
+){
+let e=window.getComputedStyle(l),a=e.overflowY,r=e.overflowX,n=["auto","scroll","overlay"].includes(a)&&l.scrollHeight>l.clientHeight,o=["auto","scroll","overlay"].includes(r)&&l.scrollWidth>l.clientWidth;
+(n||o)&&t.push(l),l=l.parentElement}
+return t}
+),(0,a.A)(s,"captureScrollSnapshot",e=>{
+let t=s.getScrollableParents(e).map(e=>({
+target:e,top:e.scrollTop,left:e.scrollLeft}
+));
+return t.push({
+target:window,top:window.scrollY||document.documentElement.scrollTop,left:window.scrollX||document.documentElement.scrollLeft}
+),t}
+),(0,a.A)(s,"restoreScrollSnapshot",e=>{
+let t=()=>{
+e.forEach(e=>{
+if(e.target===window)return void window.scrollTo(e.left,e.top);
+e.target.scrollTop=e.top,e.target.scrollLeft=e.left}
+)}
+;
+t(),window.requestAnimationFrame(t),window.setTimeout(t,80),window.setTimeout(t,360)}
+),(0,a.A)(s,"focusRootWithoutScroll",e=>{
+let t=document.activeElement;
+if(!(t&&(t===e||e.contains(t))))try{
+e.focus({
+preventScroll:!0}
+)}
+catch(t){
+e.focus()}
+}
+),(0,a.A)(s,"insertCodeSpan",(e,t)=>{
+let l=e.getNode(),a=s.resolveRange(e,l);
+a.length>0&&l.deleteText(a.index,a.length),l.insertEmbed(a.index,"variable",t),setTimeout(()=>{
+var t,r;
+null!=(t=e.focusAfterTrailingVariable)&&t.call(e)||l.setSelection(a.index+1,0,"silent"),null==(r=e.clearSavedRange)||r.call(e)}
+,300)}
+),(0,a.A)(s,"insertBranchTag",(e,t)=>{
+let l=e.getNode(),a=s.captureScrollSnapshot(l.root),r=s.resolveRange(e,l);
+r.length>0&&l.deleteText(r.index,r.length),l.insertEmbed(r.index,"branch",t),s.restoreScrollSnapshot(a),setTimeout(()=>{
+var t,n;
+s.focusRootWithoutScroll(l.root),l.setSelection(r.index+1,0,"silent"),null==(t=e.clearSavedRange)||t.call(e),null==(n=e.fireChange)||n.call(e),s.restoreScrollSnapshot(a)}
+,300)}
+);
+class c extends i{
+static create({
+value:e,label:t}
+){
+let l=super.create();
+return l.textContent=`{
+{
+${
+t}
+}
+}
+`,l.setAttribute("data-id",String(e)),l.setAttribute("contenteditable","false"),l.style.color="var(--active-color)",l}
+static value(e){
+return{
+value:e.getAttribute("data-id"),id:e.getAttribute("data-id"),label:e.innerText.replace(/{
+{
+|}
+}
+/g,"").trim()}
+}
+}
+c.blotName="variable",c.tagName="span",c.className="varItem",o.A.register(c);
+class u extends i{
+static create({
+id:e,name:t}
+){
+let l=super.create();
+return l.innerHTML=`<span style="font-size:10px;
+">🔀</span><span>结束条件分支:${
+t}
+</span><span class="branchTagClose" style="margin-left:4px;
+cursor:pointer;
+font-size:10px;
+opacity:0.6;
+">✕</span>`,void 0!==e&&l.setAttribute("data-branch-id",String(e)),l.setAttribute("data-branch-name",t),l.setAttribute("contenteditable","false"),l.style.display="inline-flex",l.style.alignItems="center",l.style.gap="4px",l.style.borderRadius="4px",l.style.padding="2px 8px",l.style.margin="0 2px",l.style.lineHeight="20px",l.style.fontSize="12px",l.style.color="#1677ff",l.style.background="#e6f4ff",l.style.border="1px solid #91caff",l.style.cursor="default",l.style.userSelect="none",l.style.verticalAlign="middle",l}
+static value(e){
+let t=e.getAttribute("data-branch-id");
+return{
+type:"branch",id:t?Number(t):void 0,name:e.getAttribute("data-branch-name")||e.innerText.replace("\uD83D\uDD00","").replace("结束条件分支:","").replace(/[{
+}
+✕]/g,"").trim()}
+}
+}
+u.blotName="branch",u.tagName="span",u.className="branchTag",o.A.register(u),t.Ay=s}
+,75764:function(e,t,l){
+"use strict";
+l.d(t,{
+$S:function(){
+return v}
+,Ch:function(){
+return c}
+,DR:function(){
+return d}
+,Hp:function(){
+return f}
+,If:function(){
+return y}
+,Mo:function(){
+return p}
+,Oy:function(){
+return n}
+,UK:function(){
+return u}
+,Wd:function(){
+return i}
+,_b:function(){
+return o}
+,ar:function(){
+return s}
+,dz:function(){
+return h}
+,hZ:function(){
+return m}
+,t3:function(){
+return g}
+}
+),l(3362),l(42762);
+var a=l(72183),r=l(23210);
+async function n(e,t){
+let{
+data:l}
+=await (0,a.E)("/api/deepvox/console/record/getUrl",{
+method:"POST",data:{
+id:t,recordUrl:e}
+}
+);
+if("string"!=typeof l||!l.trim())throw Error("刷新录音地址失败");
+return l.trim()}
+async function o(e,t,l,a){
+let o,i=async e=>{
+try{
+var t;
+let l=await fetch(e,{
+signal:a}
+),n=(null==(t=l.headers.get("content-type"))?void 0:t.toLowerCase())||"",o=!l.ok||n.startsWith("text/")||n.includes("json")?await (0,r.l)(l,"获取通话录音失败"):await l.blob();
+return{
+url:e,blob:o}
+}
+catch(t){
+if(!(null!=a&&a.aborted)&&t instanceof TypeError)return{
+url:e}
+;
+throw t}
+}
+,s=l&&!!t,c=!1;
+try{
+let t=await i(e);
+if(t.blob||!s)return t}
+catch(e){
+if(null!=a&&a.aborted||!s)throw e;
+c=!0}
+try{
+o=await n(e,t)}
+catch(t){
+if(null!=a&&a.aborted||c)throw t;
+return{
+url:e}
+}
+return i(o)}
+let i=e=>(0,a.E)("/api/deepvox/console/record/history",{
+method:"POST",data:e}
+),s=e=>(0,a.E)("/api/deepvox/console/record/test/detail",{
+params:e}
+),c=e=>(0,a.E)("/api/deepvox/console/record/history/download",{
+method:"POST",data:e}
+),u=e=>(0,a.E)("/api/deepvox/console/record/history/variable-result",{
+params:e}
+),d=e=>(0,a.E)("/api/deepvox/console/record/history/variable-result/history",{
+params:e}
+),m=()=>(0,a.E)("/api/deepvox/console/test/call/queryCallInfo"),p=e=>(0,a.E)("/api/deepvox/console/test/call/startCall",{
+method:"POST",data:e}
+),f=e=>(0,a.E)("/api/deepvox/console/dialogue/getDialogueDetails",{
+params:e}
+),v=()=>(0,a.E)("/api/deepvox/console/did/manage/list"),y=e=>(0,a.E)("/api/deepvox/console/callReport/realTime",{
+method:"POST",data:e}
+),g=e=>(0,a.E)("/api/deepvox/console/callReport/history/v2",{
+method:"POST",data:e}
+),h=e=>(0,a.E)("/api/deepvox/console/callReport/historyExport/v2",{
+method:"PO

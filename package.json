@@ -1,0 +1,9 @@
+{
+  "name": "huru-robot-extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "呼入机器人助手：给网易云商呼入机器人配置页的长文本字段加展开编辑弹窗",
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.js\""
+  }
+}

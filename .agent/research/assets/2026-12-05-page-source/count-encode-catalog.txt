@@ -1,0 +1,161 @@
+=====31479 (common)=====
+31479:function(e,t,r){
+r.d(t,{
+$C:function(){
+return l}
+,$M:function(){
+return a}
+,$m:function(){
+return n}
+,G7:function(){
+return c}
+,tU:function(){
+return o}
+}
+),r(23792),r(3362),r(27495),r(25440),r(23500),r(62953);
+let a=(e="")=>e.replace(/\$\{
+-?\d+\}
+/g,"X").length,l=(e="")=>[...new Set((e.match(/\$\{
+-?\d+\}
+/g)||[]).map(e=>Number(e.slice(2,-1))))],n=(e="")=>`${
+e}
+
+`,o=(e,t=!1)=>({
+validator:async(r,n)=>{
+if((!t||l(n).length)&&a(n)>e)throw Error(`最多${
+e}
+个字符`)}
+}
+),i=["globalRedLines","dialoguePrinciples","expressionConstraints","emotionGuide","completeTextPolicy"],s=["processFlow","redLines","roleExtension","boundaryConditions","dialoguePrinciples","expressionConstraints","emotionGuide"];
+function c(e,t){
+let r={
+}
+,a=(e,t,a)=>{
+for(let l of t){
+let t=null==e?void 0:e[l];
+Array.isArray(t)?t.forEach((e,t)=>{
+r[`${
+a}
+.${
+l}
+[${
+t}
+]`]=e||""}
+):"string"==typeof t&&(r[`${
+a}
+.${
+l}
+`]=t)}
+}
+;
+return a(e.roleAndStyle,i,"全局.roleAndStyle"),t.forEach(e=>{
+let t=`场景【${
+e.sceneName}
+】(${
+e.sceneId}
+)`;
+a(e.promptConfig,s,`${
+t}
+.promptConfig`),a(e.completionConfig,["criteria","completeTextPolicy"],`${
+t}
+.completionConfig`)}
+),r}
+}
+,38160:function(e,t,r){
+r.d(t,{
+N$:function(){
+return s}
+,g3:function(){
+return o}
+,yu:function(){
+return l}
+,zm:function(){
+return i}
+}
+),r(23792),r(3362),r(62953);
+var a=r(88258);
+let l=e=>{
+if(""===e||null==e)return;
+let t=Number(e);
+return Number.isFinite(t)?t:void 0}
+,n=e=>Array.from(new Set(e.filter(e=>Number.isFinite(e)))),o=async(e,t=[])=>{
+let r=await (0,a.ZK)(e,n(t)),l=null==r?void 0:r.data;
+if(!l||!Array.isArray(l.list)||!Array.isArray(l.invalidVariableIds))throw Error("变量目录响应异常，请稍后重试");
+return l}
+,i=async(e,t)=>{
+let r=n(t);
+if(!r.length)return new Set;
+let{
+list:a,invalidVariableIds:l}
+=await o(e,r),i=new Set(l.map(Number)),s=new Set(a.map(e=>Number(e.id)));
+return new Set(r.filter(e=>s.has(e)&&!i.has(e)))}
+,s=async(e,t)=>{
+let r=l(t);
+return void 0!==r&&(await i(e,[r])).has(r)}
+}
+,48626:function(e,t,r){
+r.r(t);
+var a=r(64467);
+r(89463),r(23792),r(3362),r(27495),r(42762),r(23500),r(62953);
+var l=r(46325),n=r(57046),o=r(93598),i=r(49237),s=r(17688),c=r(68645),d=r(72154),u=r(81935),m=r(704),p=r(677),g=r(93016),f=r(56914),v=r(12609),E=r(91080),b=r(37977),h=r(16044),y=r(14378),A=r(29957),N=r(36492),x=r(34716),w=r(17308),T=r(53416),O=r(74353),I=r.n(O),C=r(86663),S=r
+
+=====19010 (app)=====
+19010:function(e,t,l){
+"use strict";
+l.d(t,{
+FG:function(){
+return n}
+,KG:function(){
+return r}
+,O$:function(){
+return o}
+,Ui:function(){
+return s}
+,bB:function(){
+return c}
+,su:function(){
+return u}
+,tt:function(){
+return i}
+}
+),l(23792),l(27495),l(25440),l(42762),l(12041),l(23500),l(62953);
+var a=l(37460);
+let r=/(\$\{
+-?\d+\}
+)/g,n=/(\{
+结束条件分支:([^{
+}
+]+)\}
+)/g,o=(e=[])=>{
+let t="";
+return e.forEach(e=>{
+var l,a;
+"string"==typeof e.insert?t+=e.insert:null!=(l=e.insert)&&l.variable?t+=`\${
+${
+e.insert.variable.id}
+}
+`:null!=(a=e.insert)&&a.branch&&(t+=`{
+结束条件分支:${
+e.insert.branch.name}
+}
+`)}
+),t.endsWith("\n")?t.slice(0,-1):t}
+,i=e=>{
+let t=e.replaceAll("&nbsp;
+"," ").replace(/<br\s*\/?>/gi,"\n"),l=[];
+return t.replace(/\$\{
+(-?\d+)\}
+/g,(e,t)=>{
+l.push(Number(t))}
+),{
+replacedHtml:t,ids:l}
+}
+,s=(e="")=>{
+let t=[];
+return e.replace(n,(e,l,a)=>{
+let r=String(a).trim();
+return r&&!t.includes(r)&&t.push(r),e}
+),t}
+,c=(e,t,l,r=!0)=>{
+let n=t||(0,a.YU)(),o=new Map((l||[]).map(e=>[e.name,e]));
+return e.split(r?/(\$

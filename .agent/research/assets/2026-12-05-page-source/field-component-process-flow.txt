@@ -1,0 +1,173 @@
+(_.A,{
+className:"cursor-pointer px-1"}
+)))),e.entryIntentDesc&&a.createElement(q.A,{
+title:e.entryIntentDesc}
+,a.createElement("div",{
+className:"text-xs text-gray-400 mt-1 truncate"}
+,e.entryIntentDesc)))),a.createElement(q.A,{
+title:h?"业务场景数量已达上限20个":""}
+,a.createElement("span",{
+className:"block mt-2"}
+,a.createElement(N.Ay,{
+type:"dashed",icon:a.createElement(z.A,null),block:!0,disabled:g||!!y||h,onClick:()=>{
+h||m(!0)}
+}
+,"添加场景")))),a.createElement(H,{
+open:i,robotId:e,existingNames:E.map(e=>e.sceneName),onSuccess:()=>{
+m(!1),f()}
+,onCancel:()=>m(!1)}
+))}
+,U=l(58168),Q=l(80045);
+l(89463),l(53921);
+var B=l(74007),J=l(8868),Y=l(38160),W=l(31479);
+function X(e){
+let{
+value:t="",maxLength:l,readOnly:r}
+=e,n=(0,a.useRef)(null),s=(0,a.useRef)(),o=(0,a.useRef)(e);
+o.current=e;
+let i=(0,a.useRef)(t),m=(0,a.useRef)(!1),[c,d]=(0,a.useState)((0,W.$M)(t)),[u,p]=(0,a.useState)([]),[g,y]=(0,a.useState)(!1),f=(0,a.useRef)({
+}
+),E=(0,a.useRef)(new Set),x=(0,W.$C)(t).join(","),[v,h]=(0,a.useState)(!1),A=(0,a.useMemo)(()=>u.map(e=>({
+value:e.id,label:e.name,enName:e.code}
+)),[u]),{
+open:N,bindEditor:w,popupElement:I}
+=(0,J.g)(A,g,e.onPressEnter),S=()=>{
+var e;
+null==(e=n.current)||e.querySelectorAll(".varItem").forEach(e=>{
+var t;
+let l=Number(e.getAttribute("data-id")),a=null==(t=f.current[l])?void 0:t.cnName;
+if(!a)return;
+(e.querySelector('[contenteditable="false"]')||e).textContent=`{
+{
+${
+a}
+}
+}
+`;
+let r=E.current.has(l);
+e.classList.toggle("text-red-500",r),r?e.style.removeProperty("color"):e.style.color="var(--active-color)",e.setAttribute("title",r?"变量引用已失效，请删除或重新选择":a)}
+)}
+;
+return(0,a.useEffect)(()=>{
+var e,t;
+if(!n.current)return;
+let l=o.current,a=n.current,r=[l.placeholder,"支持通过输入“/”方式引用变量"].filter(Boolean).join("；"),c=new B.Ay(a,{
+value:(0,W.$m)(l.value),id:l.id,placeholder:r,varMap:{
+}
+,variableOnly:!0,onChange:e=>{
+var t,l;
+if(m.current)return;
+let a=e.endsWith("\n")?e.slice(0,-1):e;
+if(a===i.current)return;
+let r=o.current.maxLength;
+if(r&&(0,W.$M)(a)>Math.max(r,(0,W.$M)(i.current))){
+let e=s.current;
+if(e){
+let t=e.editor.getSelection();
+m.current=!0,e.setContent((0,W.$m)(i.current),f.current),S(),t&&e.editor.setSelection(Math.min(t.index,e.editor.getLength()-1),0),m.current=!1}
+return}
+i.current=a,d((0,W.$M)(a)),null==(t=(l=o.current).onChange)||t.call(l,{
+target:{
+value:a}
+}
+)}
+}
+);
+s.current=c,c.editor.enable(!l.readOnly);
+let u=c.editor.root;
+u.style.minHeight=l.readOnly?"0":`${
+22*((null==(e=l.autoSize)?void 0:e.minRows)||1)+8}
+px`,u.style.maxHeight=`${
+22*((null==(t=l.autoSize)?void 0:t.maxRows)||8)+8}
+px`,u.style.padding=l.readOnly?"0":"4px 11px",u.style.height="auto",c.editor.container.style.border="none";
+let p=l.readOnly?void 0:w(c);
+return l.autoFocus&&c.focus(),()=>{
+null==p||p(),c.destroy(),a.replaceChildren()}
+}
+,[]),(0,a.useEffect)(()=>{
+t!==i.current&&s.current&&(i.current=t,m.current=!0,s.current.setContent((0,W.$m)(t),f.current),m.current=!1,S(),d((0,W.$M)(t)))}
+,[t]),(0,a.useEffect)(()=>{
+let e=!1,t=x?x.split(",").map(Number):[];
+if(!t.length){
+h(!1),f.current={
+}
+,E.current=new Set;
+return}
+return(0,Y.g3)(b.gJ.SCENE_REFERENCE,t).then(l=>{
+if(e)return;
+h(!1),p(l.list),y(!0);
+let a=Object.fromEntries(l.list.map(e=>[Number(e.id),e])),r=new Set(l.invalidVariableIds.map(Number));
+t.forEach(e=>{
+a[e]||r.add(e)}
+),f.current=Object.fromEntries(t.map(e=>{
+var t;
+return[e,{
+cnName:(null==(t=a[e])?void 0:t.name)||`变量已删除或不适用于当前位置（ID: ${
+e}
+）`}
+]}
+)),E.current=r,S()}
+).catch(t=>{
+var l;
+e||(h(!0),console.error(t),null==(l=n.current)||l.querySelectorAll(".varItem").forEach(e=>e.setAttribute("title","变量信息加载失败，请重新打开")))}
+),()=>{
+e=!0}
+}
+,[x]),(0,a.useEffect)(()=>{
+if(!N||g)return;
+let e=!1;
+return(0,Y.g3)(b.gJ.SCENE_REFERENCE).then(t=>{
+e||(p(t.list),y(!0),h(!1))}
+).catch(t=>{
+e||(console.error("Agent Prompt 变量目录加载失败",t),h(!0))}
+),()=>{
+e=!0}
+}
+,[N,g]),a.createElement("div",{
+className:"relative w-full"}
+,a.createElement("div",{
+ref:n,className:r?"":"rounded border border-solid border-gray-300 bg-white"}
+),v&&a.createElement("div",{
+className:"text-xs text-red-500"}
+,"变量信息加载失败，请重新打开"),!r&&l&&a.createElement("div",{
+className:c>l?"text-right text-xs text-red-500":"text-right text-xs text-gray-400"}
+,c,"/",l),!r&&I)}
+var Z=l(20903),ee=l(46996),et=l(18562),el=l(10817),ea=l(80068),er=l(4849),en=l(677),es=l(36492),eo=l(7079),ei=l(95542),em=l(38811),ec=l(26067),ed=l(47852),eu=l(40261),ep=l(93598),eg=l(20414),eb=l(7251),ey=l(35709),ef=l(91113),eE=l(29248),ex=l(90329),ev=l(13242);
+let eh=[{
+value:ev.HI.Staff,label:"客服"}
+,{
+value:ev.HI.StaffGroup,label:"客服组"}
+,{
+value:ev.HI.IVR,label:"IVR"}
+,{
+value:ev.HI.Default,label:"默认路由"}
+],eA=e=>Array.isArray(e)?e:Array.isArray(null==e?void 0:e.list)?e.list:[],eN=async()=>{
+let e=await (0,ex.JD)();
+return eA(null==e?void 0:e.data)}
+,ew=async()=>{
+let e=await (0,ex.qZ)();
+return eA(null==e?void 0:e.data)}
+,eI=async()=>{
+let e=await (0,ex.Ye)();
+return eA(null==e?void 0:e.data)}
+,eS=(e,t)=>({
+label:null==e||""===e?String(null!=t?t:""):String(e),value:String(null!=t?t:"")}
+);
+var ek=({
+value:e,onChange:t,allowGlobalInheritance:l=!1,embedded:r=!1,title:n="转人工方式"}
+)=>{
+var s;
+let o=null!=(s=null==e?void 0:e.transferType)?s:l?ev.HI.DefaultGlobal:ev.HI.Default,i=(null==e?void 0:e.transferTargetId)==null?void 0:String(e.transferTargetId),m=l?[...eh,{
+value:ev.HI.DefaultGlobal,label:"默认全局"}
+]:eh,{
+data:c=[],loading:u}
+=(0,d.A)(eN,{
+cacheKey:"globalTransferStaffList",staleTime:6e4}
+),{
+data:p=[],loading:g}
+=(0,d.A)(ew,{
+cacheKey:"globalTransferStaffGroupList",staleTime:6e4}
+),{
+data:b=[],loading:y}
+=(0,d.A)(eI,{
+cacheKey:"globalTransferI

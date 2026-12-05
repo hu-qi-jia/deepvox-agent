@@ -1,0 +1,99 @@
+{
+  "project": "呼入机器人插件",
+  "updated": "2026-12-05",
+  "_schema": {
+    "id": "T1，递增",
+    "title": "一句话",
+    "status": "todo | doing | done | blocked",
+    "size": "S | M | L",
+    "spec_ref": "对应 SPEC.md 里的哪条验收标准，如 AC-1",
+    "acceptance": "这条任务怎么算做完，可验证",
+    "deps": ["依赖的任务 id"]
+  },
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "扩展骨架与配置存储",
+      "status": "doing",
+      "size": "S",
+      "spec_ref": "AC-8",
+      "acceptance": "在 chrome://extensions 加载项目根目录无报错；内容脚本只在 b.163.com/deepvox/agentbot 页面运行；配置读写封装（chrome.storage.local）有默认值：功能开关 on、字段白名单 [promptConfig_processFlow, promptConfig_knowledge]、模型三要素为空。",
+      "deps": [],
+      "note": "代码完成，npm test 19 条通过。剩「在 chrome://extensions 加载无报错」由使用者验证：通过后改 done。"
+    },
+    {
+      "id": "T2",
+      "title": "配置页：开关、白名单、诊断信息",
+      "status": "todo",
+      "size": "M",
+      "spec_ref": "AC-8",
+      "acceptance": "点插件图标打开配置页：能开关功能、增删字段白名单、保存后刷新页面设置仍在；页面找不到目标字段时，配置页显示「未找到字段」及原因（页面路径不对 / 字段未出现 / 字段结构变了）。",
+      "deps": ["T1"]
+    },
+    {
+      "id": "T3",
+      "title": "字段定位与「展开」按钮",
+      "status": "todo",
+      "size": "M",
+      "spec_ref": "AC-1、AC-4、AC-7",
+      "acceptance": "「处理流程」和「场景知识」两个字段的标签行出现「展开」按钮（Shadow DOM 隔离样式）；折叠高级配置、切换页签、切换场景后按钮位置正确，隐藏面板里没有按钮；页面重渲染移除按钮后能自动重挂。",
+      "deps": ["T1"]
+    },
+    {
+      "id": "T4",
+      "title": "值读写层：读取、写入、变量互转、计数",
+      "status": "todo",
+      "size": "M",
+      "spec_ref": "AC-2、AC-5、AC-9",
+      "acceptance": "能从两个字段读出当前值（富文本从编辑器 DOM 文本 + 变量标签的 id/名称，文本域从 textarea.value）；能通过表单 onChange 写入并用「页面计数 + 编辑器文本」校验生效；变量标记 ↔ {{变量名}} 互转与计数公式是纯函数，放在 src/lib/ 下。",
+      "deps": ["T3"]
+    },
+    {
+      "id": "T5",
+      "title": "弹窗骨架：全屏显示、打开与关闭",
+      "status": "todo",
+      "size": "M",
+      "spec_ref": "AC-1",
+      "acceptance": "点「展开」弹出全屏编辑弹窗（body 级 Shadow DOM），内容与页面字段逐字一致，变量显示为 {{变量名}}；Esc 关闭，点遮罩不关闭；关闭后页面无残留元素。",
+      "deps": ["T4"]
+    },
+    {
+      "id": "T6",
+      "title": "实时同步、超限拦截与关闭确认",
+      "status": "todo",
+      "size": "M",
+      "spec_ref": "AC-2、AC-3、AC-6",
+      "acceptance": "弹窗里输入后约 150ms 内同步到页面，页面计数与弹窗「已用 / 上限」一致；中文输入法组字期间不同步；超限时停止同步并标红提示，删减后恢复；关闭、失焦、切换标签页前强制同步；仍有未同步内容时关闭要确认。",
+      "deps": ["T5"]
+    },
+    {
+      "id": "T7",
+      "title": "单元测试",
+      "status": "todo",
+      "size": "S",
+      "spec_ref": "AC-9",
+      "acceptance": "npm test（node --test）通过，覆盖：变量标记 ↔ {{变量名}} 互转（含未知变量）、计数公式（对照页面实测值 2847 字符 6 变量 → 2805）、空值与超长边界。",
+      "deps": ["T4"]
+    },
+    {
+      "id": "T8",
+      "title": "v2：模型接入与一键结构化",
+      "status": "blocked",
+      "size": "L",
+      "spec_ref": "AC-10、AC-11",
+      "acceptance": "配置页填入 base_url / api_key / model 后可用；弹窗里「一键结构化」把内容交给模型；结果先显示原文 / 新文对比，确认才写入，取消页面不变；网络错、401、超时都有可读提示且页面不变。",
+      "deps": ["T6", "T7"],
+      "blocked_by": "SPEC 未决问题里的 v2 结构化规则"
+    },
+    {
+      "id": "T9",
+      "title": "v2：结构化格式检查脚本",
+      "status": "blocked",
+      "size": "S",
+      "spec_ref": "AC-12",
+      "acceptance": "node tools/check-format.mjs <文件>：符合规则退出码 0；不符合逐条报出行号与违反的规则。",
+      "deps": ["T8"],
+      "blocked_by": "SPEC 未决问题里的 v2 结构化规则"
+    }
+  ]
+}
