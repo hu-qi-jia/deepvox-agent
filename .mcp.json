@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "huru": {
-      "command": "node",
-      "args": ["tools/mcp-server.mjs"]
-    }
-  }
-}

@@ -26,7 +26,8 @@
 
 - 当前里程碑：v1、v2、v3 代码全部完成；v3 已在真实页面验收通过（14 个字段读写、隐藏页签、超限拒绝）；v3 已打包成 Claude Code 插件（T22）
 - 进行中：无
-- 下一步：使用者执行 `claude plugin marketplace add <仓库> && claude plugin install huru@huru-marketplace --scope user`，装完删掉项目 `.mcp.json`；可选：让内容脚本自动展开「高级配置」；全局配置的字段（角色名称、开场白话术等）等 `huru_scan` 扫出 DOM id 后再纳入
+- 下一步：重启会话（加载插件版 MCP 和 `huru_scan`）→ 扫「全局配置」的字段 id → 切回「测试」复测三个字段。可选：自动展开「高级配置」、补 LICENSE 和插件图标
+- 备注：2026-12-05 插件已安装（用户级，按本地目录直接读 `plugins/huru/`），项目根 `.mcp.json` 已删；工具名改为 `mcp__plugin_huru_huru__*`，技能在别的项目是 `/huru:huru`。
 - 备注：插件在 `plugins/huru/`（自包含，ws 随包），副本用 `npm run plugin:sync` 同步，`tests/plugin.test.js` 守住漂移；版本文件默认写到「当前项目/.huru」。
 - 备注：v3 验收时修了三个 bug（隐藏字段读取丢 `allowHidden`、空字段的 `onChange` 因 value 不是字符串找不到、版本去重被结尾空白破坏），见 `pitfalls.md`。MCP 服务器进程要重启（重开会话）才会用上版本去重的修复。
 - 备注：「高级配置」未展开时里面的 9 个字段不挂载到 DOM，`huru_status` 会报「页面上找不到这个字段」；展开一次后全部可读写。页签之间仍是 `display:none`，可以直写。

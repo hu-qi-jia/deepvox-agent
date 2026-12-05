@@ -81,7 +81,7 @@ node tools/check-format.mjs <文件>
 
 把当前场景的全部文本字段暴露给 Claude Code：读出内容、改好后直接写回页面，不用复制粘贴。链路是 Claude Code → 本地 MCP 服务器（`127.0.0.1:47820`）→ 扩展后台 → 内容脚本 → 页面。服务器只在本机运行，只接受扩展来源的连接。
 
-**方式一：插件（推荐，装一次所有项目可用）**
+**安装（装一次，所有项目可用）**
 
 ```
 claude plugin marketplace add <本仓库路径或 owner/repo>
@@ -90,11 +90,7 @@ claude plugin install huru@huru-marketplace --scope user
 
 装好后在新会话里用 `/huru:huru`，工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push`。插件说明见 [`plugins/huru/README.md`](plugins/huru/README.md)。
 
-> 项目根目录的 `.mcp.json` 和插件会在同一端口各起一个服务器，装了插件后请删掉 `.mcp.json`。
-
-**方式二：只在本项目用**
-
-项目根目录的 `.mcp.json` 会在打开本项目时自动启动服务器，重启 Claude Code 后生效。
+插件按「本地目录」安装，直接从本仓库的 `plugins/huru/` 读取（仓库搬家后重新执行上面两行）；也可以把仓库推到 GitHub，用 `owner/repo` 代替本地路径。
 
 **工具**
 

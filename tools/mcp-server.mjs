@@ -1,6 +1,6 @@
 // Claude Code 的本地 MCP 服务器：把「读 / 写当前场景的文本字段」暴露成工具。
 //
-// 启动方式：Claude Code 通过项目根目录的 .mcp.json 自动拉起（stdio）。
+// 启动方式：Claude Code 通过 huru 插件（plugins/huru/.mcp.json）或项目根目录的 .mcp.json 拉起（stdio）。
 //
 // 链路：这里 ←WebSocket(127.0.0.1)→ 扩展后台 ←runtime 端口→ 内容脚本 → 页面。
 // 版本文件：.huru/<机器人id>/<场景名>/<时间>.md，由这里负责读写。

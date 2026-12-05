@@ -5,7 +5,7 @@ description: 读写网易云商呼入机器人配置页当前场景的 14 个文
 
 # huru — 直读直写机器人场景字段
 
-工具来自项目根目录 `.mcp.json` 注册的 `huru` 服务器（`huru_status` / `huru_pull` / `huru_push`）。
+工具来自已安装的 `huru` 插件（完整名 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push`，下面用短名）。
 
 ## 先确认能连上
 
