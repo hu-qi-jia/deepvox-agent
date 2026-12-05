@@ -232,3 +232,11 @@
 - **为什么**：通用规则让其他实施人员也能用；模板规则保留给他们自己的处理流程，不影响通用性。
 - **否决的方案**：只保留模板规则（换模板就失效）；只保留通用规则（丢掉处理步骤、步骤外备注这些业务信息）。
 - **代价 / 影响**：`buildMessages(text, { template })` 多了一个参数；之前「只对处理流程显示」的做法已撤回。
+
+## 2026-12-05 — 插件图标用黑猫图裁成圆角白底；打包用 npm run build
+
+- **背景**：使用者提供了一张黑猫（黄眼睛）图片做插件图标，并要求构建、打包、上传到 GitHub Release。
+- **决定**：源图 `assets/icon-source.jpg` 裁到内容外接方框（四周留 14% 白边），做成圆角白底（半径约 20%），生成 16/32/48/128 的 PNG；`tools/build.mjs` 把 `manifest.json`、`src/`、`icons/` 拷到 `dist/`，再用 PowerShell 的 `Compress-Archive` 压成 `release/huru-robot-assistant-v<版本>.zip`；`dist/` 和 `release/` 不进 git。
+- **为什么**：扩展本身没有构建步骤，dist/zip 只是干净的分发包；保留白色圆角底是因为纯黑图标在深色工具栏上看不见。
+- **否决的方案**：直接用原图（白边太大、四个直角）；透明底（深色主题下几乎看不见）。
+- **代价 / 影响**：发布流程是 `npm test && npm run build`，再用 `gh release create` 上传 zip。
