@@ -14,21 +14,22 @@
     {
       "id": "T1",
       "title": "扩展骨架与配置存储",
-      "status": "doing",
+      "status": "done",
       "size": "S",
       "spec_ref": "AC-8",
       "acceptance": "在 chrome://extensions 加载项目根目录无报错；内容脚本只在 b.163.com/deepvox/agentbot 页面运行；配置读写封装（chrome.storage.local）有默认值：功能开关 on、字段白名单 [promptConfig_processFlow, promptConfig_knowledge]、模型三要素为空。",
       "deps": [],
-      "note": "代码完成，npm test 19 条通过。剩「在 chrome://extensions 加载无报错」由使用者验证：通过后改 done。"
+      "note": "2026-12-05 使用者验证通过：扩展加载无报错，页面控制台有「配置已加载：功能开，字段 2 个」。提交 528b693。"
     },
     {
       "id": "T2",
       "title": "配置页：开关、白名单、诊断信息",
-      "status": "todo",
+      "status": "done",
       "size": "M",
       "spec_ref": "AC-8",
       "acceptance": "点插件图标打开配置页：能开关功能、增删字段白名单、保存后刷新页面设置仍在；页面找不到目标字段时，配置页显示「未找到字段」及原因（页面路径不对 / 字段未出现 / 字段结构变了）。",
-      "deps": ["T1"]
+      "deps": ["T1"],
+      "note": "2026-12-05 使用者验证通过：配置页显示开关、白名单两条、字段诊断。期间修了 popup.html 漏加载模块导致配置页空白的 bug（见 pitfalls.md）。"
     },
     {
       "id": "T3",

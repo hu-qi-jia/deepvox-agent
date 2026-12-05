@@ -15,14 +15,24 @@
   // manifest 的 matches 已经限定页面，这里再挡一次路径。
   if (!/^\/deepvox\/agentbot(\/|$)/.test(location.pathname)) return;
 
+  const store = PromptConfig.getStore();
+  let current = PromptConfig.DEFAULT_CONFIG;
+
   const describe = (config) => `功能${config.enabled ? '开' : '关'}，字段 ${config.fields.length} 个`;
 
+  // 配置页的诊断请求：同步回复。
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (!message || message.type !== PromptMessages.DIAGNOSE) return false;
+    sendResponse({ ok: true, report: PromptFields.diagnose(document, current.fields) });
+    return false;
+  });
+
   (async () => {
-    const store = PromptConfig.getStore();
-    const config = await store.load();
-    console.info(`[呼入机器人助手] 配置已加载：${describe(config)}`);
+    current = await store.load();
+    console.info(`[呼入机器人助手] 配置已加载：${describe(current)}`);
 
     store.onChange((next) => {
+      current = next;
       console.info(`[呼入机器人助手] 配置已更新：${describe(next)}`);
     });
   })().catch((error) => {

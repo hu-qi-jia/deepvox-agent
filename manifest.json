@@ -19,6 +19,8 @@
       "js": [
         "src/lib/value-codec.js",
         "src/lib/config.js",
+        "src/lib/messages.js",
+        "src/lib/fields.js",
         "src/content/index.js"
       ],
       "run_at": "document_idle"

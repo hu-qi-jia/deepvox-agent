@@ -7,10 +7,42 @@
 </head>
 <body>
   <main class="wrap">
-    <h1>呼入机器人助手</h1>
-    <p class="status">骨架阶段：配置项待实现（T2）。</p>
-    <section id="diagnostics" class="diagnostics" hidden></section>
+    <header class="head">
+      <h1>呼入机器人助手</h1>
+      <span id="save-status" class="save-status" role="status"></span>
+    </header>
+
+    <section class="card">
+      <label class="switch-row" for="enabled">
+        <input type="checkbox" id="enabled">
+        <span>启用「展开」按钮</span>
+      </label>
+      <p class="hint">关闭后页面上不出现任何按钮。</p>
+    </section>
+
+    <section class="card">
+      <h2>字段白名单</h2>
+      <ul id="field-list" class="field-list"></ul>
+      <div class="add-row">
+        <input id="new-field" type="text" list="known-fields" autocomplete="off"
+               placeholder="字段 id，例如 promptConfig_processFlow">
+        <button id="add-field" type="button">添加</button>
+      </div>
+      <datalist id="known-fields"></datalist>
+      <p class="hint">只有列在这里的字段会显示「展开」按钮。改动即时生效，不用刷新页面。</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>当前页面诊断</h2>
+        <button id="recheck" type="button" class="link">重新检测</button>
+      </div>
+      <div id="diagnostics" class="diagnostics"></div>
+    </section>
   </main>
+  <script src="../lib/config.js"></script>
+  <script src="../lib/messages.js"></script>
+  <script src="../lib/fields.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

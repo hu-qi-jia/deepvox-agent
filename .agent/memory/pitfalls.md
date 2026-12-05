@@ -47,6 +47,13 @@
 - **解法**：验证前后都要重新选中场景并核对计数；刷新是丢弃内存改动的可靠手段。
 - **怎么避免**：把「当前场景 + 计数」当作验证的基准，刷新后先核对再继续。
 
+## 2026-12-05 — 配置页一片空白：popup.html 没加载 popup.js 用到的模块
+
+- **现象**：打开配置页，开关没勾、白名单是空的、诊断区没有内容；页面控制台报 `Cannot destructure property 'getStore' of 'PromptConfig' as it is undefined`。
+- **原因**：`popup.html` 只加载了 `popup.js`，没有加载 `src/lib/` 下的 `config.js` / `messages.js` / `fields.js`。`manifest.json` 的 `content_scripts` 里列了这些模块，但配置页是独立的扩展页面，不走内容脚本清单。
+- **解法**：在 `popup.html` 里按顺序加载三个模块，再加载 `popup.js`。
+- **怎么避免**：`tests/manifest.test.js` 加了静态检查——入口脚本里出现的 `Prompt*` 全局，必须由排在它前面的某个脚本提供；配置页和两个世界的内容脚本都查。
+
 ## 2026-12-05 — `node -e` 里的中文参数在 Windows 上匹配不到文件内容
 
 - **现象**：用 `node -e` 传含中文的正则去替换 Markdown 文件里的中文行，输出 `changed: false`。
