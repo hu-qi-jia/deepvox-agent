@@ -67,10 +67,10 @@ body {
 }
 
 .wrap {
-  padding: 14px 14px 16px;
+  padding: 14px 16px 16px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 /* 标题 */
@@ -115,16 +115,16 @@ h1 {
   background: var(--red-tint);
 }
 
-/* 分组与卡片 */
+/* 分组与卡片：扁平，不画边框，靠分组标题和间距分段 */
 .group {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .group-title {
   margin: 0;
-  padding: 0 2px;
+  padding: 0;
   font-size: 11px;
   font-weight: 500;
   letter-spacing: .3px;
@@ -132,9 +132,9 @@ h1 {
 }
 
 .card {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
   overflow: visible;
 }
 
@@ -142,13 +142,13 @@ h1 {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
+  min-height: 0;
   margin: 0;
-  padding: 7px 12px;
+  padding: 5px 0;
 }
 
 .row + .row {
-  border-top: 1px solid var(--border);
+  border-top: none;
 }
 
 .row-label {
@@ -219,7 +219,7 @@ h1 {
 
 /* 字段下拉 */
 .row-select {
-  padding: 8px 12px;
+  padding: 2px 0 4px;
 }
 
 .select {
@@ -348,6 +348,7 @@ h1 {
   flex-direction: column;
   align-items: stretch;
   gap: 5px;
+  padding: 6px 0;
 }
 
 .row-stack .field-input {
@@ -358,6 +359,7 @@ h1 {
 
 .row-actions {
   gap: 8px;
+  padding: 8px 0 2px;
 }
 
 .row-actions .text-btn {
@@ -441,7 +443,7 @@ h1 {
 
 .model-status {
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: none;
   border-radius: 6px;
   font-size: 12px;
   line-height: 17px;

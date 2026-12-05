@@ -36,7 +36,7 @@ try {
       body: styleOf('body', ['backgroundColor', 'color', 'fontSize', 'width']),
       h1: styleOf('h1', ['fontSize', 'fontWeight']),
       groupTitle: styleOf('.group-title', ['fontSize', 'color']),
-      card: styleOf('.card', ['backgroundColor', 'borderRadius', 'borderColor']),
+      card: styleOf('.card', ['backgroundColor', 'borderWidth', 'borderStyle']),
       selectButton: styleOf('.select-button', ['height', 'borderRadius', 'backgroundColor', 'borderColor', 'fontSize']),
       switchBox: (() => {
         const box = document.querySelector('.switch').getBoundingClientRect();
