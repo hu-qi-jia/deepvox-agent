@@ -31,7 +31,7 @@
 - 备注：结构化规则 2026-12-05 全部确认（见 SPEC「结构化规则」）：字段名和顺序以原文为准、模型不改字只重排断行、分点编号统一成 `1.`、块之间空一行、变量原样保留。结构化结果先进对比页，确认才写入；变量有出入或超字数上限时不能确认。
 - 备注：弹窗里可以插入变量，清单取自页面接口 `POST /api/deepvox/console/v3/agent/variable/query`（接口不可用时退回「只能选字段里已有的变量」）。插一个变量页面计数加 3。
 - 备注：跑 e2e 前要关掉占用 `E:\codex\cua\profile` 的 Chrome（`cua.mjs` 起的那个），否则起不来。
-- 备注：插件图标是黑猫裁图（`icons/`，源图 `assets/icon-source.jpg`）；打包用 `npm run build`，产出 `dist/` 和 `release/huru-robot-assistant-v<版本>.zip`；发布用 `gh release create`。已发 v0.2.0。
+- 备注：插件图标是黑猫裁图（`icons/`，源图 `assets/icon-source.jpg`）；打包用 `npm run build`，产出 `dist/` 和 `release/huru-robot-assistant-v<版本>.zip`；发布用 `gh release create`。已发 v0.2.0 和 v0.2.1（v0.2.1 的 tag 对应最新源码）。
 - 备注：2026-12-05 视觉从 iOS 改成 Claude Code Desktop 那种紧凑工具风格，配色是中性黑白灰、面板纯白（深色 #1E1E1E），不是 Claude 的暖色调；弹窗、配置页、展开按钮都改了；配置页简化成开关 + 字段下拉 + 模型开关，诊断模块已删；弹窗里的滚轮死区也修了（见 pitfalls）。
 - 备注：一键结构化默认在本地排版（`src/lib/structure-format.js`，瞬间完成、只调换行和编号）；模型改成配置页的「一键结构化用模型」开关，默认关。标题规则是 # ~ ####，标题之间空一行；对比页只展示原文 / 新文，不做格式检查。
 
