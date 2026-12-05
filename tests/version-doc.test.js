@@ -1,0 +1,89 @@
+// 版本文档：生成 / 解析 / 落盘。
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const load = () => import('../tools/lib/version-doc.mjs');
+
+test('生成再解析：元信息和字段原样往返，空字段不写小节', async () => {
+  const { buildDoc, parseDoc } = await load();
+  const doc = buildDoc({
+    robot: '10303',
+    scene: '门店信息查询',
+    sceneId: 123456,
+    time: '2026-12-05T19:40:12+08:00',
+    kind: 'push',
+    note: '重排步骤 2',
+    fields: [
+      { label: '场景名称', text: '门店信息查询' },
+      { label: '处理流程', text: '### 步骤1\n进入条件：x' },
+      { label: '场景知识', text: '' },
+    ],
+  });
+
+  assert.match(doc, /^---\nrobot: 10303\n/);
+  assert.match(doc, /empty: 场景知识/);
+  assert.doesNotMatch(doc, /## 场景知识/);
+
+  const parsed = parseDoc(doc);
+  assert.equal(parsed.meta.robot, '10303');
+  assert.equal(parsed.meta.scene, '门店信息查询');
+  assert.equal(parsed.meta.sceneId, '123456');
+  assert.equal(parsed.meta.kind, 'push');
+  assert.equal(parsed.meta.note, '重排步骤 2');
+  assert.equal(parsed.fields['场景名称'], '门店信息查询');
+  assert.equal(parsed.fields['处理流程'], '### 步骤1\n进入条件：x');
+  assert.equal(parsed.fields['场景知识'], undefined);
+});
+
+test('字段里有多级标题和空行，解析不会截断', async () => {
+  const { buildDoc, parseDoc } = await load();
+  const text = '### 步骤1\n\n进入条件：已确认\n\n#### 子步骤\n1. a\n2. b';
+  const doc = buildDoc({
+    robot: '1',
+    scene: 'S',
+    sceneId: 1,
+    time: 't',
+    kind: 'pull',
+    note: '',
+    fields: [{ label: '处理流程', text }],
+  });
+  const parsed = parseDoc(doc);
+  assert.equal(parsed.fields['处理流程'], text);
+});
+
+test('场景名里的非法文件名字符会被替换', async () => {
+  const { sanitizeSegment, versionDir } = await load();
+  assert.equal(sanitizeSegment('门店/信息:查询'), '门店_信息_查询');
+  assert.equal(sanitizeSegment(''), '未命名');
+  const dir = versionDir('E:/tmp', '10303', '门店查询');
+  assert.ok(dir.endsWith(path.join('10303', '门店查询')));
+});
+
+test('写版本：目录自动创建，同一秒不覆盖', async () => {
+  const { buildDoc, writeVersion, latestVersion, versionDir } = await load();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'huru-version-'));
+  const dir = versionDir(home, '10303', '门店查询');
+  const date = new Date(2026, 11, 5, 19, 40, 12);
+  const make = (text) =>
+    buildDoc({ robot: '10303', scene: '门店查询', sceneId: 1, time: 't', kind: 'pull', note: '', fields: [{ label: '处理流程', text }] });
+
+  const first = writeVersion(dir, date, make('first'));
+  const second = writeVersion(dir, date, make('second'));
+  assert.notEqual(first, second);
+  assert.match(fs.readFileSync(first, 'utf8'), /first/);
+  assert.match(fs.readFileSync(second, 'utf8'), /second/);
+
+  const latest = latestVersion(dir);
+  assert.equal(latest.name, path.basename(second));
+  assert.equal(latest.fields['处理流程'], 'second');
+});
+
+test('latestVersion：空目录返回 null', async () => {
+  const { latestVersion } = await load();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'huru-version-empty-'));
+  assert.equal(latestVersion(path.join(home, 'none')), null);
+});

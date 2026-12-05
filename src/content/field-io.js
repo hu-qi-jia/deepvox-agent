@@ -45,9 +45,11 @@
     return null;
   }
 
-  function readField(doc, id) {
+  function readField(doc, id, options) {
+    const allowHidden = !!(options && options.allowHidden);
     const field = PromptFields.locateField(doc, id);
-    if (field.status !== 'ok') return { ok: false, id, error: describeStatus(field) };
+    const hiddenOk = allowHidden && field.status === 'hidden' && !!field.element;
+    if (field.status !== 'ok' && !hiddenOk) return { ok: false, id, error: describeStatus(field) };
 
     const counter = readCounter(field);
     const base = {
@@ -56,9 +58,11 @@
       kind: field.kind,
       counter: counter ? counter.count : null,
       max: counter ? counter.max : null,
+      // 隐藏面板里的字段也能读写（MCP 用），标记出来让调用方知道它现在看不见。
+      hidden: field.status === 'hidden',
     };
 
-    if (field.kind === 'textarea') {
+    if (field.kind === 'textarea' || field.kind === 'input') {
       return { ...base, value: field.element.value, vars: [] };
     }
 
@@ -72,13 +76,19 @@
     return { ...base, value, vars };
   }
 
-  function writeTextarea(el, value) {
-    const descriptor = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+  function writeNative(el, value) {
+    const win = el.ownerDocument && el.ownerDocument.defaultView;
+    const view = win || (typeof window !== 'undefined' ? window : null);
+    const proto = el.tagName === 'INPUT'
+      ? (view && view.HTMLInputElement ? view.HTMLInputElement.prototype : HTMLInputElement.prototype)
+      : (view && view.HTMLTextAreaElement ? view.HTMLTextAreaElement.prototype : HTMLTextAreaElement.prototype);
+    const descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
     if (!descriptor || typeof descriptor.set !== 'function') {
       return '浏览器不支持用原生 setter 写入文本域';
     }
     descriptor.set.call(el, value);
-    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: null }));
+    const InputEventImpl = view && view.InputEvent ? view.InputEvent : InputEvent;
+    el.dispatchEvent(new InputEventImpl('input', { bubbles: true, inputType: 'insertText', data: null }));
     return null;
   }
 
@@ -87,8 +97,8 @@
    * - 内容：保护字符和结尾换行不参与比较（页面会自行规整它们）
    * - 计数：与写入的值按页面公式算出的字数比较
    */
-  function verify(doc, id, expected) {
-    const current = readField(doc, id);
+  function verify(doc, id, expected, options) {
+    const current = readField(doc, id, options);
     if (!current.ok) return { ok: false, id, error: `写入后读不回字段：${current.error}` };
 
     const normalize = (text) => String(text).replace(GUARD_RE, '').replace(/\n+$/, '');
@@ -110,7 +120,7 @@
     const win = opts.win || doc.defaultView || (typeof window !== 'undefined' ? window : null);
     const setTimer = opts.setTimer || setTimeout;
     const clearTimer = opts.clearTimer || clearTimeout;
-    const writeTextareaImpl = opts.writeTextarea || writeTextarea;
+    const writeTextareaImpl = opts.writeTextarea || writeNative;
     const settleMs = opts.settleMs === undefined ? WRITE_SETTLE_MS : opts.settleMs;
     const recheckMs = opts.recheckMs === undefined ? WRITE_RECHECK_MS : opts.recheckMs;
     const bridgeTimeoutMs = opts.bridgeTimeoutMs === undefined ? BRIDGE_TIMEOUT_MS : opts.bridgeTimeoutMs;
@@ -152,35 +162,37 @@
 
     const wait = (ms) => new Promise((resolve) => setTimer(resolve, ms));
 
-    function read(id) {
-      return Promise.resolve(readField(doc, id));
+    function read(id, options) {
+      return Promise.resolve(readField(doc, id, options));
     }
 
-    async function write(id, value) {
+    async function write(id, value, options) {
+      const allowHidden = !!(options && options.allowHidden);
       const field = PromptFields.locateField(doc, id);
-      if (field.status !== 'ok') return { ok: false, id, error: describeStatus(field) };
+      const hiddenOk = allowHidden && field.status === 'hidden' && !!field.element;
+      if (field.status !== 'ok' && !hiddenOk) return { ok: false, id, error: describeStatus(field) };
 
       const current = (writeSeq.get(id) || 0) + 1;
       writeSeq.set(id, current);
 
       let failure = null;
-      if (field.kind === 'textarea') {
-        failure = writeTextareaImpl(field.element, value);
-      } else {
+      if (field.kind === 'rich') {
         const ack = await askBridge(id, value);
         if (!ack || !ack.ok) failure = (ack && ack.error) || '页面桥接没有响应，请刷新页面后重试';
+      } else {
+        failure = writeTextareaImpl(field.element, value);
       }
       if (failure) return { ok: false, id, error: failure };
 
       await wait(settleMs);
       if (writeSeq.get(id) !== current) return { ok: true, id, superseded: true };
 
-      const first = verify(doc, id, value);
+      const first = verify(doc, id, value, options);
       if (first.ok) return first;
 
       await wait(recheckMs);
       if (writeSeq.get(id) !== current) return { ok: true, id, superseded: true };
-      return verify(doc, id, value);
+      return verify(doc, id, value, options);
     }
 
     return { read, write };

@@ -79,6 +79,7 @@ test('读富文本：返回控件类型、值、变量清单、计数和上限',
     kind: 'rich',
     counter: 16,
     max: 4000,
+    hidden: false,
     value,
     vars: [{ id: '13778', name: '门店名称' }],
   });
@@ -92,6 +93,7 @@ test('读文本域：值来自 textarea，变量清单为空', async () => {
     kind: 'textarea',
     counter: 4,
     max: 20000,
+    hidden: false,
     value: '知识内容',
     vars: [],
   });

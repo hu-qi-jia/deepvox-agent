@@ -12,7 +12,8 @@
   },
   "minimum_chrome_version": "111",
   "permissions": [
-    "storage"
+    "storage",
+    "alarms"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -39,6 +40,7 @@
         "src/lib/config.js",
         "src/lib/messages.js",
         "src/lib/fields.js",
+        "src/lib/mcp-fields.js",
         "src/lib/editor-dom.js",
         "src/lib/sync-controller.js",
         "src/lib/structure-prompt.js",
@@ -48,6 +50,7 @@
         "src/content/field-io.js",
         "src/content/expand-button.js",
         "src/content/modal.js",
+        "src/content/mcp-tools.js",
         "src/content/index.js"
       ],
       "run_at": "document_idle"

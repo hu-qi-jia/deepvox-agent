@@ -31,7 +31,7 @@
     promptConfig_operatorAntiExamples: { name: '反例', kind: 'textarea', where: '高级配置' },
   });
 
-  const KIND_LABEL = Object.freeze({ rich: '富文本编辑器', textarea: '文本域' });
+  const KIND_LABEL = Object.freeze({ rich: '富文本编辑器', textarea: '文本域', input: '输入框' });
 
   /** 已知字段返回中文名，未知字段返回 id 本身。 */
   function fieldLabel(id) {
@@ -50,9 +50,15 @@
       return { status: 'missing', kind: null, reason: '页面上找不到这个 id' };
     }
 
-    const kind = probe.hasEditor ? 'rich' : probe.tagName === 'TEXTAREA' ? 'textarea' : null;
+    const kind = probe.hasEditor
+      ? 'rich'
+      : probe.tagName === 'TEXTAREA'
+        ? 'textarea'
+        : probe.tagName === 'INPUT'
+          ? 'input'
+          : null;
     if (!kind) {
-      return { status: 'changed', kind: null, reason: '找到了元素，但它既不是富文本编辑器也不是文本域' };
+      return { status: 'changed', kind: null, reason: '找到了元素，但它既不是富文本编辑器，也不是文本域或输入框' };
     }
     if (!probe.hasFormItem) {
       return { status: 'changed', kind, reason: '找不到表单项外壳（.ant-form-item），页面结构可能变了' };

@@ -10,7 +10,7 @@
   'use strict';
 
   const { getStore } = PromptConfig;
-  const { MODEL_CHAT } = PromptMessages;
+  const { MODEL_CHAT, MCP_STATUS } = PromptMessages;
   const { KNOWN_FIELDS, fieldLabel } = PromptFields;
   const client = PromptModelClient;
 
@@ -41,6 +41,7 @@
     modelTest: $('model-test'),
     modelClear: $('model-clear'),
     modelStatus: $('model-status'),
+    mcpState: $('mcp-state'),
     status: $('save-status'),
   };
 
@@ -348,6 +349,29 @@
     showModelStatus('已清除模型配置。');
   }
 
+  // ---- Claude Code 连接状态 ----
+
+  function renderMcp(state) {
+    const connected = !!state && state.connected === true;
+    els.mcpState.textContent = connected ? '已连接' : '未连接';
+    els.mcpState.className = `bridge-status ${connected ? 'is-ok' : 'is-bad'}`;
+    els.mcpState.title = connected
+      ? state.pageUrl
+        ? `页面：${state.pageUrl}`
+        : '本地 MCP 服务器已连接'
+      : (state && state.error) || '在 Claude Code 里打开本项目，本地服务会自动启动；打开配置页后扩展会自动重连';
+  }
+
+  async function refreshMcp() {
+    let state = null;
+    try {
+      state = await chrome.runtime.sendMessage({ type: MCP_STATUS });
+    } catch (error) {
+      state = null;
+    }
+    renderMcp(state);
+  }
+
   // ---- 公共 ----
 
   function render() {
@@ -373,6 +397,8 @@
   (async () => {
     config = await getStore().load();
     render();
+    refreshMcp();
+    setInterval(refreshMcp, 2000);
 
     // createMenu 已经绑了按钮的开合，这里不用再绑。
     void fieldMenu;

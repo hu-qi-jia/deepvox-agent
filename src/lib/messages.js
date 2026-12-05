@@ -16,6 +16,12 @@
     /** 配置页 / 内容脚本 → 后台：调用模型接口（purpose: 'ping' 测试连接，或带 messages） */
     MODEL_CHAT: 'promptKit/model-chat',
 
+    /** 配置页 → 后台：查 MCP 连接状态（后台同步回 { connected, error, tabs, pageUrl }） */
+    MCP_STATUS: 'promptKit/mcp-status',
+
+    /** 本地 MCP 服务器的端口（只监听 127.0.0.1，服务器与扩展共用这个常量） */
+    MCP_PORT: 47820,
+
     BRIDGE_SOURCE_ISOLATED: 'prompt-kit:isolated',
     BRIDGE_SOURCE_MAIN: 'prompt-kit:main',
     /** 隔离世界 → MAIN 世界：把新值交给富文本字段的 onChange */

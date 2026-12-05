@@ -12,7 +12,7 @@
 // importScripts 的相对路径按后台脚本自己的地址（chrome-extension://<id>/src/background.js）解析，
 // 所以这里要写 ./lib/…；写成 ../lib/… 会指到扩展根目录下的 lib/，那里没有文件。
 if (typeof importScripts === 'function') {
-  importScripts('./lib/config.js', './lib/messages.js', './lib/model-client.js');
+  importScripts('./lib/config.js', './lib/messages.js', './lib/model-client.js', './lib/mcp-bridge.js');
 }
 
 (function (root) {
@@ -119,5 +119,12 @@ if (typeof importScripts === 'function') {
       client: PromptModelClient,
       messages: PromptMessages,
     }).listen();
+
+    // Claude Code → MCP 服务器 → 本地 WebSocket → 这里 → 内容脚本。
+    PromptMcpBridge.createMcpBridge({
+      chrome,
+      messages: PromptMessages,
+      WebSocketImpl: typeof WebSocket === 'function' ? WebSocket : null,
+    }).start();
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this);

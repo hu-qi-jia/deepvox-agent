@@ -477,6 +477,20 @@ h1 {
   border-color: transparent;
 }
 
+.bridge-status {
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--text-2);
+}
+
+.bridge-status.is-ok {
+  color: var(--green);
+}
+
+.bridge-status.is-bad {
+  color: var(--red);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .save-status,
   .switch-track,

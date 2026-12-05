@@ -26,9 +26,10 @@
   /**
    * 从控件外层向上找 React fiber，取出字段组件的 onChange。
    * 优先认 id 与字段 id 一致的组件；组件没有 id 属性时退而求其次取最近的那个。
+   * 空字段的 value 可能是 undefined，所以按 id 命中时不看 value 类型。
    */
   function findOnChange(el, id) {
-    let node = el.parentElement;
+    let node = el;
     while (node) {
       const key = Object.keys(node).find(
         (name) => name.startsWith('__reactFiber$') || name.startsWith('__reactInternalInstance$'),
@@ -38,9 +39,12 @@
         let fallback = null;
         while (fiber) {
           const props = fiber.memoizedProps;
-          if (props && typeof props.onChange === 'function' && typeof props.value === 'string') {
+          if (props && typeof props.onChange === 'function') {
             if (props.id === id) return props.onChange;
-            if (!fallback && (props.id === undefined || props.id === null)) fallback = props.onChange;
+            if (!fallback && (props.id === undefined || props.id === null)) {
+              const value = props.value;
+              if (typeof value === 'string' || value === undefined) fallback = props.onChange;
+            }
           }
           fiber = fiber.return;
         }
