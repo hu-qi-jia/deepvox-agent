@@ -97,3 +97,19 @@ test('内容脚本：入口用到的模块都在同一个世界的脚本列表�
     );
   }
 });
+
+test('同一个脚本文件不能同时列在两个世界的清单里（Chrome 对同一文件只注入一次）', () => {
+  const isolated = manifest.content_scripts.find((s) => !s.world);
+  const main = manifest.content_scripts.find((s) => s.world === 'MAIN');
+  const shared = isolated.js.filter((file) => main.js.includes(file));
+  assert.deepEqual(shared, [], `这些文件在两个世界都列了，MAIN 世界会拿不到：${shared.join(', ')}`);
+});
+
+test('MAIN 世界的 page-bridge.js 抄的协议常量与 messages.js 一致', () => {
+  const messages = require('../src/lib/messages.js');
+  const bridge = read('src/content/page-bridge.js');
+  const pick = (name) => (bridge.match(new RegExp(`const ${name} = '([^']+)';`)) || [])[1];
+  assert.equal(pick('SOURCE_ISOLATED'), messages.BRIDGE_SOURCE_ISOLATED);
+  assert.equal(pick('SOURCE_MAIN'), messages.BRIDGE_SOURCE_MAIN);
+  assert.equal(pick('ACTION_WRITE_RICH'), messages.ACTION_WRITE_RICH);
+});

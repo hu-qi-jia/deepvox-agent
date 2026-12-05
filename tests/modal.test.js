@@ -702,3 +702,20 @@ test('键盘事件在 window 捕获阶段就被拦掉，Esc 也在这里处理�
     assert.equal(doc.defaultView.listenerCount(type), 0, `${type} 的捕获监听应该移除`);
   }
 });
+
+test('创建同步控制器时带上打开时读到的原值', async () => {
+  const doc = createFakeDoc();
+  let captured = null;
+  const modal = createModal(doc, {
+    fieldIo: createIo({ ...READ_OK, value: '原文' }),
+    createController: (options) => {
+      captured = options;
+      return createSyncController({ ...options, setTimer: () => 0, clearTimer: () => {} });
+    },
+  });
+  modal.open(FLOW);
+  await flush();
+  assert.equal(captured.originalValue, '原文');
+  assert.equal(captured.max, null);
+  assert.deepEqual(captured.vars, []);
+});

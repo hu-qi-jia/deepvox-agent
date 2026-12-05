@@ -19,13 +19,14 @@
 | 4 | 字段值是纯文本字符串，换行是 `\n`。富文本编辑器只在挂载时读一次值，之后不跟随外部值变化，只在编辑器内容变化时向外推 | 高 | 同 2 |
 | 5 | 变量在值里的形式是 `\uFEFF${id}\uFEFF`（两侧的 U+FEFF 是编辑器给行内嵌入加的保护字符），页面上显示为 `<span class="varItem" data-id="13778" title="门店名称">…{{门店名称}}…</span>` | 高 | `assets/2026-12-05-page-source/parse-serialize.txt`、`rich-editor-class.txt` |
 | 6 | 字数计数 = `值.replace(/\$\{-?\d+\}/g, "X").length`：每个变量按 1 个字计，变量两侧的 U+FEFF 各计 1 个字。例：2847 字符、6 个变量的内容，页面显示 2805 | 高 | `assets/2026-12-05-page-source/count-encode-catalog.txt` |
-| 7 | **写入的可靠方式**：找到字段的表单 `onChange` 并调用 `onChange({ target: { value: 新字符串 } })`。页面自己负责重建编辑器、更新计数、把变量标记还原成标签。实测内容、计数、变量标签三项都正确 | 高 | `assets/2026-12-05-write-path-tests/test-quill2.js` 的 `fiberWrite` 一段 |
+| 7 | **写入的可靠方式**：找到字段的表单 `onChange` 并调用 `onChange({ target: { value: 新字符串 } })`。页面自己负责重建编辑器、更新计数、把变量标记还原成标签。实测内容、计数、变量标签三项都正确。2026-12-05 用真实扩展在真实页面上复核：编辑 → 同步 → 还原后，计数和内容与原来逐字一致 | 高 | `assets/2026-12-05-write-path-tests/test-quill2.js` 的 `fiberWrite` 一段；`assets/2026-12-05-e2e-real-extension/` |
 | 8 | 「场景知识」也可以用原生 setter + `input` 事件写入，实测计数同步、还原一致 | 高 | `test-quill.js` 的 `T_*` 一段 |
 | 9 | 超限行为：富文本编辑器超限时**静默回滚**到上一次的值；文本域是原生 `maxLength` 截断。弹窗必须自己拦，否则会出现「弹窗里是 A、页面里是 B」 | 高 | 同 2 |
 | 10 | 所有页签的面板同时存在于 DOM（隐藏的面板高度为 0）。定位字段时要判断可见性，否则会在隐藏面板里也挂上按钮 | 高 | 实测 DOM |
 | 11 | 其他同类长文本字段的控件 id（白名单备用）：`entryIntentDesc`、`completionGoalDesc`、`completionConfig_criteria_N`、`promptConfig_roleExtension`、`promptConfig_boundaryConditions`、`promptConfig_systemPrompt`、`promptConfig_operatorExamples`、`promptConfig_operatorAntiExamples` 等 | 高 | 实测 DOM |
 | 12 | 变量目录接口：`POST /api/deepvox/console/v3/agent/variable/query`，body `{ usageType, variableIds }`，返回 `{ list: [{ id, name, code }], invalidVariableIds }` | 中 | 只读了源码，未实际调用 |
-| 13 | 找 `onChange` 要读 React 挂在 DOM 元素上的 `__reactFiber$*` 属性。内容脚本默认在隔离世界，读不到页面脚本挂的属性，所以需要 `world: "MAIN"` 的脚本 | 中 | 按 Chrome 扩展机制推断，T3 实测 |
+| 13 | 找 `onChange` 要读 React 挂在 DOM 元素上的 `__reactFiber$*` 属性。内容脚本默认在隔离世界，读不到页面脚本挂的属性，所以这一步要放在 `world: "MAIN"` 的脚本里。**同一个脚本文件不能同时列在两个世界的清单里**——Chrome 对同一文件只注入一次，MAIN 世界会拿不到 | 高 | 真实扩展实测；`memory/pitfalls.md` |
+| 14 | 变量标记两侧的保护字符并不固定：实测 2847 字符、6 个变量的值里只有 9 个保护字符（3 个变量两侧都有，3 个只有一侧）。写回时要沿用原布局，否则字数会凭空变多 | 高 | 真实页面实测；`tests/value-codec.test.js` |
 
 ## 页面结构速查
 

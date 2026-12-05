@@ -30,7 +30,7 @@ function createWriter() {
   };
 }
 
-function setup({ max = null, text = BASE_TEXT, count, write } = {}) {
+function setup({ max = null, text = BASE_TEXT, count, write, originalValue } = {}) {
   const clock = createClock();
   const writer = write ? null : createWriter();
   const states = [];
@@ -38,6 +38,7 @@ function setup({ max = null, text = BASE_TEXT, count, write } = {}) {
     id: ID,
     vars: VARS,
     max,
+    originalValue,
     write: write || writer.write,
     codec,
     setTimer: clock.setTimer,
@@ -289,4 +290,15 @@ test('每次状态变化都会回调 onState', () => {
   controller.input('x');
   assert.ok(states.length > before);
   assert.equal(states[states.length - 1].status, 'pending');
+});
+
+test('写回的值沿用原值里变量标记的保护字符', async () => {
+  const original = `或 ${G}\${13778}${G}已有值；写入\${13778}`;
+  const display = codec.toDisplay(original, VARS);
+  const { writer, controller, tick } = setup({ text: display, originalValue: original });
+
+  controller.input(`${display}！`);
+  await tick(DEFAULT_DELAY_MS);
+
+  assert.equal(writer.calls[0].value, `${original}！`);
 });

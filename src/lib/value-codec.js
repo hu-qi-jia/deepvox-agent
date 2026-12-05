@@ -67,14 +67,28 @@
       .replace(new RegExp(GUARD, 'g'), '');
   }
 
+  /** 列出值里每个变量标记，以及它两侧的保护字符（可能为空）。 */
+  function listTokens(value) {
+    const out = [];
+    for (const match of toText(value).matchAll(/(﻿*)(\$\{(-?\d+)\})(﻿*)/g)) {
+      out.push({ id: match[3], pre: match[1], post: match[4] });
+    }
+    return out;
+  }
+
   /**
    * 弹窗里的文本 → 字段值。
-   * - {{名称}} 还原成带保护字符的变量标记
-   * - {{数字}} 在名称未知时按 id 还原
+   * - {{名称}} 还原成变量标记；{{数字}} 在名称未知时按 id 还原
    * - 其他 {{xxx}} 保持原样（写入页面后是普通文本），并记进 unknown
+   * @param originalValue 打开时读到的字段值。用来沿用原值里每个变量标记两侧的保护字符：
+   *   页面自己产生的值里，有的标记两侧都有保护字符，有的一侧没有，有的两侧都没有。
+   *   写回时保持原样，免得凭空多出看不见的字符、字数变多。
+   *   原值里没有的变量（新加的）两侧都带保护字符。
    */
-  function fromDisplay(text, vars) {
+  function fromDisplay(text, vars, originalValue) {
     const { idByName, ids } = buildMaps(vars);
+    const originals = listTokens(originalValue);
+    const used = new Set();
     const unknown = [];
     const value = toText(text)
       .replace(new RegExp(GUARD, 'g'), '')
@@ -85,12 +99,17 @@
           if (!unknown.includes(name)) unknown.push(name);
           return match;
         }
+        for (let i = 0; i < originals.length; i += 1) {
+          if (used.has(i) || originals[i].id !== id) continue;
+          used.add(i);
+          return `${originals[i].pre}\${${id}}${originals[i].post}`;
+        }
         return `${GUARD}\${${id}}${GUARD}`;
       });
     return { value, unknown };
   }
 
-  const api = { countText, extractTokenIds, buildMaps, toDisplay, fromDisplay };
+  const api = { countText, extractTokenIds, buildMaps, toDisplay, fromDisplay, listTokens };
 
   if (typeof module === 'object' && module.exports) {
     module.exports = api;

@@ -25,14 +25,16 @@
    *   id: 字段 id,
    *   vars: 变量清单 [{ id, name }],
    *   max: 字数上限（null / undefined 表示未知）,
+   *   originalValue: 打开时读到的字段值（写回时沿用其中变量标记的保护字符）,
    *   write: (id, value) => Promise<{ ok, error?, superseded?, counter? }>,
-   *   codec: { fromDisplay(text, vars) => { value, unknown }, countText(value) => number },
+   *   codec: { fromDisplay(text, vars, originalValue) => { value, unknown }, countText(value) => number },
    *   delayMs?, setTimer?, clearTimer?,
    *   onState?: (state) => void
    * }
    */
   function createSyncController(options) {
     const { id, vars, write, codec } = options;
+    const originalValue = options.originalValue; // 打开时读到的字段值，写回时沿用它的变量保护字符
     const max = typeof options.max === 'number' ? options.max : null;
     const delayMs = options.delayMs === undefined ? DEFAULT_DELAY_MS : options.delayMs;
     const setTimer = options.setTimer || setTimeout;
@@ -49,7 +51,7 @@
     let destroyed = false;
 
     function snapshotOf(text) {
-      const { value, unknown } = codec.fromDisplay(text, vars);
+      const { value, unknown } = codec.fromDisplay(text, vars, originalValue);
       return { text, value, unknown, count: codec.countText(value) };
     }
 

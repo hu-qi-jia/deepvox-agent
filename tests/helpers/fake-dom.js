@@ -11,6 +11,7 @@ class FakeNode {
   constructor(doc, tagName) {
     this.ownerDocument = doc;
     this.tagName = tagName;
+    this.nodeType = tagName === '#text' ? 3 : 1;
     this.parentNode = null;
     this.host = null; // 只有 shadow root 用
     this.children = [];
@@ -32,6 +33,11 @@ class FakeNode {
 
   get firstChild() {
     return this.children[0] || null;
+  }
+
+  /** 假节点不区分元素和文本节点，childNodes 和 children 是同一个数组。 */
+  get childNodes() {
+    return this.children;
   }
 
   get isConnected() {
@@ -178,6 +184,8 @@ class FakeNode {
   setSelectionRange() {}
 
   matches(selector) {
+    if (this.nodeType !== 1) return false;
+    if (selector === '*') return true;
     return this.className.split(/\s+/).includes(selector.replace(/^\./, ''));
   }
 
@@ -188,6 +196,19 @@ class FakeNode {
       if (found) return found;
     }
     return null;
+  }
+
+  /** 按文档顺序返回所有匹配的后代（不含自己）。 */
+  querySelectorAll(selector) {
+    const out = [];
+    const walk = (node) => {
+      for (const child of node.children) {
+        if (child.matches(selector)) out.push(child);
+        walk(child);
+      }
+    };
+    walk(this);
+    return out;
   }
 
   closest(selector) {
@@ -227,9 +248,11 @@ function createFakeDoc(href = 'https://b.163.com/deepvox/agentbot?id=10303') {
     return null;
   };
 
-  // 假 window：只需要监听器的增删和一个手动触发（模拟捕获阶段）。
+  // 假 window：只需要监听器的增删、postMessage 的记录和一个手动触发（模拟捕获阶段）。
   const winListeners = new Map();
+  const sent = [];
   doc.defaultView = {
+    sent,
     addEventListener(type, fn) {
       if (!winListeners.has(type)) winListeners.set(type, []);
       winListeners.get(type).push(fn);
@@ -239,6 +262,12 @@ function createFakeDoc(href = 'https://b.163.com/deepvox/agentbot?id=10303') {
       if (!list) return;
       const index = list.indexOf(fn);
       if (index >= 0) list.splice(index, 1);
+    },
+    /** 记录发出的消息，并像真 window 一样给自己的 message 监听派发一份副本。 */
+    postMessage(data) {
+      sent.push(data);
+      const cloned = JSON.parse(JSON.stringify(data));
+      for (const fn of [...(winListeners.get('message') || [])]) fn({ source: doc.defaultView, data: cloned });
     },
     emit(type, event) {
       for (const fn of [...(winListeners.get(type) || [])]) fn(event);
@@ -268,8 +297,7 @@ function createFakeDoc(href = 'https://b.163.com/deepvox/agentbot?id=10303') {
   return doc;
 }
 
-/** 构造一个事件对象；preventDefault / stopPropagation 记录是否被调用。 */
-function createEvent(type, props = {}) {
+/** 构造一个事件对象；preventDefault / stopPropagation 记录是否被调用。 */function createEvent(type, props = {}) {
   return {
     type,
     bubbles: false,
@@ -285,4 +313,89 @@ function createEvent(type, props = {}) {
   };
 }
 
-module.exports = { FakeNode, createFakeDoc, createEvent };
+/**
+ * 往假页面里加一个表单项，结构与真实页面一致。
+ * @param counter 形如 "2805/4000" 的计数文本；省略则没有计数元素
+ */
+function addField(doc, id, { kind = 'rich', visible = true, withLabel = true, counter = null } = {}) {
+  const item = new FakeNode(doc, 'DIV');
+  item.className = 'ant-form-item';
+  item.rect = visible ? { width: 750, height: 260 } : { width: 0, height: 0 };
+
+  let labelCol = null;
+  if (withLabel) {
+    labelCol = new FakeNode(doc, 'DIV');
+    labelCol.className = 'ant-form-item-label';
+    labelCol.appendChild(new FakeNode(doc, 'LABEL'));
+    item.appendChild(labelCol);
+  }
+
+  const content = new FakeNode(doc, 'DIV');
+  content.className = 'ant-form-item-control-input-content';
+  const control = new FakeNode(doc, kind === 'rich' ? 'DIV' : 'TEXTAREA');
+  control.setAttribute('id', id);
+
+  let editor = null;
+  let counterEl = null;
+  if (kind === 'rich') {
+    editor = new FakeNode(doc, 'DIV');
+    editor.className = 'ql-editor';
+    control.appendChild(editor);
+    if (counter) {
+      counterEl = new FakeNode(doc, 'DIV');
+      counterEl.className = 'text-right text-xs';
+      counterEl.textContent = counter;
+    }
+  } else if (counter) {
+    counterEl = new FakeNode(doc, 'SPAN');
+    counterEl.className = 'ant-input-data-count';
+    counterEl.textContent = counter;
+  }
+
+  content.appendChild(control);
+  if (counterEl) content.appendChild(counterEl);
+  item.appendChild(content);
+  doc.body.appendChild(item);
+  return { item, labelCol, content, control, editor, counterEl };
+}
+
+/**
+ * 按页面里的规则把字段值渲染进富文本编辑区：每行一个 <p>，
+ * ﻿${id}﻿ 渲染成 <span class="varItem" data-id>…{{名称}}…</span>。
+ */
+function renderRichValue(editor, value, nameById = {}) {
+  const doc = editor.ownerDocument;
+  for (const child of [...editor.children]) editor.removeChild(child);
+  for (const line of String(value).split('\n')) {
+    const p = new FakeNode(doc, 'P');
+    for (const part of line.split(/(﻿\$\{-?\d+\}﻿)/)) {
+      const match = /^﻿\$\{(-?\d+)\}﻿$/.exec(part);
+      if (match) {
+        // 保护字符在页面里是 <p> 的文本节点，夹在变量标签两侧。
+        for (const guard of [true, false, true]) {
+          if (guard) {
+            const text = new FakeNode(doc, '#text');
+            text._textContent = '﻿';
+            p.appendChild(text);
+            continue;
+          }
+          const chip = new FakeNode(doc, 'SPAN');
+          chip.className = 'varItem';
+          chip.setAttribute('data-id', match[1]);
+          const inner = new FakeNode(doc, 'SPAN');
+          inner.textContent = `{{${nameById[match[1]] || match[1]}}}`;
+          chip.appendChild(inner);
+          p.appendChild(chip);
+        }
+      } else if (part) {
+        const text = new FakeNode(doc, '#text');
+        text._textContent = part;
+        p.appendChild(text);
+      }
+    }
+    if (p.children.length === 0) p.appendChild(new FakeNode(doc, 'BR'));
+    editor.appendChild(p);
+  }
+}
+
+module.exports = { FakeNode, createFakeDoc, createEvent, addField, renderRichValue };

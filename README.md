@@ -19,10 +19,17 @@
 ```
 manifest.json              扩展清单（MV3）
 src/
-  content/index.js         隔离世界：展开按钮、弹窗、配置读取
-  content/page-bridge.js   MAIN 世界：读写页面字段状态
+  content/index.js         隔离世界：入口（配置、按钮、弹窗、诊断应答）
+  content/field-io.js      隔离世界：读字段、写回并核对
+  content/page-bridge.js   MAIN 世界：把新值交给富文本字段的 onChange（自包含）
+  content/expand-button.js 隔离世界：「展开」按钮
+  content/modal.js         隔离世界：全屏编辑弹窗
   lib/value-codec.js       纯函数：变量标记 ↔ {{变量名}}、字数计数
+  lib/editor-dom.js        纯函数：从富文本编辑器 DOM 读出字段值
+  lib/sync-controller.js   纯函数：防抖、输入法、超限、失败重试
+  lib/fields.js            纯函数：字段定位与诊断
   lib/config.js            配置默认值与 chrome.storage 读写
+  lib/messages.js          消息与协议常量
   popup/                   配置页（点插件图标打开）
   background.js            后台服务线程（v2 的模型请求用）
 tests/                     node 单元测试
@@ -33,7 +40,7 @@ tests/                     node 单元测试
 
 - **无构建**：`src/` 下的文件就是扩展实际加载的文件，不经过打包。
 - **纯函数**放 `src/lib/`，不碰 DOM 和 `chrome.*`，内容脚本与 node 测试共用；`npm test` 运行测试。
-- **两个世界**：页面状态的读写要读 React 挂在 DOM 元素上的属性，隔离世界读不到，所以放在 `world: "MAIN"` 的内容脚本里；UI、存储、模型请求放在隔离世界。两者用自定义事件通信。
+- **两个世界**：把新值交给富文本字段的 `onChange` 要读 React 挂在 DOM 元素上的属性，隔离世界读不到，所以放在 `world: "MAIN"` 的内容脚本里；读字段和核对写回结果只需要 DOM，都在隔离世界。两者用 `window.postMessage` 通信。两个世界的清单不能共用脚本文件——Chrome 对同一文件只注入一次。
 - **验证分工**：页面上的行为由使用者在真实页面上按 [`.agent/SPEC.md`](.agent/SPEC.md) 的验收标准验收；开发侧只跑不写入页面的单元测试。
 
 ## 文档

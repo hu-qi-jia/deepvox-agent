@@ -8,6 +8,7 @@ const {
   buildMaps,
   toDisplay,
   fromDisplay,
+  listTokens,
 } = require('../src/lib/value-codec.js');
 
 const G = '\uFEFF';
@@ -149,4 +150,48 @@ test('往返：显示文本 → 字段值 → 显示文本，完全一致', () =
   const { value, unknown } = fromDisplay(display, VARS);
   assert.deepEqual(unknown, ['未知变量']);
   assert.equal(toDisplay(value, VARS), display);
+});
+
+test('listTokens：列出每个标记及其两侧的保护字符', () => {
+  assert.deepEqual(listTokens(`a${token('1')}b\${2}c${G}\${3}`), [
+    { id: '1', pre: G, post: G },
+    { id: '2', pre: '', post: '' },
+    { id: '3', pre: G, post: '' },
+  ]);
+});
+
+test('fromDisplay：沿用原值里每个变量标记两侧的保护字符，往返后逐字一致', () => {
+  const original = `或 ${token('13778')}已有值；写入\${13778}，再写${G}\${13778}`;
+  const display = toDisplay(original, VARS);
+  assert.deepEqual(fromDisplay(display, VARS, original), { value: original, unknown: [] });
+});
+
+test('fromDisplay：原值里没有的变量次数（新加的）两侧都带保护字符', () => {
+  const original = `写入\${13778}`;
+  const { value } = fromDisplay('写入{{门店名称}}，又写{{门店名称}}', VARS, original);
+  assert.equal(value, `写入\${13778}，又写${token('13778')}`);
+});
+
+test('fromDisplay：不给原值时每个变量都带完整的保护字符', () => {
+  assert.equal(fromDisplay('{{门店名称}}', VARS).value, token('13778'));
+});
+
+test('对照真实页面：2847 字符、6 个变量、9 个保护字符的内容，往返后字数不变', () => {
+  // 真实值里 3 个变量两侧都有保护字符，3 个只有一侧
+  const tokens = [
+    token('13778'),
+    token('13778'),
+    token('13778'),
+    `${G}\${13778}`,
+    `\${13778}${G}`,
+    `${G}\${13778}`,
+  ];
+  const original = tokens.join('') + '字'.repeat(2790);
+  assert.equal(original.length, 2847);
+  assert.equal(countText(original), 2805);
+
+  const display = toDisplay(original, VARS);
+  assert.deepEqual(fromDisplay(display, VARS, original), { value: original, unknown: [] });
+  // 不给原值的话，写回的值会凭空多出 3 个看不见的字符
+  assert.equal(countText(fromDisplay(display, VARS).value), 2808);
 });

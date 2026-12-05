@@ -398,6 +398,7 @@
         id: ui.id,
         vars: result.vars,
         max: result.max,
+        originalValue: result.value,
         write: (id, value) => fieldIo.write(id, value),
         codec: PromptKit,
         onState: (state) => {

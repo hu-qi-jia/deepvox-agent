@@ -21,6 +21,7 @@
         "src/lib/config.js",
         "src/lib/messages.js",
         "src/lib/fields.js",
+        "src/lib/editor-dom.js",
         "src/lib/sync-controller.js",
         "src/content/field-io.js",
         "src/content/expand-button.js",
@@ -31,13 +32,7 @@
     },
     {
       "matches": ["https://b.163.com/deepvox/agentbot*"],
-      "js": [
-        "src/lib/value-codec.js",
-        "src/lib/messages.js",
-        "src/lib/fields.js",
-        "src/lib/editor-dom.js",
-        "src/content/page-bridge.js"
-      ],
+      "js": ["src/content/page-bridge.js"],
       "run_at": "document_idle",
       "world": "MAIN"
     }
