@@ -1,4 +1,4 @@
-// 端到端：设计改造（Claude Code Desktop 风格）和滚轮死区的修复。
+// 端到端：紧凑工具风格（中性黑白灰、面板纯白）、简化后的配置页、滚轮。
 // 不截图，用 getComputedStyle / getBoundingClientRect 核对几何与配色，用真实滚轮验证滚动。
 import { createRequire } from 'node:module';
 const { chromium } = createRequire('E:\\codex\\cua\\package.json')('playwright-core');
@@ -23,37 +23,74 @@ try {
   // ---- 配置页 ----
   const popup = await context.newPage();
   await popup.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
-  await popup.waitForSelector('#model-save');
+  await popup.waitForSelector('#field-select');
+
   const popupStyle = () => popup.evaluate(() => {
-    const css = (selector, props) => {
+    const styleOf = (selector, props) => {
       const node = document.querySelector(selector);
       if (!node) return null;
       const style = getComputedStyle(node);
       return Object.fromEntries(props.map((prop) => [prop, style[prop]]));
     };
-    const rect = (selector) => {
-      const node = document.querySelector(selector);
-      if (!node) return null;
-      const box = node.getBoundingClientRect();
-      return { width: Math.round(box.width), height: Math.round(box.height) };
-    };
     return {
-      body: css('body', ['backgroundColor', 'color', 'fontSize', 'fontFamily', 'width']),
-      h1: css('h1', ['fontSize', 'fontWeight']),
-      card: css('.card', ['backgroundColor', 'borderRadius', 'borderColor', 'borderWidth']),
-      groupTitle: css('.group-title', ['fontSize', 'color', 'letterSpacing']),
-      switchBox: rect('.switch'),
-      switchChecked: css('.switch input:checked ~ .switch-track', ['backgroundColor']),
-      primaryBtn: css('.text-btn', ['backgroundColor', 'borderRadius', 'height', 'color']),
-      secondaryBtn: css('.text-btn.is-secondary', ['backgroundColor', 'borderColor']),
+      body: styleOf('body', ['backgroundColor', 'color', 'fontSize', 'width']),
+      h1: styleOf('h1', ['fontSize', 'fontWeight']),
+      groupTitle: styleOf('.group-title', ['fontSize', 'color']),
+      card: styleOf('.card', ['backgroundColor', 'borderRadius', 'borderColor']),
+      selectButton: styleOf('.select-button', ['height', 'borderRadius', 'backgroundColor', 'borderColor', 'fontSize']),
+      switchBox: (() => {
+        const box = document.querySelector('.switch').getBoundingClientRect();
+        return { width: Math.round(box.width), height: Math.round(box.height) };
+      })(),
+      primaryBtn: styleOf('.text-btn', ['backgroundColor', 'color', 'borderRadius', 'height']),
+      secondaryBtn: styleOf('.text-btn.is-secondary', ['backgroundColor', 'borderColor']),
+      hasDiagnostics: !!document.querySelector('#diagnostics, #recheck'),
+      hasFootnote: !!document.querySelector('.footnote'),
       overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-      tabCount: document.querySelectorAll('.row').length,
+      selectValue: document.querySelector('#field-select-value').textContent,
     };
   });
   report('配置页：浅色', await popupStyle());
   await popup.emulateMedia({ colorScheme: 'dark' });
   report('配置页：深色', await popupStyle());
   await popup.emulateMedia({ colorScheme: 'light' });
+
+  // 下拉：打开、取消勾选「场景知识」、核对存储、再勾回来
+  const menuState = () => popup.evaluate(() => {
+    const menu = document.getElementById('field-select-menu');
+    return {
+      hidden: menu.hidden,
+      options: [...menu.querySelectorAll('.select-option')].map((node) => ({
+        name: node.querySelector('.select-name').textContent,
+        selected: node.getAttribute('aria-selected'),
+      })),
+    };
+  });
+  await popup.evaluate(() => document.getElementById('field-select-button').click());
+  report('下拉打开', await menuState());
+  await popup.evaluate(() => {
+    const option = [...document.querySelectorAll('.select-option')]
+      .find((node) => node.querySelector('.select-name').textContent === '场景知识');
+    option.click();
+  });
+  await sleep(300);
+  report('取消勾选「场景知识」后', {
+    menu: await menuState(),
+    value: await popup.evaluate(() => document.getElementById('field-select-value').textContent),
+    stored: await popup.evaluate(() => PromptConfig.getStore().load()),
+  });
+  await popup.evaluate(() => {
+    const option = [...document.querySelectorAll('.select-option')]
+      .find((node) => node.querySelector('.select-name').textContent === '场景知识');
+    option.click();
+  });
+  await sleep(300);
+  report('再勾回来', {
+    value: await popup.evaluate(() => document.getElementById('field-select-value').textContent),
+    stored: await popup.evaluate(() => PromptConfig.getStore().load()),
+  });
+  await popup.evaluate(() => document.getElementById('field-select-button').click());
+  report('下拉关闭', await menuState());
   await popup.close();
 
   // ---- 机器人配置页 ----
@@ -77,22 +114,19 @@ try {
   await page.waitForFunction(() => document.getElementById('promptConfig_processFlow'), null, { timeout: 20000 });
   await page.waitForTimeout(1500);
 
-  const buttonStyle = await page.evaluate((fieldId) => {
+  report('展开按钮', await page.evaluate((fieldId) => {
     const host = document.querySelector(`.prompt-kit-expand-host[data-prompt-kit-field="${fieldId}"]`);
     const button = host.shadowRoot.querySelector('button');
     const style = getComputedStyle(button);
     const box = button.getBoundingClientRect();
     return {
       height: Math.round(box.height),
-      width: Math.round(box.width),
       radius: style.borderRadius,
       border: `${style.borderWidth} ${style.borderColor}`,
       background: style.backgroundColor,
       color: style.color,
-      text: button.textContent,
     };
-  }, FLOW);
-  report('展开按钮', buttonStyle);
+  }, FLOW));
 
   await page.evaluate((fieldId) => {
     const host = document.querySelector(`.prompt-kit-expand-host[data-prompt-kit-field="${fieldId}"]`);
@@ -109,25 +143,23 @@ try {
       const host = document.getElementById('prompt-kit-modal-host');
       const q = (selector) => host.shadowRoot.querySelector(selector);
       const styleOf = (selector, props) => {
-        const node = q(selector);
-        const style = getComputedStyle(node);
+        const style = getComputedStyle(q(selector));
         return Object.fromEntries(props.map((prop) => [prop, style[prop]]));
       };
       const boxOf = (selector) => {
         const box = q(selector).getBoundingClientRect();
-        return { width: Math.round(box.width), height: Math.round(box.height), x: Math.round(box.x), y: Math.round(box.y) };
+        return { width: Math.round(box.width), height: Math.round(box.height) };
       };
       return {
         sheet: { ...styleOf('.pk-sheet', ['backgroundColor', 'borderRadius']), ...boxOf('.pk-sheet') },
-        header: { ...styleOf('.pk-header', ['backgroundColor', 'borderBottomColor']), ...boxOf('.pk-header') },
-        title: styleOf('.pk-title', ['fontSize', 'fontWeight', 'color']),
-        count: styleOf('.pk-count', ['fontFamily', 'fontSize', 'color']),
-        status: styleOf('.pk-status', ['fontSize', 'backgroundColor', 'color']),
-        editor: styleOf('.pk-editor', ['fontSize', 'lineHeight', 'color', 'backgroundColor']),
-        card: styleOf('.pk-card', ['borderRadius', 'borderColor']),
-        primary: styleOf('.pk-apply', ['backgroundColor', 'color', 'borderRadius', 'height']),
-        secondary: styleOf('.pk-cancel', ['backgroundColor', 'borderColor']),
-        footerBtn: styleOf('.pk-structure', ['height', 'borderRadius', 'backgroundColor']),
+        header: styleOf('.pk-header', ['backgroundColor', 'borderBottomColor']),
+        title: styleOf('.pk-title', ['fontSize', 'color']),
+        count: styleOf('.pk-count', ['fontFamily', 'color']),
+        editorCard: styleOf('.pk-card', ['backgroundColor', 'borderColor', 'borderRadius']),
+        editor: styleOf('.pk-editor', ['fontSize', 'color']),
+        primary: styleOf('.pk-apply', ['backgroundColor', 'color', 'borderRadius']),
+        footerBtn: styleOf('.pk-structure', ['backgroundColor', 'borderColor', 'height']),
+        status: styleOf('.pk-status', ['backgroundColor', 'color']),
         backdrop: styleOf('.pk-backdrop', ['backgroundColor']),
       };
     });
@@ -137,51 +169,25 @@ try {
   await page.emulateMedia({ colorScheme: 'light' });
 
   // 滚轮：文本域 / 页脚 / 顶栏
-  const scroll = async (selector) => page.evaluate((sel) => {
-    const host = document.getElementById('prompt-kit-modal-host');
-    const editor = host.shadowRoot.querySelector('.pk-editor');
-    editor.scrollTop = 0;
-    return { before: editor.scrollTop, box: (() => {
-      const node = host.shadowRoot.querySelector(sel);
-      const rect = node.getBoundingClientRect();
-      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-    })() };
-  }, selector);
   for (const selector of ['.pk-editor', '.pk-footer', '.pk-header']) {
-    const start = await scroll(selector);
-    await page.mouse.move(start.box.x, start.box.y);
+    const start = await page.evaluate((sel) => {
+      const host = document.getElementById('prompt-kit-modal-host');
+      const editor = host.shadowRoot.querySelector('.pk-editor');
+      editor.scrollTop = 0;
+      const rect = host.shadowRoot.querySelector(sel).getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    }, selector);
+    await page.mouse.move(start.x, start.y);
     await page.mouse.wheel(0, 180);
     await page.waitForTimeout(300);
-    const after = await page.evaluate(() => {
+    report(`滚轮在 ${selector} 上`, await page.evaluate(() => {
       const host = document.getElementById('prompt-kit-modal-host');
       return host.shadowRoot.querySelector('.pk-editor').scrollTop;
-    });
-    report(`滚轮在 ${selector} 上`, { before: start.before, after });
+    }));
   }
 
-  // 变量选择器：在行上滚动不被拦
-  await page.evaluate(() => {
-    const host = document.getElementById('prompt-kit-modal-host');
-    host.shadowRoot.querySelector('.pk-variable').click();
-  });
-  await sleep(300);
-  const pickerWheel = await page.evaluate(() => {
-    const host = document.getElementById('prompt-kit-modal-host');
-    const row = host.shadowRoot.querySelector('.pk-picker-item');
-    const rect = row.getBoundingClientRect();
-    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, prevented: null };
-  });
-  await page.mouse.move(pickerWheel.x, pickerWheel.y);
-  await page.mouse.wheel(0, 120);
-  await page.waitForTimeout(200);
-  report('变量选择器的行上滚轮', await page.evaluate(() => ({
-    pickerOpen: !document.getElementById('prompt-kit-modal-host').shadowRoot.querySelector('.pk-picker').hidden,
-  })));
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(200);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(600);
-
   report('页面控制台', logs.join('\n') || '(无)');
 } finally {
   await context.close();

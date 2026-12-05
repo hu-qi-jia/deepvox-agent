@@ -18,8 +18,8 @@
   const HOST_STYLE_LABEL = 'display:inline-flex;align-items:center;margin-left:8px;vertical-align:middle;';
   const HOST_STYLE_ABOVE = 'display:flex;margin-bottom:4px;';
 
-  // Claude Code 风格的小按钮：细描边、小圆角、克制的灰字，悬停时加深；
-  // 配色跟随系统浅色 / 深色外观。
+  // Claude Code 桌面端那种小按钮的形态：细描边、小圆角、克制的灰字，悬停时加深；
+  // 色调是中性的黑白灰，配色跟随系统浅色 / 深色外观。
   const SHADOW_CSS = `
     :host { all: initial; }
     button {
@@ -30,23 +30,23 @@
       gap: 4px;
       height: 22px;
       padding: 0 8px 0 6px;
-      border: 1px solid rgba(31, 30, 29, .16);
+      border: 1px solid rgba(0, 0, 0, .14);
       border-radius: 5px;
       background: #FFF;
-      color: #6B6862;
+      color: #5F5F5F;
       font: 500 12px/1 -apple-system, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Segoe UI", "Microsoft YaHei", sans-serif;
       transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
       white-space: nowrap;
       cursor: pointer;
       user-select: none;
     }
-    button:hover { color: #1F1E1D; border-color: rgba(31, 30, 29, .32); background: #FAF9F5; }
-    button:active { background: #F2F1EC; }
-    button:focus-visible { outline: 2px solid #D97757; outline-offset: 1px; }
+    button:hover { color: #1A1A1A; border-color: rgba(0, 0, 0, .3); background: #F5F5F5; }
+    button:active { background: #EAEAEA; }
+    button:focus-visible { outline: 2px solid #2F6FED; outline-offset: 1px; }
     @media (prefers-color-scheme: dark) {
-      button { background: #262624; border-color: rgba(255, 255, 255, .14); color: #A6A29A; }
-      button:hover { color: #F0EEE8; border-color: rgba(255, 255, 255, .28); background: #2E2D2A; }
-      button:active { background: #38372F; }
+      button { background: #252525; border-color: rgba(255, 255, 255, .14); color: #A0A0A0; }
+      button:hover { color: #EDEDED; border-color: rgba(255, 255, 255, .28); background: #2E2E2E; }
+      button:active { background: #383838; }
     }
     @media (prefers-reduced-motion: reduce) { button { transition: none; } }
     svg { width: 11px; height: 11px; flex: none; }

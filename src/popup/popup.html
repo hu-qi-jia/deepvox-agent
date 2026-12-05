@@ -23,25 +23,27 @@
           </span>
         </label>
       </div>
-      <p class="footnote">关闭后页面上不出现任何按钮。</p>
     </section>
 
     <section class="group">
-      <h2 class="group-title">字段白名单</h2>
+      <h2 class="group-title">展开的字段</h2>
       <div class="card">
-        <ul id="field-list" class="rows"></ul>
-        <div class="row row-add">
-          <input id="new-field" class="field-input" type="text" list="known-fields" autocomplete="off"
-                 placeholder="字段 id，例如 promptConfig_processFlow">
-          <button id="add-field" class="text-btn" type="button">添加</button>
+        <div class="row row-select">
+          <div id="field-select" class="select">
+            <button id="field-select-button" class="select-button" type="button" aria-haspopup="listbox" aria-expanded="false">
+              <span id="field-select-value" class="select-value"></span>
+              <svg class="select-caret" viewBox="0 0 10 6" aria-hidden="true">
+                <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path>
+              </svg>
+            </button>
+            <div id="field-select-menu" class="select-menu" role="listbox" aria-multiselectable="true" hidden></div>
+          </div>
         </div>
       </div>
-      <datalist id="known-fields"></datalist>
-      <p class="footnote">只有列在这里的字段会显示「展开」按钮。改动即时生效，不用刷新页面。</p>
     </section>
 
     <section class="group">
-      <h2 class="group-title">模型（用于「一键结构化」）</h2>
+      <h2 class="group-title">模型</h2>
       <div class="card">
         <label class="row row-stack" for="model-base-url">
           <span class="row-label">接口地址</span>
@@ -64,17 +66,7 @@
           <button id="model-clear" class="text-btn is-plain" type="button">清除</button>
         </div>
       </div>
-      <p id="model-status" class="footnote model-status" role="status" hidden></p>
-      <p class="footnote">接口需兼容 OpenAI 的 chat completions。API Key 只存在本机浏览器里，插件不连任何中转，请求由浏览器直连上面填的地址。</p>
-    </section>
-
-    <section class="group">
-      <h2 class="group-title">当前页面诊断</h2>
-      <p id="page-url" class="footnote page-url" hidden></p>
-      <div class="card">
-        <div id="diagnostics" class="rows"></div>
-        <button id="recheck" class="row row-button" type="button">重新检测</button>
-      </div>
+      <p id="model-status" class="model-status" role="status" hidden></p>
     </section>
   </main>
   <script src="../lib/config.js"></script>

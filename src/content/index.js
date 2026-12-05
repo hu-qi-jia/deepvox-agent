@@ -39,13 +39,6 @@
     }
   }
 
-  // 配置页的诊断请求：同步回复。
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (!message || message.type !== PromptMessages.DIAGNOSE) return false;
-    sendResponse({ ok: true, report: PromptFields.diagnose(document, current.fields) });
-    return false;
-  });
-
   (async () => {
     applyConfig(await store.load());
     if (buttons) {

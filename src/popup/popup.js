@@ -1,31 +1,26 @@
-// 配置页逻辑：功能开关、字段白名单、模型配置、当前页面诊断。
+// 配置页逻辑：功能开关、要展开的字段、模型配置。
 //
 // 约定：
-// - 开关和白名单改动即时保存到 chrome.storage.local，没有「未保存」状态
+// - 开关和字段改动即时保存到 chrome.storage.local，没有「未保存」状态
 // - 模型配置要点「保存并授权」才落盘：申请接口域名的主机权限必须在点击的同一个手势里发起
 // - 页面上的内容一律用 textContent 写入，不拼 HTML
-// - 诊断通过 chrome.tabs.sendMessage 问当前标签页的内容脚本
 // - 模型请求一律交给后台（src/background.js），配置页不直接发请求
 
 (() => {
   'use strict';
 
   const { getStore } = PromptConfig;
-  const { DIAGNOSE, MODEL_CHAT } = PromptMessages;
+  const { MODEL_CHAT } = PromptMessages;
   const { KNOWN_FIELDS, fieldLabel } = PromptFields;
   const client = PromptModelClient;
 
   const $ = (id) => document.getElementById(id);
   const els = {
     enabled: $('enabled'),
-    list: $('field-list'),
-    newField: $('new-field'),
-    addField: $('add-field'),
-    known: $('known-fields'),
-    diagnostics: $('diagnostics'),
-    pageUrl: $('page-url'),
-    recheck: $('recheck'),
-    status: $('save-status'),
+    select: $('field-select'),
+    selectButton: $('field-select-button'),
+    selectValue: $('field-select-value'),
+    selectMenu: $('field-select-menu'),
     modelBaseUrl: $('model-base-url'),
     modelApiKey: $('model-api-key'),
     modelName: $('model-name'),
@@ -33,13 +28,12 @@
     modelTest: $('model-test'),
     modelClear: $('model-clear'),
     modelStatus: $('model-status'),
+    status: $('save-status'),
   };
-
-  const STATUS_TEXT = { ok: '已找到', hidden: '未展开', missing: '未找到', changed: '结构不符' };
-  const STATUS_CLASS = { ok: 'is-ok', hidden: 'is-warn', missing: 'is-bad', changed: 'is-bad' };
 
   let config = null;
   let statusTimer = null;
+  let menuOpen = false;
 
   function el(tagName, className, text) {
     const node = document.createElement(tagName);
@@ -58,44 +52,68 @@
     }, 1600);
   }
 
-  function renderKnownOptions() {
-    for (const [id, info] of Object.entries(KNOWN_FIELDS)) {
-      const option = document.createElement('option');
-      option.value = id;
-      option.label = info.name;
-      els.known.appendChild(option);
+  // ---- 要展开的字段 ----
+
+  /** 下拉里列出的字段：已知字段在前，配置里有但不认识的跟在后面（按 id 显示，方便去掉）。 */
+  function fieldEntries() {
+    const entries = Object.keys(KNOWN_FIELDS).map((id) => ({ id, name: fieldLabel(id) }));
+    for (const id of config.fields) {
+      if (!entries.some((entry) => entry.id === id)) entries.push({ id, name: id });
     }
+    return entries;
   }
 
   function renderFields() {
-    els.list.textContent = '';
-    if (config.fields.length === 0) {
-      els.list.appendChild(el('li', 'row row-empty', '白名单为空，页面上不会出现按钮'));
-      return;
-    }
-    for (const id of config.fields) {
-      const li = el('li', 'row');
-      const main = el('div', 'row-main');
-      main.appendChild(el('span', 'row-label', fieldLabel(id)));
-      main.appendChild(el('code', 'row-sub', id));
+    const names = config.fields.map((id) => fieldLabel(id));
+    els.selectValue.textContent = names.length ? names.join('、') : '未选择字段';
+    els.selectValue.classList.toggle('is-empty', names.length === 0);
 
-      const remove = el('button', 'remove-btn', '移除');
-      remove.type = 'button';
-      remove.setAttribute('aria-label', `移除 ${fieldLabel(id)}`);
-      remove.addEventListener('click', () => {
-        update({ fields: config.fields.filter((field) => field !== id) }, true);
-      });
-
-      li.appendChild(main);
-      li.appendChild(remove);
-      els.list.appendChild(li);
+    els.selectMenu.textContent = '';
+    for (const entry of fieldEntries()) {
+      const selected = config.fields.includes(entry.id);
+      const option = el('button', 'select-option');
+      option.type = 'button';
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', selected ? 'true' : 'false');
+      option.appendChild(el('span', 'select-check', '✓'));
+      option.appendChild(el('span', 'select-name', entry.name));
+      option.addEventListener('click', () => toggleField(entry.id));
+      els.selectMenu.appendChild(option);
     }
   }
 
-  function render() {
-    els.enabled.checked = config.enabled;
-    renderFields();
-    renderModel();
+  async function toggleField(id) {
+    const fields = config.fields.includes(id)
+      ? config.fields.filter((field) => field !== id)
+      : [...config.fields, id];
+    await update({ fields });
+  }
+
+  function openMenu() {
+    menuOpen = true;
+    els.selectMenu.hidden = false;
+    els.selectButton.setAttribute('aria-expanded', 'true');
+    document.addEventListener('mousedown', onDocumentMouseDown);
+    document.addEventListener('keydown', onDocumentKeyDown);
+  }
+
+  function closeMenu() {
+    menuOpen = false;
+    els.selectMenu.hidden = true;
+    els.selectButton.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('mousedown', onDocumentMouseDown);
+    document.removeEventListener('keydown', onDocumentKeyDown);
+  }
+
+  function onDocumentMouseDown(event) {
+    if (els.select.contains(event.target)) return;
+    closeMenu();
+  }
+
+  function onDocumentKeyDown(event) {
+    if (event.key !== 'Escape') return;
+    closeMenu();
+    els.selectButton.focus();
   }
 
   // ---- 模型配置 ----
@@ -125,7 +143,7 @@
   function showModelStatus(text, kind) {
     els.modelStatus.hidden = false;
     els.modelStatus.textContent = text;
-    els.modelStatus.className = `footnote model-status${kind ? ` is-${kind}` : ''}`;
+    els.modelStatus.className = `model-status${kind ? ` is-${kind}` : ''}`;
   }
 
   async function requestOrigin(origin) {
@@ -155,7 +173,7 @@
       showModelStatus('保存失败。', 'bad');
       return;
     }
-    render();
+    renderModel();
 
     const host = client.hostOf(model.baseUrl);
     if (granted) {
@@ -207,7 +225,7 @@
       showModelStatus('清除失败。', 'bad');
       return;
     }
-    render();
+    renderModel();
 
     const origin = client.originPattern(previous.baseUrl);
     if (origin) {
@@ -220,105 +238,31 @@
     showModelStatus('已清除模型配置。');
   }
 
-  async function update(patch, rediagnose) {
+  // ---- 公共 ----
+
+  function render() {
+    els.enabled.checked = config.enabled;
+    renderFields();
+    renderModel();
+  }
+
+  async function update(patch) {
     try {
       config = await getStore().save(patch);
       render();
       flash('已保存');
-      if (rediagnose) await runDiagnosis();
     } catch (error) {
       flash('保存失败', true);
       console.error('[呼入机器人助手] 保存配置失败：', error);
     }
   }
 
-  async function addField() {
-    const id = els.newField.value.trim();
-    if (!id) return;
-    if (config.fields.includes(id)) {
-      flash('已在白名单里');
-      return;
-    }
-    els.newField.value = '';
-    await update({ fields: [...config.fields, id] }, true);
-  }
-
-  function showDiagnosisMessage(text) {
-    els.diagnostics.textContent = '';
-    els.diagnostics.appendChild(el('div', 'row row-message', text));
-  }
-
-  function renderReport(report) {
-    els.pageUrl.hidden = !report.url;
-    els.pageUrl.textContent = report.url || '';
-
-    if (report.fields.length === 0) {
-      showDiagnosisMessage('白名单为空，页面上不会出现按钮。');
-      return;
-    }
-
-    els.diagnostics.textContent = '';
-    for (const field of report.fields) {
-      const row = el('div', `row row-diag ${STATUS_CLASS[field.status] || 'is-bad'}`);
-      row.appendChild(el('span', 'diag-dot'));
-
-      const main = el('div', 'row-main');
-      main.appendChild(el('span', 'row-label', field.name));
-      if (field.name !== field.id) main.appendChild(el('code', 'row-sub', field.id));
-      if (field.reason) main.appendChild(el('span', 'row-note', field.reason));
-      row.appendChild(main);
-
-      row.appendChild(el('span', 'badge', STATUS_TEXT[field.status] || field.status));
-      els.diagnostics.appendChild(row);
-    }
-  }
-
-  async function runDiagnosis() {
-    els.pageUrl.hidden = true;
-    showDiagnosisMessage('检测中…');
-
-    let tab;
-    try {
-      [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    } catch (error) {
-      console.error('[呼入机器人助手] 读取当前标签页失败：', error);
-      showDiagnosisMessage('读取当前标签页失败。');
-      return;
-    }
-    if (!tab || typeof tab.id !== 'number') {
-      showDiagnosisMessage('找不到当前标签页。');
-      return;
-    }
-
-    let response;
-    try {
-      response = await chrome.tabs.sendMessage(tab.id, { type: DIAGNOSE });
-    } catch (error) {
-      // 目标页没有内容脚本：不是机器人配置页，或扩展刚加载、页面还没刷新。
-      showDiagnosisMessage('当前标签页不是机器人配置页。插件只在 b.163.com/deepvox/agentbot 生效；如果刚重新加载过扩展，请刷新页面。');
-      return;
-    }
-
-    if (!response || !response.ok || !response.report) {
-      showDiagnosisMessage('内容脚本没有返回诊断结果，请刷新页面后重试。');
-      return;
-    }
-    renderReport(response.report);
-  }
-
   (async () => {
-    renderKnownOptions();
     config = await getStore().load();
     render();
 
-    els.enabled.addEventListener('change', () => update({ enabled: els.enabled.checked }, false));
-    els.addField.addEventListener('click', addField);
-    els.newField.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      addField();
-    });
-    els.recheck.addEventListener('click', runDiagnosis);
+    els.enabled.addEventListener('change', () => update({ enabled: els.enabled.checked }));
+    els.selectButton.addEventListener('click', () => (menuOpen ? closeMenu() : openMenu()));
     els.modelSave.addEventListener('click', saveModel);
     els.modelTest.addEventListener('click', testModel);
     els.modelClear.addEventListener('click', clearModel);
@@ -329,10 +273,8 @@
         saveModel();
       });
     }
-
-    await runDiagnosis();
   })().catch((error) => {
     console.error('[呼入机器人助手] 配置页初始化失败：', error);
-    showDiagnosisMessage(`配置读取失败：${error && error.message ? error.message : error}`);
+    flash('配置读取失败', true);
   });
 })();

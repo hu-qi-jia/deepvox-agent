@@ -233,7 +233,7 @@ test('消息通道：失败时也通过 sendResponse 回可读的错误', async 
 test('消息通道：别的消息类型不接管', async () => {
   const env = createEnv();
   env.service.listen();
-  assert.equal(await send(env, { type: messages.DIAGNOSE }), undefined);
+  assert.equal(await send(env, { type: 'promptKit/unknown' }), undefined);
   assert.equal(await send(env, null), undefined);
   assert.equal(env.calls.length, 0);
 });

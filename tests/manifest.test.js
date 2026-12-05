@@ -114,6 +114,19 @@ test('MAIN 世界的 page-bridge.js 抄的协议常量与 messages.js 一致', (
   assert.equal(pick('ACTION_WRITE_RICH'), messages.ACTION_WRITE_RICH);
 });
 
+test('配置页：字段用下拉框选择，不再有诊断模块和多余的说明文字', () => {
+  const html = fs.readFileSync(path.join(root, 'src/popup/popup.html'), 'utf8');
+  assert.match(html, /id="field-select"/);
+  assert.match(html, /aria-multiselectable="true"/);
+  assert.doesNotMatch(html, /id="diagnostics"|id="recheck"|id="new-field"|id="known-fields"/);
+  assert.doesNotMatch(html, /class="footnote/);
+
+  const code = fs.readFileSync(path.join(root, 'src/popup/popup.js'), 'utf8');
+  assert.doesNotMatch(code, /runDiagnosis|DIAGNOSE|diagnostics/);
+  assert.match(code, /KNOWN_FIELDS/);
+  assert.match(code, /fieldLabel/);
+});
+
 test('模型接口的主机权限是可选权限：装扩展时不申请，配置页里用到才申请', () => {
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*', 'http://*/*']);
   assert.equal(manifest.host_permissions, undefined, '不要声明必需的主机权限');
