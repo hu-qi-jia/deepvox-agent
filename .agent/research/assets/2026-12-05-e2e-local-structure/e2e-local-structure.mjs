@@ -41,9 +41,24 @@ try {
   report('配置页：打开模型', { ...(await popupState()), stored: (await stored()).useModel });
 
   report('配置页：思考强度', await popup.evaluate(() => {
-    const select = document.getElementById('model-effort');
-    return { value: select.value, options: [...select.options].map((option) => [option.value, option.textContent]) };
+    document.getElementById('effort-select-button').click();
+    const menu = document.getElementById('effort-select-menu');
+    return {
+      value: document.getElementById('effort-select-value').textContent,
+      open: !menu.hidden,
+      options: [...menu.querySelectorAll('.select-name')].map((node) => node.textContent),
+    };
   }));
+  await popup.evaluate(() => {
+    const option = [...document.querySelectorAll('#effort-select-menu .select-option')]
+      .find((node) => node.querySelector('.select-name').textContent.includes('关闭'));
+    option.click();
+  });
+  await sleep(300);
+  report('配置页：思考强度选关闭', await popup.evaluate(() => ({
+    value: document.getElementById('effort-select-value').textContent,
+    menuHidden: document.getElementById('effort-select-menu').hidden,
+  })));
 
 
   await popup.evaluate(() => document.getElementById('model-use').click());

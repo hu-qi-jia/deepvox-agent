@@ -68,15 +68,18 @@
           <input id="model-name" class="field-input" type="text" autocomplete="off" spellcheck="false"
                  placeholder="deepseek-chat">
         </label>
-        <label class="row row-stack" for="model-effort">
+        <div class="row row-stack">
           <span class="row-label">思考强度</span>
-          <select id="model-effort" class="field-input">
-            <option value="off">关闭（最快）</option>
-            <option value="low">最低（默认）</option>
-            <option value="medium">中</option>
-            <option value="high">高</option>
-          </select>
-        </label>
+          <div id="effort-select" class="select">
+            <button id="effort-select-button" class="select-button" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="思考强度">
+              <span id="effort-select-value" class="select-value"></span>
+              <svg class="select-caret" viewBox="0 0 10 6" aria-hidden="true">
+                <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path>
+              </svg>
+            </button>
+            <div id="effort-select-menu" class="select-menu" role="listbox" hidden></div>
+          </div>
+        </div>
         <div class="row row-actions">
           <button id="model-save" class="text-btn" type="button">保存并授权</button>
           <button id="model-test" class="text-btn is-secondary" type="button">测试连接</button>

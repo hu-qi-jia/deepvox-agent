@@ -14,6 +14,13 @@
   const { KNOWN_FIELDS, fieldLabel } = PromptFields;
   const client = PromptModelClient;
 
+  const EFFORT_OPTIONS = [
+    ['off', '关闭（最快）'],
+    ['low', '最低（默认）'],
+    ['medium', '中'],
+    ['high', '高'],
+  ];
+
   const $ = (id) => document.getElementById(id);
   const els = {
     enabled: $('enabled'),
@@ -26,7 +33,10 @@
     modelBaseUrl: $('model-base-url'),
     modelApiKey: $('model-api-key'),
     modelName: $('model-name'),
-    modelEffort: $('model-effort'),
+    effortSelect: $('effort-select'),
+    effortButton: $('effort-select-button'),
+    effortValue: $('effort-select-value'),
+    effortMenu: $('effort-select-menu'),
     modelSave: $('model-save'),
     modelTest: $('model-test'),
     modelClear: $('model-clear'),
@@ -36,7 +46,8 @@
 
   let config = null;
   let statusTimer = null;
-  let menuOpen = false;
+  // 思考强度先留在表单里，点「保存并授权」时才写进存储，避免覆盖还没保存的其他模型字段。
+  let effortValue = 'low';
 
   function el(tagName, className, text) {
     const node = document.createElement(tagName);
@@ -53,6 +64,53 @@
     statusTimer = setTimeout(() => {
       els.status.classList.remove('is-shown');
     }, 1600);
+  }
+
+  // ---- 通用下拉（字段白名单、思考强度共用） ----
+
+  /**
+   * 把一组「按钮 + 菜单」绑成下拉：点按钮开合，点外面或按 Esc 关闭。
+   * @returns {{open: Function, close: Function, toggle: Function}}
+   */
+  function createMenu({ root, button, menu }) {
+    let open = false;
+
+    function close() {
+      if (!open) return;
+      open = false;
+      menu.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('mousedown', onDocumentMouseDown);
+      document.removeEventListener('keydown', onDocumentKeyDown);
+    }
+
+    function openMenu() {
+      if (open) return;
+      open = true;
+      menu.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      document.addEventListener('mousedown', onDocumentMouseDown);
+      document.addEventListener('keydown', onDocumentKeyDown);
+    }
+
+    function onDocumentMouseDown(event) {
+      if (root.contains(event.target)) return;
+      close();
+    }
+
+    function onDocumentKeyDown(event) {
+      if (event.key !== 'Escape') return;
+      close();
+      button.focus();
+    }
+
+    function toggle() {
+      if (open) close();
+      else openMenu();
+    }
+
+    button.addEventListener('click', toggle);
+    return { open: openMenu, close, toggle };
   }
 
   // ---- 要展开的字段 ----
@@ -92,34 +150,33 @@
     await update({ fields });
   }
 
-  function openMenu() {
-    menuOpen = true;
-    els.selectMenu.hidden = false;
-    els.selectButton.setAttribute('aria-expanded', 'true');
-    document.addEventListener('mousedown', onDocumentMouseDown);
-    document.addEventListener('keydown', onDocumentKeyDown);
-  }
-
-  function closeMenu() {
-    menuOpen = false;
-    els.selectMenu.hidden = true;
-    els.selectButton.setAttribute('aria-expanded', 'false');
-    document.removeEventListener('mousedown', onDocumentMouseDown);
-    document.removeEventListener('keydown', onDocumentKeyDown);
-  }
-
-  function onDocumentMouseDown(event) {
-    if (els.select.contains(event.target)) return;
-    closeMenu();
-  }
-
-  function onDocumentKeyDown(event) {
-    if (event.key !== 'Escape') return;
-    closeMenu();
-    els.selectButton.focus();
-  }
-
   // ---- 模型配置 ----
+
+  function effortLabel(value) {
+    const found = EFFORT_OPTIONS.find(([key]) => key === value);
+    return found ? found[1] : value;
+  }
+
+  function renderEffortMenu() {
+    els.effortValue.textContent = effortLabel(effortValue);
+    els.effortMenu.textContent = '';
+    for (const [value, label] of EFFORT_OPTIONS) {
+      const option = el('button', 'select-option');
+      option.type = 'button';
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', value === effortValue ? 'true' : 'false');
+      option.appendChild(el('span', 'select-check', '✓'));
+      option.appendChild(el('span', 'select-name', label));
+      option.addEventListener('click', () => chooseEffort(value));
+      els.effortMenu.appendChild(option);
+    }
+  }
+
+  function chooseEffort(value) {
+    effortValue = value;
+    renderEffortMenu();
+    effortMenu.close();
+  }
 
   function renderModel() {
     els.modelUse.checked = config.useModel;
@@ -128,7 +185,8 @@
     els.modelBaseUrl.value = config.model.baseUrl;
     els.modelApiKey.value = config.model.apiKey;
     els.modelName.value = config.model.model;
-    els.modelEffort.value = config.model.effort;
+    effortValue = config.model.effort;
+    renderEffortMenu();
   }
 
   function readModelForm() {
@@ -136,7 +194,7 @@
       baseUrl: els.modelBaseUrl.value.trim(),
       apiKey: els.modelApiKey.value.trim(),
       model: els.modelName.value.trim(),
-      effort: els.modelEffort.value,
+      effort: effortValue,
     };
   }
 
@@ -266,13 +324,17 @@
     }
   }
 
+  const fieldMenu = createMenu({ root: els.select, button: els.selectButton, menu: els.selectMenu });
+  const effortMenu = createMenu({ root: els.effortSelect, button: els.effortButton, menu: els.effortMenu });
+
   (async () => {
     config = await getStore().load();
     render();
 
+    // createMenu 已经绑了按钮的开合，这里不用再绑。
+    void fieldMenu;
     els.enabled.addEventListener('change', () => update({ enabled: els.enabled.checked }));
     els.modelUse.addEventListener('change', () => update({ useModel: els.modelUse.checked }));
-    els.selectButton.addEventListener('click', () => (menuOpen ? closeMenu() : openMenu()));
     els.modelSave.addEventListener('click', saveModel);
     els.modelTest.addEventListener('click', testModel);
     els.modelClear.addEventListener('click', clearModel);
