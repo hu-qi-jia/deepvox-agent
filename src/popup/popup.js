@@ -75,6 +75,32 @@
   function createMenu({ root, button, menu }) {
     let open = false;
 
+    // 菜单移到 body 下当浮层：不会被后面的模块盖住，也不会被卡片的边界裁掉。
+    document.body.appendChild(menu);
+
+    /** 按按钮的位置摆放菜单：下方放不下就向上开，高度不超过可用空间。 */
+    function place() {
+      if (!open) return;
+      const rect = button.getBoundingClientRect();
+      const width = Math.round(rect.width);
+      const below = window.innerHeight - rect.bottom - 8;
+      const above = rect.top - 8;
+      const useBelow = below >= above;
+      const space = Math.max(24, useBelow ? below : above);
+      const maxHeight = Math.min(260, space);
+
+      menu.style.width = `${width}px`;
+      menu.style.maxHeight = `${maxHeight}px`;
+      const height = Math.min(menu.offsetHeight, maxHeight);
+      const rawTop = useBelow ? rect.bottom + 4 : rect.top - height - 4;
+      const top = Math.max(8, Math.min(rawTop, window.innerHeight - height - 8));
+      const rawLeft = rect.left;
+      const left = Math.max(8, Math.min(rawLeft, window.innerWidth - width - 8));
+
+      menu.style.top = `${top}px`;
+      menu.style.left = `${left}px`;
+    }
+
     function close() {
       if (!open) return;
       open = false;
@@ -82,6 +108,8 @@
       button.setAttribute('aria-expanded', 'false');
       document.removeEventListener('mousedown', onDocumentMouseDown);
       document.removeEventListener('keydown', onDocumentKeyDown);
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
     }
 
     function openMenu() {
@@ -89,8 +117,11 @@
       open = true;
       menu.hidden = false;
       button.setAttribute('aria-expanded', 'true');
+      place();
       document.addEventListener('mousedown', onDocumentMouseDown);
       document.addEventListener('keydown', onDocumentKeyDown);
+      window.addEventListener('scroll', place, true);
+      window.addEventListener('resize', place);
     }
 
     function onDocumentMouseDown(event) {

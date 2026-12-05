@@ -277,12 +277,10 @@ h1 {
   color: var(--text-3);
 }
 
+/* 浮层：挂到 body 下、固定定位，不会被下面的模块盖住或被窗口裁掉 */
 .select-menu {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 10;
+  position: fixed;
+  z-index: 2147483000;
   max-height: 260px;
   overflow: auto;
   padding: 4px;
@@ -290,6 +288,7 @@ h1 {
   border-radius: 8px;
   background: var(--panel);
   box-shadow: 0 8px 24px rgba(0, 0, 0, .12);
+  box-sizing: border-box;
 }
 
 .select-menu[hidden] {
