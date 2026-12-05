@@ -8,6 +8,9 @@ const { createClock, settle } = require('./helpers/clock.js');
 globalThis.PromptFields = require('../src/lib/fields.js');
 globalThis.PromptKit = require('../src/lib/value-codec.js');
 globalThis.PromptSyncController = require('../src/lib/sync-controller.js');
+globalThis.PromptMessages = require('../src/lib/messages.js');
+globalThis.PromptStructure = require('../src/lib/structure-prompt.js');
+globalThis.PromptFormatRules = require('../src/lib/format-rules.js');
 const { createSyncController, DEFAULT_DELAY_MS } = require('../src/lib/sync-controller.js');
 const { HOST_ID, createModal } = require('../src/content/modal.js');
 
@@ -37,12 +40,13 @@ function createIo(read) {
   };
 }
 
-function setup({ read = READ_OK } = {}) {
+function setup({ read = READ_OK, sendMessage } = {}) {
   const doc = createFakeDoc();
   const clock = createClock();
   const io = createIo(read);
   const modal = createModal(doc, {
     fieldIo: io,
+    sendMessage,
     createController: (options) =>
       createSyncController({ ...options, setTimer: clock.setTimer, clearTimer: clock.clearTimer }),
   });
@@ -66,10 +70,20 @@ function uiOf(doc) {
     count: q('.pk-count'),
     closeButton: q('.pk-close'),
     editor: q('.pk-editor'),
+    card: q('.pk-card'),
     errorBox: q('.pk-error'),
     errorText: q('.pk-error-text'),
     retryButton: q('.pk-retry'),
+    notice: q('.pk-notice'),
     warn: q('.pk-warn'),
+    footer: q('.pk-footer'),
+    structureButton: q('.pk-structure'),
+    compare: q('.pk-compare'),
+    before: q('.pk-before'),
+    after: q('.pk-after'),
+    report: q('.pk-report'),
+    cancelButton: q('.pk-cancel'),
+    applyButton: q('.pk-apply'),
     confirm: q('.pk-confirm'),
     confirmText: q('.pk-alert-message'),
     stayButton: q('.pk-stay'),
@@ -556,15 +570,21 @@ test('Tab 在弹窗内的可聚焦元素之间循环', async () => {
 
   assert.equal(ui.shadow.activeElement, ui.editor, '打开后焦点在编辑器里');
 
+  // 编辑器后面还有「一键结构化」按钮：编辑器 → 按钮交给浏览器，编辑器 → 关闭是绕回
+  const plainFromEditor = createEvent('keydown', { key: 'Tab', bubbles: true });
+  ui.editor.dispatchEvent(plainFromEditor);
+  assert.equal(plainFromEditor.defaultPrevented, false);
+
   const tab = createEvent('keydown', { key: 'Tab', bubbles: true });
-  ui.editor.dispatchEvent(tab);
+  ui.structureButton.focus();
+  ui.structureButton.dispatchEvent(tab);
   assert.equal(tab.defaultPrevented, true);
   assert.equal(ui.shadow.activeElement, ui.closeButton);
 
   const shiftTab = createEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true });
   ui.closeButton.dispatchEvent(shiftTab);
   assert.equal(shiftTab.defaultPrevented, true);
-  assert.equal(ui.shadow.activeElement, ui.editor);
+  assert.equal(ui.shadow.activeElement, ui.structureButton);
 
   ui.closeButton.focus();
   const plainTab = createEvent('keydown', { key: 'Tab', bubbles: true });
@@ -718,4 +738,285 @@ test('创建同步控制器时带上打开时读到的原值', async () => {
   assert.equal(captured.originalValue, '原文');
   assert.equal(captured.max, null);
   assert.deepEqual(captured.vars, []);
+});
+
+// ---------- 一键结构化 ----------
+
+const ORIGINAL = '### 步骤1\n进入条件：1.a 2.b';
+const STRUCTURED = '### 步骤1\n进入条件：\n1. a\n2. b';
+
+/** 可控的后台通道：记录发出的消息，按顺序兑现预设的回应。 */
+function createSender(responses) {
+  const sent = [];
+  const queue = responses.slice();
+  return {
+    sent,
+    sendMessage(message) {
+      sent.push(message);
+      const next = queue.shift();
+      if (typeof next === 'function') return next(message);
+      return Promise.resolve(next);
+    },
+  };
+}
+
+const click = (node) => node.dispatchEvent(createEvent('click'));
+const editAfter = (ui, text) => {
+  ui.after.value = text;
+  ui.after.dispatchEvent(createEvent('input', { bubbles: true }));
+};
+const reportText = (ui) => ui.report.children.map((node) => node.textContent).join('\n');
+
+test('点「一键结构化」：把编辑区当前内容交给后台，显示原文 / 新文对比，页面不被写入', async () => {
+  const sender = createSender([{ ok: true, text: `\`\`\`\n${STRUCTURED}\n\`\`\`` }]);
+  const { doc, io, modal } = setup({ read: { ...READ_OK, value: '旧内容', counter: 3, max: 100 }, sendMessage: sender.sendMessage });
+  modal.open(FLOW);
+  await flush();
+  let ui = uiOf(doc);
+
+  type(ui, ORIGINAL);
+  assert.equal(ui.notice.hidden, true);
+  click(ui.structureButton);
+  await flush();
+  await flush();
+  ui = uiOf(doc);
+
+  assert.equal(sender.sent.length, 1);
+  assert.equal(sender.sent[0].type, PromptMessages.MODEL_CHAT);
+  assert.equal(sender.sent[0].messages.length, 2);
+  assert.equal(sender.sent[0].messages[0].role, 'system');
+  assert.equal(sender.sent[0].messages[1].content, ORIGINAL);
+
+  assert.equal(ui.card.hidden, true);
+  assert.equal(ui.compare.hidden, false);
+  assert.equal(ui.footer.hidden, true);
+  assert.equal(ui.before.value, ORIGINAL);
+  assert.equal(ui.after.value, STRUCTURED, '模型输出外面包的代码块标记要去掉');
+  assert.equal(ui.before.readOnly, true);
+  assert.equal(ui.after.readOnly, false);
+  assert.match(reportText(ui), /格式检查通过/);
+  assert.equal(ui.applyButton.disabled, false);
+  assert.equal(io.writes.length, 0, '确认之前不写页面');
+});
+
+test('结构化失败：显示原因，回到编辑，页面不变', async () => {
+  const sender = createSender([{ ok: false, error: 'API Key 无效或没有权限（HTTP 401）' }]);
+  const { doc, io, modal } = setup({ read: { ...READ_OK, value: ORIGINAL }, sendMessage: sender.sendMessage });
+  modal.open(FLOW);
+  await flush();
+  let ui = uiOf(doc);
+
+  click(ui.structureButton);
+  await flush();
+  await flush();
+  ui = uiOf(doc);
+
+  assert.equal(ui.notice.hidden, false);
+  assert.match(ui.notice.textContent, /结构化失败：API Key 无效或没有权限（HTTP 401）/);
+  assert.match(ui.notice.textContent, /页面内容没有变/);
+  assert.equal(ui.card.hidden, false);
+  assert.equal(ui.compare.hidden, true);
+  assert.equal(ui.editor.readOnly, false);
+  assert.equal(ui.structureButton.disabled, false);
+  assert.equal(ui.structureButton.textContent, '一键结构化');
+  assert.equal(ui.editor.value, ORIGINAL);
+  assert.equal(io.writes.length, 0);
+});
+
+test('后台没有响应：提示重新加载扩展', async () => {
+  const sender = createSender([() => Promise.reject(new Error('Receiving end does not exist'))]);
+  const { doc, modal } = setup({ read: { ...READ_OK, value: ORIGINAL }, sendMessage: sender.sendMessage });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+
+  click(ui.structureButton);
+  await flush();
+  await flush();
+  assert.match(uiOf(doc).notice.textContent, /后台没有响应/);
+});
+
+test('取消：回到编辑，编辑区和页面都不变', async () => {
+  const sender = createSender([{ ok: true, text: STRUCTURED }]);
+  const { doc, io, modal } = setup({ read: { ...READ_OK, value: ORIGINAL }, sendMessage: sender.sendMessage });
+  modal.open(FLOW);
+  await flush();
+  let ui = uiOf(doc);
+
+  click(ui.structureButton);
+  await flush();
+  await flush();
+  ui = uiOf(doc);
+  click(ui.cancelButton);
+
+  ui = uiOf(doc);
+  assert.equal(ui.compare.hidden, true);
+  assert.equal(ui.card.hidden, false);
+  assert.equal(ui.footer.hidden, false);
+  assert.equal(ui.editor.value, ORIGINAL);
+  assert.equal(ui.notice.hidden, true);
+  assert.equal(io.writes.length, 0);
+});
+
+test('确认写入：新文进入编辑区并同步到页面', async () => {
+  const sender = createSender([{ ok: true, text: STRUCTURED }]);
+  const { doc, clock, io, modal } = setup({ read: { ...READ_OK, value: ORIGINAL, counter: 21, max: 100 }, sendMessage: sender.sendMessage });
+  modal.open(FLOW);
+  await flush();
+  let ui = uiOf(doc);
+
+  click(ui.structureButton);
+  await flush();
+  await flush();
+  ui = uiOf(doc);
+  click(ui.applyButton);
+
+  ui = uiOf(doc);
+  assert.equal(ui.compare.hidden, true);
+  assert.equal(ui.editor.value, STRUCTURED);
+  assert.equal(ui.status.textContent, '同步中…');
+  assert.equal(io.writes.length, 0, '还要等防抖');
+
+  clock.tick(DEFAULT_DELAY_MS);
+  await flush();
+  assert.equal(io.writes.length, 1);
+  assert.equal(io.writes[0].value, STRUCTURED);
+});
+
+test('变量有出入：标红且不能确认；改对后可以确认', async () => {
+  const sender = createSender([{ ok: true, text: '### 步骤1\n或 门店名称 已有值' }]);
+  const { doc, modal } = setup({
+    read: {
+      ok: true,
+      value: `### 步骤1\n或 ${G}\${13778}${G}已有值`,
+      vars: [{ id: '13778', name: '门店名称' }],
+      counter: 20,
+      max: 4000,
+    },
+    sendMessage: sender.sendMessage,
+  });
+  modal.open(FLOW);
+  await flush();
+  let ui = uiOf(doc);
+
+  click(ui.structureButton);
+  await flush();
+  await flush();
+  ui = uiOf(doc);
+
+  assert.match(reportText(ui), /变量有出入：少了 \{\{门店名称\}\}/);
+  assert.equal(ui.applyButton.disabled, true);
+  click(ui.applyButton);
+  assert.equal(uiOf(doc).compare.hidden, false, '点确认也不写入');
+
+  editAfter(ui, '### 步骤1\n或 {{门店名称}} 已有值');
+  assert.ok(!reportText(ui).includes('变量有出入'));
+  assert.equal(ui.applyButton.disabled, false);
+});
+
+test('新文超出字数上限：不能确认', async () => {
+  const sender = createSender([{ ok: true, text: '### 步骤1\n' + '一二三四五六七八九十' }]);
+  const { doc, modal } = setup({ read: { ...READ_OK, value: '### 步骤1', counter: 6, max: 10 }, sendMessage: sender.sendMessage });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+
+  click(ui.structureButton);
+  await flush();
+  await flush();
+
+  assert.match(reportText(ui), /超出字数上限（\d+ \/ 10）/);
+  assert.equal(ui.applyButton.disabled, true);
+});
+
+test('格式检查：新文不符合规则时列出位置', async () => {
+  const sender = createSender([{ ok: true, text: '### a\n#### b\n进入条件：1.x' }]);
+  const { doc, modal } = setup({ read: { ...READ_OK, value: ORIGINAL }, sendMessage: sender.sendMessage });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+
+  click(ui.structureButton);
+  await flush();
+  await flush();
+
+  const text = reportText(ui);
+  assert.match(text, /格式检查：2 处不符合规则/);
+  assert.match(text, /第 2 行：块标题前面要空一行/);
+  assert.match(text, /第 3 行：字段后面有分点/);
+  assert.equal(ui.applyButton.disabled, false, '格式不合规不阻止确认');
+});
+
+test('等模型返回时：按钮禁用、编辑区只读；期间关闭弹窗，结果到达后不改动页面', async () => {
+  let resolveSend;
+  const sender = createSender([() => new Promise((resolve) => { resolveSend = resolve; })]);
+  const { doc, io, modal } = setup({ read: { ...READ_OK, value: ORIGINAL }, sendMessage: sender.sendMessage });
+  modal.open(FLOW);
+  await flush();
+  let ui = uiOf(doc);
+
+  click(ui.structureButton);
+  await flush();
+  ui = uiOf(doc);
+  assert.equal(ui.structureButton.disabled, true);
+  assert.equal(ui.structureButton.textContent, '结构化中…');
+  assert.equal(ui.editor.readOnly, true);
+
+  modal.close();
+  resolveSend({ ok: true, text: STRUCTURED });
+  await flush();
+  await flush();
+  assert.equal(uiOf(doc), null);
+  assert.equal(io.writes.length, 0);
+});
+
+test('对比页上 Esc 回到编辑，不关弹窗', async () => {
+  const sender = createSender([{ ok: true, text: STRUCTURED }]);
+  const { doc, modal } = setup({ read: { ...READ_OK, value: ORIGINAL }, sendMessage: sender.sendMessage });
+  modal.open(FLOW);
+  await flush();
+  let ui = uiOf(doc);
+
+  click(ui.structureButton);
+  await flush();
+  await flush();
+  ui = uiOf(doc);
+
+  const event = pressEsc(ui);
+  assert.equal(event.defaultPrevented, true);
+  await flush();
+
+  assert.equal(modal.isOpen(), true);
+  ui = uiOf(doc);
+  assert.equal(ui.compare.hidden, true);
+  assert.equal(ui.editor.value, ORIGINAL);
+  assert.equal(ui.shadow.activeElement, ui.editor);
+});
+
+test('对比页上 Tab 在对比区的元素之间循环', async () => {
+  const sender = createSender([{ ok: true, text: STRUCTURED }]);
+  const { doc, modal } = setup({ read: { ...READ_OK, value: ORIGINAL }, sendMessage: sender.sendMessage });
+  modal.open(FLOW);
+  await flush();
+  let ui = uiOf(doc);
+
+  click(ui.structureButton);
+  await flush();
+  await flush();
+  ui = uiOf(doc);
+  assert.equal(ui.shadow.activeElement, ui.after, '打开对比后焦点在新文上');
+
+  const tab = createEvent('keydown', { key: 'Tab', bubbles: true });
+  ui.applyButton.focus();
+  ui.applyButton.dispatchEvent(tab);
+  assert.equal(tab.defaultPrevented, true);
+  assert.equal(ui.shadow.activeElement, ui.closeButton);
+});
+
+test('读取失败时没有「一键结构化」按钮', async () => {
+  const { doc, modal } = setup({ read: { ok: false, error: 'x' } });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+  assert.equal(ui.footer.hidden, true);
 });

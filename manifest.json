@@ -24,6 +24,8 @@
         "src/lib/fields.js",
         "src/lib/editor-dom.js",
         "src/lib/sync-controller.js",
+        "src/lib/format-rules.js",
+        "src/lib/structure-prompt.js",
         "src/content/field-io.js",
         "src/content/expand-button.js",
         "src/content/modal.js",

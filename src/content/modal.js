@@ -114,17 +114,17 @@
       box-shadow: 0 0 0 .5px var(--pk-separator);
       overflow: hidden;
     }
-    .pk-editor {
+    .pk-editor, .pk-pane {
       flex: 1; width: 100%; height: 100%; box-sizing: border-box;
       border: none; outline: none; resize: none; margin: 0; padding: 16px 18px;
       background: transparent; color: var(--pk-label);
       font: 15px/1.75 var(--pk-font);
       white-space: pre-wrap; overflow: auto; overscroll-behavior: contain; tab-size: 4;
     }
-    .pk-editor[readonly] { color: var(--pk-label-2); }
-    .pk-editor[hidden] { display: none; }
+    .pk-editor[readonly], .pk-pane[readonly] { color: var(--pk-label-2); }
+    .pk-editor[hidden], .pk-pane[hidden] { display: none; }
     .pk-editor.pk-over { box-shadow: inset 0 0 0 2px rgba(255, 59, 48, .45); }
-    .pk-editor::selection { background: rgba(0, 122, 255, .25); }
+    .pk-editor::selection, .pk-pane::selection { background: rgba(0, 122, 255, .25); }
     .pk-error {
       flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
       gap: 14px; padding: 24px; text-align: center; color: var(--pk-label-2);
@@ -138,6 +138,36 @@
     .pk-btn:hover { background: var(--pk-fill); filter: brightness(.95); }
     .pk-btn:active { opacity: .5; }
     .pk-btn:focus-visible { outline: 2px solid var(--pk-blue); outline-offset: 2px; }
+    .pk-btn:disabled { opacity: .45; cursor: default; }
+    .pk-btn.pk-primary { background: var(--pk-blue); color: #fff; }
+
+    /* 结构化失败的提示 */
+    .pk-notice {
+      flex: none; margin: 0 16px 12px; padding: 9px 12px; border-radius: 10px;
+      font-size: 13px; line-height: 18px; color: var(--pk-red); background: rgba(255, 59, 48, .12);
+    }
+    .pk-notice[hidden] { display: none; }
+    .pk-footer[hidden], .pk-card[hidden], .pk-compare[hidden] { display: none; }
+
+    /* 结构化对比：左原文右新文，下面是检查结果和两个按钮 */
+    .pk-compare { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+    .pk-cols { flex: 1; min-height: 0; display: flex; gap: 12px; }
+    .pk-col {
+      flex: 1; min-width: 0; display: flex; flex-direction: column;
+      background: var(--pk-card); border-radius: 14px;
+      box-shadow: 0 0 0 .5px var(--pk-separator);
+      overflow: hidden;
+    }
+    .pk-col-title {
+      flex: none; padding: 10px 16px 8px; font-size: 12px; line-height: 16px; color: var(--pk-label-2);
+      border-bottom: .5px solid var(--pk-separator);
+    }
+    .pk-report { flex: none; max-height: 150px; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+    .pk-report-item { padding: 7px 12px; border-radius: 9px; font-size: 13px; line-height: 18px; }
+    .pk-report-item.pk-bad { color: var(--pk-red); background: rgba(255, 59, 48, .12); }
+    .pk-report-item.pk-warn { color: var(--pk-orange); background: rgba(255, 149, 0, .12); }
+    .pk-report-item.pk-ok { color: var(--pk-green); background: rgba(52, 199, 89, .14); }
+    .pk-compare-actions { flex: none; display: flex; justify-content: flex-end; gap: 10px; }
 
     .pk-warn {
       flex: none; margin: 0 16px 12px; padding: 9px 12px; border-radius: 10px;
@@ -174,13 +204,16 @@
 
   /**
    * @param doc 页面文档
-   * @param options { fieldIo, onClose?, createController? }
+   * @param options { fieldIo, onClose?, createController?, sendMessage? }
    *   createController：测试时注入带手动时钟的同步控制器
+   *   sendMessage：测试时注入的 chrome.runtime.sendMessage
    */
   function createModal(doc, options) {
     const fieldIo = options.fieldIo;
     const createController =
       options.createController || ((controllerOptions) => PromptSyncController.createSyncController(controllerOptions));
+    const sendMessage =
+      options.sendMessage || ((message) => chrome.runtime.sendMessage(message));
     let session = null;
 
     function isOpen() {
@@ -249,11 +282,48 @@
       card.appendChild(errorBox);
       body.appendChild(card);
 
+      // 结构化对比：原文只读，新文可以直接改
+      const compare = el('div', 'pk-compare');
+      compare.hidden = true;
+      const cols = el('div', 'pk-cols');
+      const colBefore = el('div', 'pk-col');
+      colBefore.appendChild(el('div', 'pk-col-title', '原文'));
+      const before = el('textarea', 'pk-pane pk-before');
+      before.readOnly = true;
+      before.spellcheck = false;
+      before.setAttribute('aria-label', '原文');
+      colBefore.appendChild(before);
+      const colAfter = el('div', 'pk-col');
+      colAfter.appendChild(el('div', 'pk-col-title', '新文（可以直接改）'));
+      const after = el('textarea', 'pk-pane pk-after');
+      after.readOnly = false;
+      after.spellcheck = false;
+      after.setAttribute('aria-label', '新文');
+      colAfter.appendChild(after);
+      cols.appendChild(colBefore);
+      cols.appendChild(colAfter);
+      const report = el('div', 'pk-report');
+      report.setAttribute('role', 'status');
+      const compareActions = el('div', 'pk-compare-actions');
+      const cancelButton = button('pk-btn pk-cancel', '取消');
+      const applyButton = button('pk-btn pk-primary pk-apply', '确认写入');
+      compareActions.appendChild(cancelButton);
+      compareActions.appendChild(applyButton);
+      compare.appendChild(cols);
+      compare.appendChild(report);
+      compare.appendChild(compareActions);
+      body.appendChild(compare);
+
+      const notice = el('p', 'pk-notice');
+      notice.hidden = true;
+
       const warn = el('p', 'pk-warn');
       warn.hidden = true;
 
       const footer = el('footer', 'pk-footer');
       footer.appendChild(el('span', 'pk-hint', 'Esc 关闭'));
+      const structureButton = button('pk-btn pk-structure', '一键结构化');
+      footer.appendChild(structureButton);
 
       // 警告框
       const confirm = el('div', 'pk-confirm');
@@ -279,6 +349,7 @@
 
       sheet.appendChild(header);
       sheet.appendChild(body);
+      sheet.appendChild(notice);
       sheet.appendChild(warn);
       sheet.appendChild(footer);
       sheet.appendChild(confirm);
@@ -292,10 +363,20 @@
         backdrop,
         closeButton,
         editor,
+        card,
         errorBox,
         errorText,
         retryButton,
+        notice,
         warn,
+        footer,
+        structureButton,
+        compare,
+        before,
+        after,
+        report,
+        cancelButton,
+        applyButton,
         confirm,
         confirmText,
         stayButton,
@@ -304,6 +385,10 @@
         status,
         controller: null,
         stopEditing: null,
+        mode: 'edit',
+        vars: [],
+        originalValue: '',
+        max: null,
         closing: false,
         cleanup: null,
       };
@@ -316,9 +401,123 @@
       ui.controller = null;
     }
 
+    // ---- 一键结构化 ----
+
+    /** 按 ui.mode 摆好各个区域：edit 编辑 / loading 等模型返回 / compare 原文新文对比。 */
+    function applyMode(ui) {
+      const comparing = ui.mode === 'compare';
+      const loading = ui.mode === 'loading';
+      ui.card.hidden = comparing;
+      ui.compare.hidden = !comparing;
+      ui.footer.hidden = comparing || !ui.controller;
+      ui.structureButton.disabled = loading;
+      ui.structureButton.textContent = loading ? '结构化中…' : '一键结构化';
+      ui.editor.readOnly = loading || !ui.controller;
+      if (comparing) ui.warn.hidden = true;
+    }
+
+    function showNotice(ui, text) {
+      ui.notice.textContent = text;
+      ui.notice.hidden = false;
+    }
+
+    function hideNotice(ui) {
+      ui.notice.hidden = true;
+      ui.notice.textContent = '';
+    }
+
+    /** 新文改动后重新检查：变量有没有出入、字数有没有超限、格式符不符合规则。 */
+    function refreshCompare(ui) {
+      const text = ui.after.value;
+      const variables = PromptStructure.compareVariables(ui.before.value, text);
+      const converted = PromptKit.fromDisplay(text, ui.vars, ui.originalValue);
+      const count = PromptKit.countText(converted.value);
+      const over = ui.max !== null && count > ui.max;
+      const problems = PromptFormatRules.checkFormat(text);
+
+      ui.report.textContent = '';
+      const add = (kind, message) => ui.report.appendChild(el('div', `pk-report-item pk-${kind}`, message));
+
+      if (!variables.same) {
+        const parts = [];
+        if (variables.missing.length) parts.push(`少了 ${variables.missing.map((name) => `{{${name}}}`).join('、')}`);
+        if (variables.added.length) parts.push(`多了 ${variables.added.map((name) => `{{${name}}}`).join('、')}`);
+        add('bad', `变量有出入：${parts.join('；')}。补齐后才能写入。`);
+      }
+      if (over) add('bad', `超出字数上限（${count} / ${ui.max}），删减后才能写入。`);
+      if (converted.unknown.length) {
+        add('warn', `新文里有未识别的变量：${converted.unknown.map((name) => `{{${name}}}`).join('、')}（按普通文本写入页面）`);
+      }
+      if (problems.length === 0) {
+        add('ok', '格式检查通过');
+      } else {
+        add('warn', `格式检查：${problems.length} 处不符合规则`);
+        for (const problem of problems.slice(0, 12)) add('warn', `第 ${problem.line} 行：${problem.message}`);
+        if (problems.length > 12) add('warn', `……还有 ${problems.length - 12} 处`);
+      }
+
+      ui.applyButton.disabled = !variables.same || over;
+    }
+
+    async function runStructure() {
+      const ui = session;
+      if (!ui || !ui.controller || ui.mode !== 'edit') return;
+      hideNotice(ui);
+      const original = ui.editor.value;
+      ui.mode = 'loading';
+      applyMode(ui);
+
+      let response;
+      try {
+        response = await sendMessage({ type: PromptMessages.MODEL_CHAT, messages: PromptStructure.buildMessages(original) });
+      } catch (error) {
+        response = { ok: false, error: '后台没有响应，请到 chrome://extensions 重新加载本扩展后再试。' };
+      }
+      if (session !== ui) return; // 等待期间已关闭
+
+      if (!response || !response.ok) {
+        ui.mode = 'edit';
+        applyMode(ui);
+        showNotice(ui, `结构化失败：${(response && response.error) || '未知错误'}（页面内容没有变）`);
+        return;
+      }
+
+      ui.before.value = original;
+      ui.after.value = PromptStructure.cleanModelOutput(response.text);
+      ui.mode = 'compare';
+      applyMode(ui);
+      refreshCompare(ui);
+      ui.after.focus();
+    }
+
+    /** 确认写入：把新文放进编辑区，交给同步控制器写回页面。 */
+    function applyStructure() {
+      const ui = session;
+      if (!ui || ui.mode !== 'compare' || ui.applyButton.disabled) return;
+      const text = ui.after.value;
+      ui.mode = 'edit';
+      applyMode(ui);
+      ui.editor.value = text;
+      ui.controller.input(text);
+      ui.editor.focus();
+    }
+
+    /** 取消：回到编辑，页面和编辑区都不变。 */
+    function cancelStructure() {
+      const ui = session;
+      if (!ui || ui.mode !== 'compare') return;
+      ui.mode = 'edit';
+      applyMode(ui);
+      renderState(ui, ui.controller.getState());
+      ui.editor.focus();
+    }
+
     function showLoading() {
       const ui = session;
       stopEditing(ui);
+      ui.mode = 'edit';
+      hideNotice(ui);
+      applyMode(ui);
       ui.editor.hidden = false;
       ui.editor.readOnly = true;
       ui.editor.value = '加载中…';
@@ -336,6 +535,9 @@
     function showError(message) {
       const ui = session;
       stopEditing(ui);
+      ui.mode = 'edit';
+      hideNotice(ui);
+      applyMode(ui);
       ui.editor.hidden = true;
       ui.errorBox.hidden = false;
       ui.errorText.textContent = `读取失败：${message}`;
@@ -406,6 +608,11 @@
         },
       });
       ui.controller = controller;
+      ui.vars = result.vars;
+      ui.originalValue = result.value;
+      ui.max = result.max;
+      ui.mode = 'edit';
+      applyMode(ui);
 
       const onInput = () => controller.input(ui.editor.value);
       const onCompositionStart = () => controller.compositionStart();
@@ -468,8 +675,13 @@
         focusables.push(ui.stayButton, ui.discardButton);
       } else {
         focusables.push(ui.closeButton);
-        if (!ui.editor.hidden) focusables.push(ui.editor);
+        if (!ui.card.hidden && !ui.editor.hidden) focusables.push(ui.editor);
         if (!ui.errorBox.hidden) focusables.push(ui.retryButton);
+        if (!ui.footer.hidden) focusables.push(ui.structureButton);
+        if (!ui.compare.hidden) {
+          focusables.push(ui.before, ui.after, ui.cancelButton);
+          if (!ui.applyButton.disabled) focusables.push(ui.applyButton);
+        }
       }
       const last = focusables.length - 1;
       const index = focusables.indexOf(ui.shadow.activeElement);
@@ -487,7 +699,9 @@
     function handleKey(event) {
       if (event.key === 'Escape') {
         event.preventDefault();
-        requestClose();
+        // 对比页上 Esc 先回到编辑，免得误关弹窗丢掉正在看的结果。
+        if (session && session.mode === 'compare') cancelStructure();
+        else requestClose();
         return;
       }
       if (event.key === 'Tab') trapFocus(event);
@@ -541,7 +755,8 @@
         if (event.type === 'keydown') handleKey(event);
       };
       const onScroll = (event) => {
-        if (event.target !== ui.editor) event.preventDefault();
+        const scrollables = [ui.editor, ui.before, ui.after, ui.report];
+        if (!scrollables.includes(event.target)) event.preventDefault();
       };
       const onBackdropMouseDown = (event) => {
         // 点遮罩不关闭，只是不让焦点跑掉。
@@ -567,10 +782,15 @@
       if (canCapture) {
         for (const type of KEY_EVENTS) win.addEventListener(type, onKeyCapture, true);
       }
+      const onAfterInput = () => refreshCompare(ui);
       ui.closeButton.addEventListener('click', requestClose);
       ui.retryButton.addEventListener('click', load);
       ui.stayButton.addEventListener('click', onStay);
       ui.discardButton.addEventListener('click', close);
+      ui.structureButton.addEventListener('click', runStructure);
+      ui.cancelButton.addEventListener('click', cancelStructure);
+      ui.applyButton.addEventListener('click', applyStructure);
+      ui.after.addEventListener('input', onAfterInput);
       ui.confirm.addEventListener('mousedown', onConfirmMouseDown);
       ui.cleanup = () => {
         ui.backdrop.removeEventListener('keydown', onKeydown);
@@ -585,6 +805,10 @@
         ui.retryButton.removeEventListener('click', load);
         ui.stayButton.removeEventListener('click', onStay);
         ui.discardButton.removeEventListener('click', close);
+        ui.structureButton.removeEventListener('click', runStructure);
+        ui.cancelButton.removeEventListener('click', cancelStructure);
+        ui.applyButton.removeEventListener('click', applyStructure);
+        ui.after.removeEventListener('input', onAfterInput);
         ui.confirm.removeEventListener('mousedown', onConfirmMouseDown);
       };
 

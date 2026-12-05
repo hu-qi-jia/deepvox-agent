@@ -94,22 +94,32 @@
     {
       "id": "T8b",
       "title": "v2：一键结构化",
-      "status": "blocked",
+      "status": "done",
       "size": "L",
       "spec_ref": "AC-12、AC-13",
       "acceptance": "弹窗里点「一键结构化」把当前内容交给模型；结果先显示原文 / 新文对比，确认才写入，取消页面不变；网络错、401、超时都有可读提示且页面不变。",
       "deps": ["T8a"],
-      "blocked_by": "SPEC 未决问题里的 v2 结构化规则"
+      "note": "2026-12-05 使用者确认结构化规则后完成。npm test 249 条通过；真实页面端到端验证通过（research/assets/2026-12-05-e2e-structure/）：未配置模型时提示且页面不变；对比 → 确认写入 → 页面 2829/4000 → 还原 2805/4000。真实模型的效果由使用者验收。"
     },
     {
       "id": "T9",
       "title": "v2：结构化格式检查脚本",
-      "status": "blocked",
+      "status": "done",
       "size": "S",
       "spec_ref": "AC-14",
       "acceptance": "node tools/check-format.mjs <文件>：符合规则退出码 0；不符合逐条报出行号与违反的规则。",
       "deps": ["T8b"],
-      "blocked_by": "SPEC 未决问题里的 v2 结构化规则"
+      "note": "2026-12-05 完成。规则在 src/lib/format-rules.js，弹窗的对比页和命令行脚本共用；有单元测试和命令行测试。在真实内容上能查出 5 处「块标题前面要空一行」，与页面上的实际段落一致。"
+    },
+    {
+      "id": "T11",
+      "title": "v2：弹窗里插入变量",
+      "status": "todo",
+      "size": "M",
+      "spec_ref": "AC-15",
+      "acceptance": "弹窗里点「插入变量」，从页面提供的变量清单里选一个插到光标处；写回后页面上是变量标签（span.varItem，data-id 与清单一致），不是普通文本；页面计数与弹窗一致。",
+      "deps": ["T6"],
+      "note": "2026-12-05 使用者提出。已查清：页面用 POST /api/deepvox/console/v3/agent/variable/query 取变量清单（请求体 {usageType:\"SCENE_REFERENCE\",variableIds:[…]}，返回 {id, code, name, description, valueType, source, scope}）；变量元素是 <span class=\"varItem\" data-id title contenteditable=\"false\">﻿<span contenteditable=\"false\">{{名称}}</span>﻿</span>。"
     },
     {
       "id": "T10",

@@ -102,3 +102,24 @@
 - **原因**：授权气泡是 Chrome 的原生界面，不在页面 DOM 里，Playwright 点不到。
 - **解法**：e2e 里不点这个按钮；需要「已保存但未授权」的状态时直接写 `chrome.storage.local` 再刷新配置页。需要验证请求真的发出去时，用声明了主机权限的临时副本。
 - **怎么避免**：任何会弹 Chrome 原生界面的按钮（授权、下载、通知）都不要放进 e2e 的点击路径。
+
+## 2026-12-05 — 自动化 Chrome 的配置目录被占用时起不来
+
+- **现象**：`launchPersistentContext` 报 `Target page, context or browser has been closed`，Chrome 输出的中文乱码是「配置文件已在现有的浏览器会话中打开。」
+- **原因**：同一个 `--user-data-dir`（`E:\codex\cua\profile`）已经被 `cua.mjs` 起的 Chrome 占用。
+- **解法**：跑 e2e 前先关掉占用这个目录的 Chrome：`Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*cua\profile*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`。只按配置目录过滤，不要误杀使用者自己的 Chrome。
+- **怎么避免**：e2e 脚本开头检查 9222 端口或配置目录是否被占用；用完 `cua.mjs` 记得关掉浏览器。
+
+## 2026-12-05 — 编辑器的 innerText 会在段落之间多出空行，不能拿来判断字段值
+
+- **现象**：真实内容在编辑器的 `innerText` 里每个 `### 步骤N` 前面都有空行，格式检查却报「块标题前面要空一行」。
+- **原因**：`innerText` 在块级元素之间会多渲染一个空行；字段值里每个段落就是一行（`readEditorValue` 按 `<p>` 拼），`### 步骤2` 前面一段是「结束：不适用：否」，中间没有空段落。
+- **解法**：判断字段值用 `readEditorValue` 的结果，不用 `innerText`。格式检查报的是对的。
+- **怎么避免**：e2e 里核对行号时用弹窗文本域里的内容，不用 `innerText`。
+
+## 2026-12-05 — 真实扩展和临时副本同时加载时，按钮、弹窗、事件名会撞
+
+- **现象**：e2e 里真实扩展和临时副本都注入内容脚本，按钮类名、弹窗 id 相同，点一个按钮会弹出两个弹窗。
+- **原因**：两个扩展的隔离世界各自监听同一个 DOM 事件 `prompt-kit:expand`，弹窗宿主 id 也一样。
+- **解法**：临时副本里把按钮类名、弹窗 id、展开事件名都加 `-e2e` 后缀（事件名只在 `expand-button.js` 里定义，`index.js` 用它的常量，不用改）。
+- **怎么避免**：脚本里替换前先断言源字符串存在，找不到就报错，免得页面改版后悄悄替换失败。
