@@ -629,7 +629,6 @@
       // 变量只存在于富文本字段（处理流程）；文本域字段没有变量，不给「插入变量」。
       ui.variableButton.hidden = ui.kind !== 'rich';
       ui.variableButton.disabled = loading;
-      ui.structureButton.hidden = ui.id !== STRUCTURE_FIELD_ID;
       ui.structureButton.disabled = loading;
       ui.structureButton.textContent = loading ? '结构化中…' : '一键结构化';
       ui.editor.readOnly = loading || !ui.controller;
@@ -674,7 +673,7 @@
 
     async function runStructure() {
       const ui = session;
-      if (!ui || !ui.controller || ui.mode !== 'edit' || ui.structureButton.hidden) return;
+      if (!ui || !ui.controller || ui.mode !== 'edit') return;
       hideNotice(ui);
       const original = ui.editor.value;
       const useModel = typeof options.getUseModel === 'function' && options.getUseModel();
@@ -694,7 +693,12 @@
 
       let response;
       try {
-        response = await sendMessage({ type: PromptMessages.MODEL_CHAT, messages: PromptStructure.buildMessages(original) });
+        response = await sendMessage({
+          type: PromptMessages.MODEL_CHAT,
+          messages: PromptStructure.buildMessages(original, {
+            template: ui.id === STRUCTURE_FIELD_ID ? 'flow' : 'general',
+          }),
+        });
       } catch (error) {
         response = { ok: false, error: '后台没有响应，请到 chrome://extensions 重新加载本扩展后再试。' };
       }
@@ -921,7 +925,7 @@
         if (!ui.errorBox.hidden) focusables.push(ui.retryButton);
         if (!ui.footer.hidden) {
           if (!ui.variableButton.hidden) focusables.push(ui.variableButton);
-          if (!ui.structureButton.hidden) focusables.push(ui.structureButton);
+          focusables.push(ui.structureButton);
         }
         if (!ui.compare.hidden) {
           focusables.push(ui.before, ui.after, ui.cancelButton);

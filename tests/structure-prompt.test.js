@@ -2,14 +2,29 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { SYSTEM_PROMPT, buildMessages, cleanModelOutput, compareVariables } = require('../src/lib/structure-prompt.js');
+const { SYSTEM_PROMPT, SYSTEM_PROMPT_GENERAL, SYSTEM_PROMPT_FLOW, buildMessages, cleanModelOutput, compareVariables } = require('../src/lib/structure-prompt.js');
+
+test('通用规则和处理流程模板是两个提示词：模板在通用规则后面追加', () => {
+  assert.ok(SYSTEM_PROMPT_FLOW.startsWith(SYSTEM_PROMPT_GENERAL));
+  assert.match(SYSTEM_PROMPT_FLOW, /处理流程模板/);
+  assert.doesNotMatch(SYSTEM_PROMPT_GENERAL, /处理流程模板/);
+  assert.match(SYSTEM_PROMPT_GENERAL, /适用于任何文本/);
+  assert.match(SYSTEM_PROMPT_GENERAL, /\{\{变量名\}\}/);
+});
+
+test('buildMessages：template 为 flow 用模板，其他用通用规则', () => {
+  assert.equal(buildMessages('x', { template: 'flow' })[0].content, SYSTEM_PROMPT_FLOW);
+  assert.equal(buildMessages('x')[0].content, SYSTEM_PROMPT_GENERAL);
+  assert.equal(buildMessages('x', { template: 'other' })[0].content, SYSTEM_PROMPT_GENERAL);
+  assert.equal(buildMessages('x', { template: 'flow' })[1].content, 'x');
+});
 
 test('消息有两条：规则在 system，原文原样在 user', () => {
   const text = '### 步骤1\n进入条件：1.a 2.b\n{{门店名称}}';
   const messages = buildMessages(text);
   assert.equal(messages.length, 2);
   assert.equal(messages[0].role, 'system');
-  assert.equal(messages[0].content, SYSTEM_PROMPT);
+  assert.equal(messages[0].content, SYSTEM_PROMPT_GENERAL, '默认用通用规则');
   assert.equal(messages[1].role, 'user');
   assert.equal(messages[1].content, text);
 });

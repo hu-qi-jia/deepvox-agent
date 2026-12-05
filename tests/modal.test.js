@@ -1086,19 +1086,37 @@ test('顶栏的关闭是图标按钮，没有文字', async () => {
   assert.equal(ui.closeButton.children[0].tagName.toLowerCase(), 'svg');
 });
 
-test('一键结构化只在处理流程里出现，场景知识不显示', async () => {
+test('场景知识也能用一键结构化，走通用规则', async () => {
+  const sender = createSender([{ ok: true, text: 'x' }]);
   const { doc, modal } = setup({
-    read: { ok: true, kind: 'textarea', value: 'x', vars: [], counter: 1, max: 100 },
+    read: { ok: true, kind: 'textarea', value: '## 标题\n条件：1.a 2.b', vars: [], counter: 10, max: 100 },
+    sendMessage: sender.sendMessage,
+    useModel: true,
   });
   modal.open('promptConfig_knowledge');
   await flush();
   const ui = uiOf(doc);
-  assert.equal(ui.structureButton.hidden, true);
-  assert.equal(ui.variableButton.hidden, true);
+  assert.equal(ui.structureButton.hidden, false);
 
   click(ui.structureButton);
   await flush();
-  assert.equal(uiOf(doc).compare.hidden, true, '点了也不会进入对比页');
+  await flush();
+  assert.equal(sender.sent.length, 1);
+  assert.equal(sender.sent[0].messages[0].content, PromptStructure.SYSTEM_PROMPT_GENERAL);
+});
+
+test('处理流程走模板规则', async () => {
+  const sender = createSender([{ ok: true, text: 'x' }]);
+  const { doc, modal } = setup({ read: READ_OK, sendMessage: sender.sendMessage, useModel: true });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+
+  click(ui.structureButton);
+  await flush();
+  await flush();
+  assert.equal(sender.sent.length, 1);
+  assert.equal(sender.sent[0].messages[0].content, PromptStructure.SYSTEM_PROMPT_FLOW);
 });
 
 test('文本域字段没有「插入变量」按钮', async () => {
