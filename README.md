@@ -48,7 +48,7 @@ gh release create v<版本> release/huru-robot-assistant-v<版本>.zip --title "
 - API Key 只存在本机浏览器里（`chrome.storage.local`），插件不连任何中转，请求由浏览器直连填的地址。
 - 装扩展时插件不申请任何网站权限；只有点「保存并授权」时才申请填的那个域名。
 - 「测试连接」只测已经保存的配置；表单改了要先保存。
-- 思考强度会作为 `reasoning_effort` 发给模型（`关闭` 时按 DeepSeek 的写法发 `thinking: {type: "disabled"}`）；默认最低档，模型跑得慢时先确认这里是「最低」或「关闭」。
+- 思考强度选完即保存；它会作为 `reasoning_effort` 发给模型（`关闭` 时按 DeepSeek 的写法发 `thinking: {type: "disabled"}`）。默认最低档，模型跑得慢时先确认这里是「最低」或「关闭」。
 
 ## 一键结构化
 

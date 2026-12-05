@@ -55,10 +55,23 @@ try {
     option.click();
   });
   await sleep(300);
-  report('配置页：思考强度选关闭', await popup.evaluate(() => ({
-    value: document.getElementById('effort-select-value').textContent,
-    menuHidden: document.getElementById('effort-select-menu').hidden,
-  })));
+  report('配置页：思考强度选关闭', {
+    value: await popup.evaluate(() => document.getElementById('effort-select-value').textContent),
+    menuHidden: await popup.evaluate(() => document.getElementById('effort-select-menu').hidden),
+    stored: (await stored()).model.effort,
+  });
+  // 选回最低，保持配置干净
+  await popup.evaluate(() => {
+    document.getElementById('effort-select-button').click();
+    const option = [...document.querySelectorAll('#effort-select-menu .select-option')]
+      .find((node) => node.querySelector('.select-name').textContent.includes('最低'));
+    option.click();
+  });
+  await sleep(400);
+  report('配置页：思考强度选回最低', {
+    value: await popup.evaluate(() => document.getElementById('effort-select-value').textContent),
+    stored: (await stored()).model.effort,
+  });
 
 
   await popup.evaluate(() => document.getElementById('model-use').click());

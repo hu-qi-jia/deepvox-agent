@@ -46,7 +46,7 @@
 
   let config = null;
   let statusTimer = null;
-  // 思考强度先留在表单里，点「保存并授权」时才写进存储，避免覆盖还没保存的其他模型字段。
+  // 思考强度的当前值：选完立即保存，但不重渲染模型表单（避免覆盖还没保存的接口地址 / Key）。
   let effortValue = 'low';
 
   function el(tagName, className, text) {
@@ -172,10 +172,22 @@
     }
   }
 
-  function chooseEffort(value) {
+  async function chooseEffort(value) {
+    effortMenu.close();
+    const previous = config.model.effort;
     effortValue = value;
     renderEffortMenu();
-    effortMenu.close();
+
+    // 思考强度单独即时保存；不调 render()，免得把表单里还没保存的接口地址 / Key 覆盖掉。
+    try {
+      config = await getStore().save({ model: { effort: value } });
+      flash('已保存');
+    } catch (error) {
+      effortValue = previous;
+      renderEffortMenu();
+      flash('保存失败', true);
+      console.error('[呼入机器人助手] 保存思考强度失败：', error);
+    }
   }
 
   function renderModel() {
