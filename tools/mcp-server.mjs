@@ -25,9 +25,10 @@ const { MCP_PORT: DEFAULT_PORT } = require('../src/lib/messages.js');
 const log = (text) => process.stderr.write(`[huru-mcp] ${text}\n`);
 
 const PORT = Number(process.env.HURU_MCP_PORT) || DEFAULT_PORT;
+// 默认写到「当前项目」下的 .huru：以插件形式安装时，插件目录是只读缓存，不能往那里写。
 const HOME = process.env.HURU_HOME
   ? path.resolve(process.env.HURU_HOME)
-  : path.resolve(import.meta.dirname, '..', '.huru');
+  : path.resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.huru');
 
 const bridge = createBridge({
   port: PORT,
@@ -119,8 +120,32 @@ async function toolStatus() {
   }
 }
 
-async function toolPull(args) {
-  const { page, error } = await readPage();
+async function toolScan() {
+  const connection = bridge.status();
+  if (!connection.connected) {
+    return {
+      connected: false,
+      error: '扩展没有连上本地 MCP 服务器。',
+      hint: '确认扩展已加载；打开 b.163.com/deepvox/agentbot 页面后会自动重连。',
+    };
+  }
+  try {
+    const page = await bridge.call('scan_fields');
+    if (!page || page.ok === false) return { connected: true, ok: false, error: (page && page.error) || '页面没有响应' };
+    return {
+      connected: true,
+      ok: true,
+      robotId: page.robotId,
+      scene: page.sceneName,
+      page: page.page,
+      fields: page.fields,
+    };
+  } catch (error) {
+    return { connected: false, error: error.message };
+  }
+}
+
+async function toolPull(args) {  const { page, error } = await readPage();
   if (error) return { ok: false, error };
 
   const date = new Date();
@@ -255,6 +280,12 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
+    name: 'huru_scan',
+    description:
+      '列出当前页面所有带 id 的可填控件（输入框、文本域、富文本编辑器），返回标签、类型、字数上限、是否可见、当前字数。用来发现 14 个场景字段以外的字段，比如「全局配置」里的角色名称、开场白话术。只读。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
     name: 'huru_pull',
     description:
       '读取扩展当前打开场景的全部文本字段（页面当前编辑态，不是已保存的旧值），存成一版 Markdown 快照，返回文件路径。内容与上一版相同时不新建文件。日常用法：先 pull 拿到文件，再用编辑工具改这个文件。',
@@ -296,6 +327,7 @@ const rpc = createRpc({
   log,
   callTool(name, args) {
     if (name === 'huru_status') return toolStatus();
+    if (name === 'huru_scan') return toolScan();
     if (name === 'huru_pull') return toolPull(args || {});
     if (name === 'huru_push') return toolPush(args || {});
     throw new Error(`Unknown tool: ${name}`);

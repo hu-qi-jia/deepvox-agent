@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-（2026-12-05）v1 和 v2 都已完成：两个字段的「展开」按钮、全屏编辑弹窗、实时同步、字数与超限提示、配置页、模型配置、「一键结构化」、格式检查、弹窗里插入变量。任务队列见 [`.agent/tasks.json`](.agent/tasks.json)。
+（2026-12-05）v1、v2、v3 都已完成：两个字段的「展开」按钮、全屏编辑弹窗、实时同步、字数与超限提示、配置页、模型配置、「一键结构化」、格式检查、弹窗里插入变量，以及 Claude Code 通过 MCP 直读直写 14 个文本字段。v3 也已打包成 Claude Code 插件。任务队列见 [`.agent/tasks.json`](.agent/tasks.json)。
 
 ## 加载
 
@@ -77,6 +77,36 @@ node tools/check-format.mjs <文件>
 
 符合规则退出码 0；不符合逐条报出行号和原因，退出码 1。
 
+## 在 Claude Code 里直读直写（MCP + 插件）
+
+把当前场景的全部文本字段暴露给 Claude Code：读出内容、改好后直接写回页面，不用复制粘贴。链路是 Claude Code → 本地 MCP 服务器（`127.0.0.1:47820`）→ 扩展后台 → 内容脚本 → 页面。服务器只在本机运行，只接受扩展来源的连接。
+
+**方式一：插件（推荐，装一次所有项目可用）**
+
+```
+claude plugin marketplace add <本仓库路径或 owner/repo>
+claude plugin install huru@huru-marketplace --scope user
+```
+
+装好后在新会话里用 `/huru:huru`，工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push`。插件说明见 [`plugins/huru/README.md`](plugins/huru/README.md)。
+
+> 项目根目录的 `.mcp.json` 和插件会在同一端口各起一个服务器，装了插件后请删掉 `.mcp.json`。
+
+**方式二：只在本项目用**
+
+项目根目录的 `.mcp.json` 会在打开本项目时自动启动服务器，重启 Claude Code 后生效。
+
+**工具**
+
+| 工具 | 作用 |
+|------|------|
+| `huru_status` | 连接状态、机器人 / 场景、14 个字段的字数与上限 |
+| `huru_scan` | 列出页面上所有带 id 的可填控件（用来找全局配置等额外字段） |
+| `huru_pull` | 读当前场景全部字段，存成 `<项目>/.huru/<机器人id>/<场景名>/<时间>.md` |
+| `huru_push` | 传文件路径或字段内容，整批校验后写回页面；页面仍需点「保存」 |
+
+字段范围是 14 个单值文本字段（场景名称、场景意图、场景目标、处理流程、专家 Prompt、场景职责、边界条件、场景知识、对话原则、表达约束、情绪安抚、完成话术策略、正例、反例）。标签 / 列表类控件不做。「高级配置」要先在页面上展开，里面的 9 个字段才会挂载。
+
 ## 目录
 
 ```
@@ -97,11 +127,20 @@ src/
   lib/structure-prompt.js  纯函数：结构化提示词、清理模型输出、核对变量
   lib/variable-catalog.js  纯函数：规整页面变量清单、合并、筛选
   lib/messages.js          消息与协议常量
+  lib/mcp-fields.js        14 个 MCP 可写字段与上限
+  lib/mcp-bridge.js        后台：连本地 MCP 服务器、转发给内容脚本
   popup/                   配置页（点插件图标打开）
   background.js            后台服务线程：调用模型接口
   content/variable-catalog.js  隔离世界：从页面接口读变量清单
+  content/mcp-tools.js     隔离世界：MCP 的场景识别、读全部、整批写、扫描
 tools/check-format.mjs     命令行：结构化格式检查
+tools/mcp-server.mjs       本地 MCP 服务器（stdio + 127.0.0.1 WebSocket）
+tools/lib/                 MCP 协议、WebSocket 桥、版本文档
 tools/build.mjs            打包：生成 dist/ 和 release/*.zip
+tools/sync-plugin.mjs      把共享源码同步进 plugins/huru/
+.claude-plugin/marketplace.json  插件市场清单
+.claude/skills/huru/       项目内的 /huru 技能
+plugins/huru/              Claude Code 插件（技能 + 服务器 + ws 依赖）
 icons/                     扩展图标（16 / 32 / 48 / 128）
 assets/icon-source.jpg     图标源图
 tests/                     node 单元测试

@@ -291,3 +291,10 @@
 - **背景**：v3 设计时按「所有页签面板同时挂载，只是 display:none」来做，所以隐藏字段可以直接读写。真实页面验收发现新建场景里「场景职责、边界条件、场景知识、对话原则、表达约束、情绪安抚、完成话术策略、正例、反例」这 9 个 id 在 DOM 里完全不存在，`huru_status` 报「页面上找不到这个字段」。
 - **结论**：页签之间是 `display:none`（可写）；但「高级配置」整体是展开后才挂载（不可写）。使用者展开一次「高级配置」和「场景基线」后，9 个字段全部可读写，14 个字段验收通过。
 - **影响**：`huru_status` 如实报告不可用原因；要不要让内容脚本自动展开「高级配置」留作后续决定（会动页面 UI 状态）。
+
+## 2026-12-05 — 把 MCP + Skill 打包成插件：仓库自带市场、副本同步、依赖随包
+
+- **背景**：`.mcp.json` 只在当前项目生效，使用者希望装一次、所有项目都能用 `/huru` 和 MCP 工具。
+- **决定**：仓库根放 `.claude-plugin/marketplace.json`，插件本体在 `plugins/huru/`（`plugin.json`、`.mcp.json`、`skills/huru`、`tools/`、`src/lib/`、`node_modules/ws`）。用 `claude plugin marketplace add <路径或 owner/repo>` + `claude plugin install huru@huru-marketplace --scope user` 安装。
+- **为什么**：本地目录安装不会跑 `npm install`，GitHub 安装也不可靠地装依赖，所以把 `ws`（约 195 KB，无传递依赖）直接随包带上；插件服务器不能引用插件目录以外的文件，所以 `mcp-server.mjs` 用到的共享模块（`mcp-fields.js`、`messages.js`、`tools/lib/*`）复制一份进插件。
+- **代价 / 影响**：副本会漂移 → `npm run plugin:sync` 同步，`tests/plugin.test.js` 逐字节比对并做一次独立启动冒烟。版本文件默认目录从「插件目录/.huru」改成「当前项目/.huru」（`CLAUDE_PROJECT_DIR || cwd`），否则会写进插件缓存。工具名变成 `mcp__plugin_huru_huru__*`，技能是 `/huru:huru`（插件技能带命名空间，裸 `/huru` 仍归项目技能）。装插件后要删掉项目 `.mcp.json`，否则两个进程抢 47820。

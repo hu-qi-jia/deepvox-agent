@@ -1,0 +1,159 @@
+// 版本文档：每次拉取 / 推送在本地存一份完整快照。
+//
+// 文件形如：
+//   ---
+//   robot: 10303
+//   scene: 门店信息查询
+//   sceneId: 123456
+//   time: 2026-12-05T19:40:12+08:00
+//   kind: push
+//   note: 重排步骤 2
+//   empty: 对话原则、表达约束
+//   ---
+//
+//   ## 场景名称
+//   门店信息查询
+//
+//   ## 处理流程
+//   ...
+//
+// 空字段不写小节，只在 empty 里列名字。
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+const SECTION_RE = /^## (.+?)\s*$/;
+
+function pad(n) {
+  return String(n).padStart(2, '0');
+}
+
+/** 文件名用的本地时间：20261205_194012 */
+export function stamp(date) {
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+}
+
+/** 元信息用的带时区时间：2026-12-05T19:40:12+08:00 */
+export function isoLocal(date) {
+  const offset = -date.getTimezoneOffset();
+  const sign = offset >= 0 ? '+' : '-';
+  const hours = pad(Math.floor(Math.abs(offset) / 60));
+  const minutes = pad(Math.abs(offset) % 60);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}${sign}${hours}:${minutes}`;
+}
+
+/** Windows 文件名里不能出现的字符换成下划线。 */
+export function sanitizeSegment(text) {
+  const cleaned = String(text === null || text === undefined ? '' : text)
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
+    .replace(/^\.+$/, '_')
+    .trim();
+  return cleaned || '未命名';
+}
+
+export function versionDir(home, robotId, sceneName) {
+  return path.join(home, sanitizeSegment(robotId || 'unknown'), sanitizeSegment(sceneName || '未命名场景'));
+}
+
+/**
+ * @param fields [{ label, text }]，顺序就是写入顺序
+ */
+export function buildDoc({ robot, scene, sceneId, time, kind, note, fields }) {
+  const list = Array.isArray(fields) ? fields : [];
+  const empty = list.filter((item) => !String(item.text || '').trim()).map((item) => item.label);
+  const lines = [
+    '---',
+    `robot: ${robot === null || robot === undefined ? '' : robot}`,
+    `scene: ${scene === null || scene === undefined ? '' : scene}`,
+    `sceneId: ${sceneId === null || sceneId === undefined ? '' : sceneId}`,
+    `time: ${time || ''}`,
+    `kind: ${kind || ''}`,
+    `note: ${note || ''}`,
+    `empty: ${empty.join('、')}`,
+    '---',
+    '',
+  ];
+  for (const item of list) {
+    const text = String(item.text === null || item.text === undefined ? '' : item.text).replace(/\s+$/, '');
+    if (!text) continue;
+    lines.push(`## ${item.label}`, '', text, '');
+  }
+  return `${lines.join('\n').replace(/\n+$/, '')}\n`;
+}
+
+export function parseDoc(input) {
+  const lines = String(input === null || input === undefined ? '' : input).replace(/\r\n/g, '\n').split('\n');
+  const meta = {};
+  let i = 0;
+  if (lines[0] === '---') {
+    i = 1;
+    while (i < lines.length && lines[i] !== '---') {
+      const colon = lines[i].indexOf(':');
+      if (colon > 0) meta[lines[i].slice(0, colon).trim()] = lines[i].slice(colon + 1).trim();
+      i += 1;
+    }
+    i += 1;
+  }
+
+  const fields = {};
+  let current = null;
+  let buffer = [];
+  const flush = () => {
+    if (!current) return;
+    while (buffer.length && buffer[0].trim() === '') buffer.shift();
+    fields[current] = buffer.join('\n').replace(/\s+$/, '');
+  };
+
+  for (; i < lines.length; i += 1) {
+    const match = SECTION_RE.exec(lines[i]);
+    if (match) {
+      flush();
+      current = match[1].trim();
+      buffer = [];
+      continue;
+    }
+    if (current) buffer.push(lines[i]);
+  }
+  flush();
+  return { meta, fields };
+}
+
+function listVersions(dir) {
+  try {
+    return fs
+      .readdirSync(dir)
+      .filter((name) => name.endsWith('.md'))
+      .sort();
+  } catch (error) {
+    return [];
+  }
+}
+
+/** 最新一版：{ path, name, fields } 或 null。 */
+export function latestVersion(dir) {
+  const names = listVersions(dir);
+  if (!names.length) return null;
+  const name = names[names.length - 1];
+  const file = path.join(dir, name);
+  try {
+    return { name, path: file, ...parseDoc(fs.readFileSync(file, 'utf8')) };
+  } catch (error) {
+    return null;
+  }
+}
+
+/** 写一版，返回文件路径。同一秒重复写入时加序号。 */
+export function writeVersion(dir, date, content) {
+  fs.mkdirSync(dir, { recursive: true });
+  const base = stamp(date);
+  let name = `${base}.md`;
+  let seq = 2;
+  while (fs.existsSync(path.join(dir, name))) {
+    // 用下划线接序号：按文件名排序时，_2 排在 .md 之后，最新一版总在最后。
+    name = `${base}_${seq}.md`;
+    seq += 1;
+  }
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, content, 'utf8');
+  return file;
+}

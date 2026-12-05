@@ -206,3 +206,65 @@ test('write_fields：不认识的字段名直接报错', async () => {
   assert.match(result.error, /不认识的字段/);
   assert.equal(writes.length, 0);
 });
+
+test('scan_fields：列出输入框、文本域和富文本编辑器，跳过勾选框', async () => {
+  const item = (label) => ({ querySelector: (sel) => (sel === '.ant-form-item-label' ? { textContent: label } : null) });
+  const input = {
+    id: 'roleAndStyle_name',
+    tagName: 'INPUT',
+    type: 'text',
+    maxLength: 20,
+    value: '小助手',
+    getBoundingClientRect: () => ({ width: 200, height: 32 }),
+    closest: (sel) => (sel === '.ant-form-item' ? item('角色名称：') : null),
+  };
+  const checkbox = { id: '_r_1_', tagName: 'INPUT', type: 'checkbox', value: 'on' };
+  const textarea = {
+    id: 'fallback_firstTokenTimeoutText',
+    tagName: 'TEXTAREA',
+    maxLength: 200,
+    value: '',
+    getBoundingClientRect: () => ({ width: 0, height: 0 }),
+    closest: (sel) => (sel === '.ant-form-item' ? item('模型异常兜底话术') : null),
+  };
+  const editorRoot = {
+    id: 'promptConfig_processFlow',
+    tagName: 'DIV',
+    getBoundingClientRect: () => ({ width: 600, height: 200 }),
+    querySelector: (sel) => (sel === '.ql-editor' ? editorInner : null),
+    closest: (sel) => (sel === '.ant-form-item' ? item('处理流程') : null),
+  };
+  const editorInner = {
+    innerText: '步骤一',
+    closest: (sel) => (sel === '[id]' ? editorRoot : null),
+  };
+
+  const doc = {
+    title: 'AgentBot',
+    location: { href: 'https://b.163.com/deepvox/agentbot?id=10303' },
+    querySelectorAll: (sel) => {
+      if (sel === '.border-blue-400') return [];
+      if (sel === 'input, textarea') return [input, checkbox, textarea];
+      if (sel === '.ql-editor') return [editorInner];
+      return [];
+    },
+  };
+
+  const tools = createMcpTools({ doc, fieldIo: { read: async () => ({ ok: false }), write: async () => ({ ok: false }) } });
+  const result = await tools.call('scan_fields', {});
+  assert.equal(result.ok, true);
+  assert.equal(result.robotId, '10303');
+  assert.deepEqual(
+    result.fields.map((field) => field.id),
+    ['roleAndStyle_name', 'fallback_firstTokenTimeoutText', 'promptConfig_processFlow'],
+  );
+  const name = result.fields[0];
+  assert.equal(name.kind, 'input');
+  assert.equal(name.label, '角色名称');
+  assert.equal(name.maxLength, 20);
+  assert.equal(name.visible, true);
+  assert.equal(name.length, 3);
+  assert.equal(result.fields[1].visible, false);
+  assert.equal(result.fields[2].kind, 'rich');
+  assert.equal(result.fields[2].length, 3);
+});

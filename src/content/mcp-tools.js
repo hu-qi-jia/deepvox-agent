@@ -105,8 +105,49 @@
       };
     }
 
-    async function status() {
-      const info = await sceneInfo();
+    function describeControl(el, isEditor) {
+      const item = el && typeof el.closest === 'function' ? el.closest('.ant-form-item') : null;
+      const labelNode = item && typeof item.querySelector === 'function' ? item.querySelector('.ant-form-item-label') : null;
+      const label = labelNode ? String(labelNode.textContent || '').replace(/[\s:：]+$/, '').trim() : '';
+      const rect = el && typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+      const editor = isEditor && typeof el.querySelector === 'function' ? el.querySelector('.ql-editor') : null;
+      const value = isEditor
+        ? String((editor && editor.innerText) || '')
+        : String(el && el.value !== undefined ? el.value : '');
+      const tag = String((el && el.tagName) || '').toLowerCase();
+      return {
+        id: (el && el.id) || '',
+        tag,
+        kind: isEditor ? 'rich' : tag === 'input' ? 'input' : 'textarea',
+        label,
+        maxLength: el && Number(el.maxLength) > 0 ? Number(el.maxLength) : null,
+        visible: !!rect && rect.width > 0 && rect.height > 0,
+        length: value.length,
+      };
+    }
+
+    /** 列出页面上所有带 id 的可填控件，用来发现 14 个场景字段以外的字段。 */
+    function scanFields() {
+      const fields = [];
+      if (typeof doc.querySelectorAll === 'function') {
+        const controls = doc.querySelectorAll('input, textarea');
+        for (let i = 0; i < controls.length; i += 1) {
+          const el = controls[i];
+          const type = String((el && el.type) || '').toLowerCase();
+          if (!el || !el.id) continue;
+          if (type === 'hidden' || type === 'checkbox' || type === 'radio' || type === 'file') continue;
+          fields.push(describeControl(el, false));
+        }
+        const editors = doc.querySelectorAll('.ql-editor');
+        for (let i = 0; i < editors.length; i += 1) {
+          const root = editors[i] && typeof editors[i].closest === 'function' ? editors[i].closest('[id]') : null;
+          if (root && root.id) fields.push(describeControl(root, true));
+        }
+      }
+      return { ok: true, robotId: robotId(), sceneName: sceneName(), page: pageInfo(), fields };
+    }
+
+    async function status() {      const info = await sceneInfo();
       const fields = PromptMcpFields.FIELDS.map((field) => {
         const read = PromptFieldIo.readField(doc, field.id, HIDDEN);
         return {
@@ -248,6 +289,8 @@
           return status();
         case 'read_all':
           return readAll();
+        case 'scan_fields':
+          return scanFields();
         case 'write_fields':
           return writeFields(args.fields);
         case 'list_scenes': {

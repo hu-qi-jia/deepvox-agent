@@ -276,6 +276,18 @@
         "T20"
       ],
       "note": "2026-12-05 完成。npm test 340 条通过；真实扩展 + 真 MCP 服务器验证了后台自动连接、配置页显示「已连接」、没有页面时的可读提示。2026-12-05 使用者在真实页面（机器人 10312 的「测试」场景）验收通过：14 个字段全部读写成功、隐藏页签可写、超限整批拒绝；期间修了三个 bug（隐藏字段读取丢 allowHidden、空字段找不到 onChange、版本去重被结尾空白破坏），npm test 340 条通过。注意：「高级配置」必须先在页面上展开，里面的 9 个字段才会挂载。"
+    },
+    {
+      "id": "T22",
+      "title": "把 MCP 与 Skill 打包成 Claude Code 插件",
+      "status": "done",
+      "size": "M",
+      "spec_ref": "AC-17",
+      "acceptance": "仓库根有 marketplace 清单；plugins/huru 自包含（服务器、共享模块、ws 依赖、技能、.mcp.json）；插件服务器能独立启动；npm test 通过；安装后 /huru:huru 与 mcp__plugin_huru_huru__* 可用。",
+      "deps": [
+        "T21"
+      ],
+      "note": "2026-12-05 完成打包：.claude-plugin/marketplace.json + plugins/huru/（plugin.json、.mcp.json、skills/huru、tools、src/lib、node_modules/ws）；HURU_HOME 默认改成当前项目下的 .huru；npm run plugin:sync 同步副本，tests/plugin.test.js 守住漂移并做启动冒烟。npm test 346 条通过。安装插件、删除项目 .mcp.json 由使用者执行。"
     }
   ]
 }

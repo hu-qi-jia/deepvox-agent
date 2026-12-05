@@ -111,6 +111,17 @@ function responder(method, params) {
       fields: pageFields(),
     };
   }
+  if (method === 'scan_fields') {
+    return {
+      ok: true,
+      robotId: '10303',
+      sceneName: '门店信息查询',
+      page: { url: 'https://b.163.com/deepvox/agentbot?id=10303', title: 'AgentBot' },
+      fields: [
+        { id: 'greeting', tag: 'textarea', kind: 'textarea', label: '开场白话术', maxLength: 1000, visible: true, length: 2 },
+      ],
+    };
+  }
   if (method === 'write_fields') {
     return {
       ok: true,
@@ -164,7 +175,7 @@ test('MCP 服务器：初始化、状态、拉取、推送、版本文件', asyn
   server.write({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const list = await server.next();
   const names = list.result.tools.map((tool) => tool.name);
-  assert.deepEqual(names, ['huru_status', 'huru_pull', 'huru_push']);
+  assert.deepEqual(names, ['huru_status', 'huru_scan', 'huru_pull', 'huru_push']);
 
   const status = await server.call(3, 'huru_status');
   assert.equal(status.connected, true);
@@ -199,6 +210,10 @@ test('MCP 服务器：初始化、状态、拉取、推送、版本文件', asyn
   server.write({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'huru_status', arguments: {} } });
   const finalStatus = await server.next();
   assert.equal(finalStatus.result.content[0].type, 'text');
+
+  const scanned = await server.call(8, 'huru_scan', {});
+  assert.equal(scanned.ok, true);
+  assert.equal(scanned.fields[0].id, 'greeting');
 });
 
 test('MCP 服务器：推送文件时校验机器人 / 场景', async (t) => {
