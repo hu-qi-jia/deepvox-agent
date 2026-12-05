@@ -95,13 +95,17 @@
       );
       if (key) {
         let fiber = node[key];
+        let fallback = null;
         while (fiber) {
           const props = fiber.memoizedProps;
-          if (props && typeof props.onChange === 'function' && typeof props.value === 'string' && props.id === id) {
-            return props.onChange;
+          if (props && typeof props.onChange === 'function' && typeof props.value === 'string') {
+            if (props.id === id) return props.onChange;
+            // 组件没有 id 属性时退而求其次：离控件最近的那个带 onChange + 字符串 value 的组件。
+            if (!fallback && (props.id === undefined || props.id === null)) fallback = props.onChange;
           }
           fiber = fiber.return;
         }
+        if (fallback) return fallback;
       }
       node = node.parentElement;
     }
@@ -125,7 +129,11 @@
     return null;
   }
 
-  /** 写入后读回页面核对。保护字符和结尾换行不参与比较（页面会自行规整它们）。 */
+  /**
+   * 写入后读回页面核对。
+   * - 内容：保护字符和结尾换行不参与比较（页面会自行规整它们）
+   * - 计数：与写入的值按页面公式算出的字数比较
+   */
   function verify(id, expected) {
     const current = readField(id);
     if (!current.ok) return { ok: false, id, error: `写入后读不回字段：${current.error}` };
@@ -134,8 +142,8 @@
     if (normalize(current.value) !== normalize(expected)) {
       return { ok: false, id, error: '写入后页面内容与预期不一致', actual: current.value };
     }
-    if (current.counter !== null && current.counter !== countText(current.value)) {
-      return { ok: false, id, error: '写入后页面计数与内容不一致', actual: current.value };
+    if (current.counter !== null && current.counter !== countText(expected)) {
+      return { ok: false, id, error: '写入后页面计数与预期不一致', actual: current.value };
     }
     return { ok: true, id, counter: current.counter, max: current.max };
   }

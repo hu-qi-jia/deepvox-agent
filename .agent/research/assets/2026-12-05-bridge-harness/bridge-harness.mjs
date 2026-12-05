@@ -143,6 +143,9 @@ const results = await page.evaluate(async () => {
   out.writeFlow = await call('write', { id: 'promptConfig_processFlow', value: newFlow });
   out.afterWriteFlow = await call('read', { id: 'promptConfig_processFlow' });
 
+  // 结尾带空行：页面会自行规整，核对不应误报
+  out.writeFlowTrailing = await call('write', { id: 'promptConfig_processFlow', value: newFlow + '\n\n' });
+
   out.writeKnowledge = await call('write', { id: 'promptConfig_knowledge', value: '新的知识内容\n第二行' });
   out.afterWriteKnowledge = await call('read', { id: 'promptConfig_knowledge' });
 
@@ -184,6 +187,7 @@ assert.equal(results.readMissing.ok, false);
 assert.match(results.readMissing.error, /找不到/);
 
 assert.equal(results.writeFlow.ok, true, JSON.stringify(results.writeFlow));
+assert.equal(results.writeFlowTrailing.ok, true, JSON.stringify(results.writeFlowTrailing));
 assert.equal(results.afterWriteFlow.value.replace(/\n+$/, ''), `### 步骤1\n或 ${G}\${13778}${G}已有值\n${G}\${13778}${G}${G}\${99}${G}连续\n\n末行`);
 assert.equal(results.afterWriteFlow.counter, results.afterWriteFlow.value.replace(/\$\{-?\d+\}/g, 'X').length);
 
