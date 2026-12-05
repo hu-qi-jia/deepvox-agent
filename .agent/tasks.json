@@ -114,12 +114,12 @@
     {
       "id": "T11",
       "title": "v2：弹窗里插入变量",
-      "status": "todo",
+      "status": "done",
       "size": "M",
       "spec_ref": "AC-15",
       "acceptance": "弹窗里点「插入变量」，从页面提供的变量清单里选一个插到光标处；写回后页面上是变量标签（span.varItem，data-id 与清单一致），不是普通文本；页面计数与弹窗一致。",
       "deps": ["T6"],
-      "note": "2026-12-05 使用者提出。已查清：页面用 POST /api/deepvox/console/v3/agent/variable/query 取变量清单（请求体 {usageType:\"SCENE_REFERENCE\",variableIds:[…]}，返回 {id, code, name, description, valueType, source, scope}）；变量元素是 <span class=\"varItem\" data-id title contenteditable=\"false\">﻿<span contenteditable=\"false\">{{名称}}</span>﻿</span>。"
+      "note": "2026-12-05 使用者提出后完成。npm test 271 条通过；真实页面端到端验证通过（research/assets/2026-12-05-e2e-variable-insert/）：选择器列出页面清单的 11 个变量；插入「进线次数」后页面 2808/4000、变量标签 7 个，新增元素与页面自己插入的结构一致；还原后 2805/4000、6 个。清单接口不可用时退回「只能选字段里已有的变量」。"
     },
     {
       "id": "T10",

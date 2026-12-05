@@ -11,6 +11,8 @@ globalThis.PromptSyncController = require('../src/lib/sync-controller.js');
 globalThis.PromptMessages = require('../src/lib/messages.js');
 globalThis.PromptStructure = require('../src/lib/structure-prompt.js');
 globalThis.PromptFormatRules = require('../src/lib/format-rules.js');
+globalThis.PromptVariableCatalog = require('../src/lib/variable-catalog.js');
+globalThis.PromptVariableCatalogClient = require('../src/content/variable-catalog.js');
 const { createSyncController, DEFAULT_DELAY_MS } = require('../src/lib/sync-controller.js');
 const { HOST_ID, createModal } = require('../src/content/modal.js');
 
@@ -40,13 +42,14 @@ function createIo(read) {
   };
 }
 
-function setup({ read = READ_OK, sendMessage } = {}) {
+function setup({ read = READ_OK, sendMessage, loadVariables } = {}) {
   const doc = createFakeDoc();
   const clock = createClock();
   const io = createIo(read);
   const modal = createModal(doc, {
     fieldIo: io,
     sendMessage,
+    loadVariables,
     createController: (options) =>
       createSyncController({ ...options, setTimer: clock.setTimer, clearTimer: clock.clearTimer }),
   });
@@ -77,7 +80,13 @@ function uiOf(doc) {
     notice: q('.pk-notice'),
     warn: q('.pk-warn'),
     footer: q('.pk-footer'),
+    variableButton: q('.pk-variable'),
     structureButton: q('.pk-structure'),
+    picker: q('.pk-picker'),
+    pickerNote: q('.pk-picker-note'),
+    pickerSearch: q('.pk-picker-search'),
+    pickerList: q('.pk-picker-list'),
+    pickerClose: q('.pk-picker-close'),
     compare: q('.pk-compare'),
     before: q('.pk-before'),
     after: q('.pk-after'),
@@ -1019,4 +1028,212 @@ test('读取失败时没有「一键结构化」按钮', async () => {
   await flush();
   const ui = uiOf(doc);
   assert.equal(ui.footer.hidden, true);
+});
+
+// ---------- 插入变量 ----------
+
+const CATALOG = [
+  { id: '15194', name: '进线次数', description: '用户当天进线的次数' },
+  { id: '13778', name: '门店名称', description: '用户咨询的门店标准名称' },
+];
+const pickerNames = (ui) => ui.pickerList.children.map((node) => node.querySelector('.pk-picker-name').textContent);
+const pickRow = (ui, id) => ui.pickerList.children.find((node) => node.getAttribute('data-id') === id);
+const search = (ui, text) => {
+  ui.pickerSearch.value = text;
+  ui.pickerSearch.dispatchEvent(createEvent('input', { bubbles: true }));
+};
+
+test('打开弹窗时读取变量清单：清单里的变量和字段里已有的都能选', async () => {
+  const loads = [];
+  const { doc, modal } = setup({
+    read: { ok: true, value: `或 ${G}\${999}${G}`, vars: [{ id: '999', name: '老变量' }], counter: 9, max: 100 },
+    loadVariables: async () => {
+      loads.push(1);
+      return CATALOG;
+    },
+  });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+
+  assert.equal(loads.length, 1);
+  assert.equal(ui.picker.hidden, true);
+  click(ui.variableButton);
+  assert.equal(ui.picker.hidden, false);
+  assert.equal(ui.pickerNote.hidden, true);
+  assert.deepEqual(pickerNames(ui), ['进线次数', '门店名称', '老变量']);
+  assert.equal(pickRow(ui, '15194').querySelector('.pk-picker-token').textContent, '{{进线次数}}');
+  assert.equal(pickRow(ui, '15194').querySelector('.pk-picker-desc').textContent, '用户当天进线的次数');
+  assert.equal(ui.shadow.activeElement, ui.pickerSearch);
+});
+
+test('选一个变量：插到光标处并同步到页面，写回的是变量标记', async () => {
+  const { doc, clock, io, modal } = setup({
+    read: { ok: true, value: '开头\n结尾', vars: [], counter: 4, max: 100 },
+    loadVariables: async () => CATALOG,
+  });
+  modal.open(FLOW);
+  await flush();
+  let ui = uiOf(doc);
+
+  click(ui.variableButton);
+  ui.editor.selectionStart = 2;
+  ui.editor.selectionEnd = 2;
+  click(pickRow(ui, '15194'));
+
+  ui = uiOf(doc);
+  assert.equal(ui.picker.hidden, true);
+  assert.equal(ui.editor.value, '开头{{进线次数}}\n结尾');
+  assert.equal(ui.shadow.activeElement, ui.editor);
+  assert.equal(ui.status.textContent, '同步中…');
+  assert.equal(ui.warn.hidden, true, '清单里的变量不算未识别');
+
+  clock.tick(DEFAULT_DELAY_MS);
+  await flush();
+  assert.equal(io.writes.length, 1);
+  assert.equal(io.writes[0].value, `开头${G}\${15194}${G}\n结尾`);
+});
+
+test('有选区时，插入的变量替换选区', async () => {
+  const { doc, modal } = setup({
+    read: { ok: true, value: '开头\n结尾', vars: [], counter: 4, max: 100 },
+    loadVariables: async () => CATALOG,
+  });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+
+  click(ui.variableButton);
+  ui.editor.selectionStart = 0;
+  ui.editor.selectionEnd = 2;
+  click(pickRow(ui, '13778'));
+  assert.equal(ui.editor.value, '{{门店名称}}\n结尾');
+});
+
+test('搜索变量：按名称或说明过滤，没有匹配时提示', async () => {
+  const { doc, modal } = setup({ loadVariables: async () => CATALOG });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+  click(ui.variableButton);
+
+  search(ui, '门店');
+  assert.deepEqual(pickerNames(ui), ['门店名称']);
+  search(ui, '当天');
+  assert.deepEqual(pickerNames(ui), ['进线次数']);
+  search(ui, '没有这个');
+  assert.equal(ui.pickerList.children.length, 1);
+  assert.equal(ui.pickerList.children[0].textContent, '没有匹配的变量');
+  search(ui, '');
+  assert.deepEqual(pickerNames(ui), ['进线次数', '门店名称']);
+});
+
+test('变量清单读取失败：提示只能选字段里已有的变量，仍能插入', async () => {
+  const { doc, clock, io, modal } = setup({
+    read: { ok: true, value: '或 已有值', vars: [{ id: '13778', name: '门店名称' }], counter: 6, max: 100 },
+    loadVariables: async () => {
+      throw new Error('变量清单接口返回 HTTP 500');
+    },
+  });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+
+  click(ui.variableButton);
+  assert.equal(ui.pickerNote.hidden, false);
+  assert.match(ui.pickerNote.textContent, /HTTP 500/);
+  assert.match(ui.pickerNote.textContent, /只能选字段里已有的变量/);
+  assert.deepEqual(pickerNames(ui), ['门店名称']);
+
+  click(pickRow(ui, '13778'));
+  assert.equal(ui.editor.value, '或 已有值{{门店名称}}');
+  assert.equal(ui.warn.hidden, true);
+  clock.tick(DEFAULT_DELAY_MS);
+  await flush();
+  assert.equal(io.writes[0].value, `或 已有值${G}\${13778}${G}`);
+});
+
+test('清单里没有的 {{xxx}} 仍按普通文本写入并提示', async () => {
+  const { doc, modal } = setup({
+    read: { ok: true, value: 'x', vars: [], counter: 1, max: 100 },
+    loadVariables: async () => CATALOG,
+  });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+
+  type(ui, '{{进线次数}} 和 {{没有这个}}');
+  assert.equal(ui.warn.hidden, false);
+  assert.match(ui.warn.textContent, /\{\{没有这个\}\}/);
+  assert.ok(!ui.warn.textContent.includes('进线次数'));
+});
+
+test('选择器打开时 Esc 只关选择器，弹窗还在', async () => {
+  const { doc, modal } = setup({ loadVariables: async () => CATALOG });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+  click(ui.variableButton);
+
+  const event = pressEsc(ui);
+  assert.equal(event.defaultPrevented, true);
+  await flush();
+
+  assert.equal(modal.isOpen(), true);
+  assert.equal(uiOf(doc).picker.hidden, true);
+  assert.equal(uiOf(doc).shadow.activeElement, uiOf(doc).editor);
+});
+
+test('点「取消」关选择器；点选择器外面不关', async () => {
+  const { doc, modal } = setup({ loadVariables: async () => CATALOG });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+  click(ui.variableButton);
+
+  const mousedown = createEvent('mousedown', { bubbles: true });
+  ui.picker.dispatchEvent(mousedown);
+  assert.equal(mousedown.defaultPrevented, true);
+  assert.equal(ui.picker.hidden, false);
+
+  click(ui.pickerClose);
+  assert.equal(ui.picker.hidden, true);
+});
+
+test('选择器打开时 Tab 在搜索框和「取消」之间循环', async () => {
+  const { doc, modal } = setup({ loadVariables: async () => CATALOG });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+  click(ui.variableButton);
+
+  const tab = createEvent('keydown', { key: 'Tab', bubbles: true });
+  ui.pickerClose.focus();
+  ui.pickerClose.dispatchEvent(tab);
+  assert.equal(tab.defaultPrevented, true);
+  assert.equal(ui.shadow.activeElement, ui.pickerSearch);
+});
+
+test('等模型返回时「插入变量」也不能点；对比页上没有这个按钮', async () => {
+  let resolveSend;
+  const sender = createSender([() => new Promise((resolve) => { resolveSend = resolve; })]);
+  const { doc, modal } = setup({ read: { ...READ_OK, value: ORIGINAL }, sendMessage: sender.sendMessage });
+  modal.open(FLOW);
+  await flush();
+  let ui = uiOf(doc);
+
+  click(ui.structureButton);
+  await flush();
+  ui = uiOf(doc);
+  assert.equal(ui.variableButton.disabled, true);
+
+  resolveSend({ ok: true, text: STRUCTURED });
+  await flush();
+  await flush();
+  ui = uiOf(doc);
+  assert.equal(ui.compare.hidden, false);
+  assert.equal(ui.footer.hidden, true);
+  assert.equal(ui.variableButton.disabled, false);
+  click(ui.variableButton);
+  assert.equal(ui.picker.hidden, true, '对比页上打不开选择器');
 });

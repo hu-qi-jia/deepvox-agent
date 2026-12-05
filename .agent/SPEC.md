@@ -108,14 +108,15 @@ v2（规则确认后再定稿）：
 | 2 | 字段定位与「展开」按钮（两个字段、动态挂载） | AC-1、AC-4、AC-7 | done（T3） |
 | 3 | 弹窗与实时同步（读取、变量互转、计数、超限、输入法） | AC-2、AC-3、AC-5、AC-6 | 代码完成，等使用者验收（T4 ~ T6） |
 | 4 | 单元测试 | AC-9 | done（T7，197 条通过） |
-| 5 | v2：模型接入与一键结构化（对比预览、错误处理、格式检查） | AC-11 ~ AC-14 | 模型接入完成（T8a）；结构化待规则确认（T8b、T9） |
+| 5 | v2：模型接入与一键结构化（对比预览、错误处理、格式检查） | AC-11 ~ AC-14 | 代码完成，等使用者验收（T8a、T8b、T9） |
+| 6 | v2：弹窗里插入变量 | AC-15 | 代码完成，等使用者验收（T11） |
 
 ## 未决问题
 
 不猜。写下来，问清楚再动手。
 
 - [ ] ~~v2 结构化规则~~：2026-12-05 全部确认，见上面「结构化规则」。
-- [ ] 弹窗里插入变量时，变量清单从哪里来：2026-12-05 查到页面用 `POST /api/deepvox/console/v3/agent/variable/query`（请求体 `{usageType:"SCENE_REFERENCE",variableIds:[…]}`，返回 `{id, code, name, description, valueType, source, scope}` 列表）。这个接口是页面内部接口，变了就退回「只能选字段里已有的变量」。
+- [ ] 弹窗里插入变量时，变量清单从哪里来：已定，取页面接口 `POST /api/deepvox/console/v3/agent/variable/query`（请求体 `{usageType:"SCENE_REFERENCE",variableIds:[]}`，返回 `{id, code, name, description, valueType, source, scope}` 列表）。这个接口是页面内部接口，变了就退回「只能选字段里已有的变量」。
 - [ ] 模型默认供应商：暂定 DeepSeek（OpenAI 兼容）；三要素由使用者填写。
 - [ ] 性能指标：暂不设硬指标。
 - [ ] 是否需要查找替换 / 行号（v1 不做，用原生文本域）。

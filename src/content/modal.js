@@ -167,6 +167,7 @@
     .pk-report-item.pk-bad { color: var(--pk-red); background: rgba(255, 59, 48, .12); }
     .pk-report-item.pk-warn { color: var(--pk-orange); background: rgba(255, 149, 0, .12); }
     .pk-report-item.pk-ok { color: var(--pk-green); background: rgba(52, 199, 89, .14); }
+    .pk-footer-actions { display: flex; gap: 8px; }
     .pk-compare-actions { flex: none; display: flex; justify-content: flex-end; gap: 10px; }
 
     .pk-warn {
@@ -200,13 +201,57 @@
     .pk-alert-btn:active { background: var(--pk-fill); }
     .pk-alert-btn:focus-visible { outline: 2px solid var(--pk-blue); outline-offset: -3px; }
     .pk-alert-btn-destructive { color: var(--pk-red); font-weight: 600; }
+
+    /* 变量选择器：叠在弹窗上的列表，带搜索 */
+    .pk-picker {
+      position: absolute; inset: 0; z-index: 3;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(0, 0, 0, .28);
+      animation: pk-fade-in 180ms ease-out;
+    }
+    .pk-picker[hidden] { display: none; }
+    .pk-picker-box {
+      width: min(440px, calc(100% - 48px)); max-height: min(560px, calc(100% - 48px));
+      display: flex; flex-direction: column;
+      border-radius: 16px; overflow: hidden;
+      background: var(--pk-alert);
+      -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, .25);
+      animation: pk-alert-in 260ms cubic-bezier(.32, .72, 0, 1);
+    }
+    .pk-picker-title { margin: 0; padding: 18px 20px 4px; font-size: 17px; font-weight: 600; line-height: 22px; text-align: center; }
+    .pk-picker-note { margin: 0; padding: 4px 20px 0; font-size: 12px; line-height: 17px; color: var(--pk-orange); text-align: center; }
+    .pk-picker-note[hidden] { display: none; }
+    .pk-picker-search {
+      flex: none; margin: 10px 16px 8px; height: 36px; padding: 0 12px; box-sizing: border-box;
+      border: none; border-radius: 10px; outline: none;
+      background: var(--pk-fill-2); color: var(--pk-label); font: 15px/1 var(--pk-font);
+    }
+    .pk-picker-search::placeholder { color: var(--pk-label-3); }
+    .pk-picker-search:focus-visible { outline: 2px solid var(--pk-blue); outline-offset: 1px; }
+    .pk-picker-list { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 8px; }
+    .pk-picker-item {
+      width: 100%; display: flex; align-items: center; gap: 10px;
+      padding: 9px 12px; border: none; border-radius: 10px; background: transparent;
+      color: var(--pk-label); font: 15px/1.35 var(--pk-font); text-align: left; cursor: pointer;
+    }
+    .pk-picker-item:hover { background: var(--pk-fill-2); }
+    .pk-picker-item:active { background: var(--pk-fill); }
+    .pk-picker-item:focus-visible { outline: 2px solid var(--pk-blue); outline-offset: -2px; }
+    .pk-picker-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .pk-picker-name { font-weight: 500; }
+    .pk-picker-desc { font-size: 12px; line-height: 16px; color: var(--pk-label-2); }
+    .pk-picker-token { flex: none; font-size: 12px; color: var(--pk-blue); white-space: nowrap; }
+    .pk-picker-empty { padding: 18px 12px; text-align: center; font-size: 14px; color: var(--pk-label-2); }
+    .pk-picker-close { flex: none; border-top: .5px solid var(--pk-separator); }
   `;
 
   /**
    * @param doc 页面文档
-   * @param options { fieldIo, onClose?, createController?, sendMessage? }
+   * @param options { fieldIo, onClose?, createController?, sendMessage?, loadVariables? }
    *   createController：测试时注入带手动时钟的同步控制器
    *   sendMessage：测试时注入的 chrome.runtime.sendMessage
+   *   loadVariables：测试时注入的变量清单读取（默认请求页面接口）
    */
   function createModal(doc, options) {
     const fieldIo = options.fieldIo;
@@ -214,6 +259,8 @@
       options.createController || ((controllerOptions) => PromptSyncController.createSyncController(controllerOptions));
     const sendMessage =
       options.sendMessage || ((message) => chrome.runtime.sendMessage(message));
+    const loadVariables =
+      options.loadVariables || (() => PromptVariableCatalogClient.createVariableCatalog(doc).list());
     let session = null;
 
     function isOpen() {
@@ -322,8 +369,12 @@
 
       const footer = el('footer', 'pk-footer');
       footer.appendChild(el('span', 'pk-hint', 'Esc 关闭'));
+      const footerActions = el('div', 'pk-footer-actions');
+      const variableButton = button('pk-btn pk-variable', '插入变量');
       const structureButton = button('pk-btn pk-structure', '一键结构化');
-      footer.appendChild(structureButton);
+      footerActions.appendChild(variableButton);
+      footerActions.appendChild(structureButton);
+      footer.appendChild(footerActions);
 
       // 警告框
       const confirm = el('div', 'pk-confirm');
@@ -347,12 +398,38 @@
       alertBox.appendChild(alertActions);
       confirm.appendChild(alertBox);
 
+      // 变量选择器
+      const picker = el('div', 'pk-picker');
+      picker.hidden = true;
+      picker.setAttribute('role', 'dialog');
+      picker.setAttribute('aria-modal', 'true');
+      picker.setAttribute('aria-label', '插入变量');
+      const pickerBox = el('div', 'pk-picker-box');
+      const pickerTitle = el('h3', 'pk-picker-title', '插入变量');
+      const pickerNote = el('p', 'pk-picker-note');
+      pickerNote.hidden = true;
+      const pickerSearch = el('input', 'pk-picker-search');
+      pickerSearch.type = 'search';
+      pickerSearch.placeholder = '搜索变量名或说明';
+      pickerSearch.autocomplete = 'off';
+      pickerSearch.spellcheck = false;
+      pickerSearch.setAttribute('aria-label', '搜索变量');
+      const pickerList = el('div', 'pk-picker-list');
+      const pickerClose = button('pk-alert-btn pk-picker-close', '取消');
+      pickerBox.appendChild(pickerTitle);
+      pickerBox.appendChild(pickerNote);
+      pickerBox.appendChild(pickerSearch);
+      pickerBox.appendChild(pickerList);
+      pickerBox.appendChild(pickerClose);
+      picker.appendChild(pickerBox);
+
       sheet.appendChild(header);
       sheet.appendChild(body);
       sheet.appendChild(notice);
       sheet.appendChild(warn);
       sheet.appendChild(footer);
       sheet.appendChild(confirm);
+      sheet.appendChild(picker);
       backdrop.appendChild(sheet);
       shadow.appendChild(backdrop);
 
@@ -370,7 +447,13 @@
         notice,
         warn,
         footer,
+        variableButton,
         structureButton,
+        picker,
+        pickerNote,
+        pickerSearch,
+        pickerList,
+        pickerClose,
         compare,
         before,
         after,
@@ -387,6 +470,7 @@
         stopEditing: null,
         mode: 'edit',
         vars: [],
+        catalogError: null,
         originalValue: '',
         max: null,
         closing: false,
@@ -401,6 +485,62 @@
       ui.controller = null;
     }
 
+    // ---- 插入变量 ----
+
+    function renderPicker(ui) {
+      const query = ui.pickerSearch.value;
+      const items = PromptVariableCatalog.searchVariables(ui.vars, query);
+      ui.pickerList.textContent = '';
+      if (items.length === 0) {
+        ui.pickerList.appendChild(el('div', 'pk-picker-empty', query.trim() ? '没有匹配的变量' : '没有可插入的变量'));
+        return;
+      }
+      for (const item of items) {
+        const row = button('pk-picker-item');
+        row.setAttribute('data-id', item.id);
+        const main = el('span', 'pk-picker-main');
+        main.appendChild(el('span', 'pk-picker-name', item.name));
+        if (item.description) main.appendChild(el('span', 'pk-picker-desc', item.description));
+        row.appendChild(main);
+        row.appendChild(el('span', 'pk-picker-token', `{{${item.name}}}`));
+        row.addEventListener('click', () => insertVariable(ui, item.name));
+        ui.pickerList.appendChild(row);
+      }
+    }
+
+    function openPicker(ui) {
+      if (!ui.controller || ui.mode !== 'edit') return;
+      hideNotice(ui);
+      ui.pickerNote.hidden = !ui.catalogError;
+      ui.pickerNote.textContent = ui.catalogError
+        ? `没能读取页面的变量清单（${ui.catalogError}），只能选字段里已有的变量。`
+        : '';
+      ui.pickerSearch.value = '';
+      renderPicker(ui);
+      ui.picker.hidden = false;
+      ui.pickerSearch.focus();
+    }
+
+    function closePicker(ui) {
+      ui.picker.hidden = true;
+      ui.editor.focus();
+    }
+
+    /** 把 {{名称}} 插到光标处（有选区就替换选区），然后交给同步控制器。 */
+    function insertVariable(ui, name) {
+      if (!ui.controller || ui.mode !== 'edit') return;
+      const editor = ui.editor;
+      const token = `{{${name}}}`;
+      const text = editor.value;
+      const start = typeof editor.selectionStart === 'number' ? editor.selectionStart : text.length;
+      const end = typeof editor.selectionEnd === 'number' ? editor.selectionEnd : start;
+      editor.value = text.slice(0, start) + token + text.slice(end);
+      ui.picker.hidden = true;
+      editor.focus();
+      editor.setSelectionRange(start + token.length, start + token.length);
+      ui.controller.input(editor.value);
+    }
+
     // ---- 一键结构化 ----
 
     /** 按 ui.mode 摆好各个区域：edit 编辑 / loading 等模型返回 / compare 原文新文对比。 */
@@ -411,6 +551,7 @@
       ui.compare.hidden = !comparing;
       ui.footer.hidden = comparing || !ui.controller;
       ui.structureButton.disabled = loading;
+      ui.variableButton.disabled = loading;
       ui.structureButton.textContent = loading ? '结构化中…' : '一键结构化';
       ui.editor.readOnly = loading || !ui.controller;
       if (comparing) ui.warn.hidden = true;
@@ -587,8 +728,9 @@
       ui.stayButton.focus();
     }
 
-    function startEditing(ui, result) {
-      const display = PromptKit.toDisplay(result.value, result.vars);
+    function startEditing(ui, result, catalog) {
+      const vars = PromptVariableCatalog.mergeVariables(result.vars, catalog ? catalog.list : []);
+      const display = PromptKit.toDisplay(result.value, vars);
       const used = PromptKit.countText(result.value);
 
       ui.editor.value = display;
@@ -598,7 +740,7 @@
 
       const controller = createController({
         id: ui.id,
-        vars: result.vars,
+        vars,
         max: result.max,
         originalValue: result.value,
         write: (id, value) => fieldIo.write(id, value),
@@ -608,7 +750,8 @@
         },
       });
       ui.controller = controller;
-      ui.vars = result.vars;
+      ui.vars = vars;
+      ui.catalogError = catalog ? catalog.error : null;
       ui.originalValue = result.value;
       ui.max = result.max;
       ui.mode = 'edit';
@@ -648,10 +791,21 @@
       ui.editor.scrollTop = 0;
     }
 
+    /** 变量清单读失败不拦弹窗：退回「只能选字段里已有的变量」。 */
+    async function loadCatalog() {
+      try {
+        const list = await loadVariables();
+        return { list: Array.isArray(list) ? list : [], error: null };
+      } catch (error) {
+        return { list: [], error: error && error.message ? error.message : String(error) };
+      }
+    }
+
     async function load() {
       const ui = session;
       if (!ui) return;
       showLoading();
+      const catalogPromise = loadCatalog();
       let result;
       try {
         result = await fieldIo.read(ui.id);
@@ -663,14 +817,17 @@
         showError((result && result.error) || '未知错误');
         return;
       }
-      startEditing(ui, result);
+      startEditing(ui, result, await catalogPromise);
     }
 
     function trapFocus(event) {
       const ui = session;
       if (!ui) return;
       const focusables = [];
-      if (!ui.confirm.hidden) {
+      if (!ui.picker.hidden) {
+        // 选择器打开时在搜索框和「取消」之间循环（中间的变量项交给浏览器）。
+        focusables.push(ui.pickerSearch, ui.pickerClose);
+      } else if (!ui.confirm.hidden) {
         // 警告框打开时只在它的按钮之间循环。
         focusables.push(ui.stayButton, ui.discardButton);
       } else {
@@ -699,8 +856,9 @@
     function handleKey(event) {
       if (event.key === 'Escape') {
         event.preventDefault();
-        // 对比页上 Esc 先回到编辑，免得误关弹窗丢掉正在看的结果。
-        if (session && session.mode === 'compare') cancelStructure();
+        // 选择器打开时 Esc 只关选择器；对比页上 Esc 先回到编辑，免得误关弹窗丢掉正在看的结果。
+        if (session && !session.picker.hidden) closePicker(session);
+        else if (session && session.mode === 'compare') cancelStructure();
         else requestClose();
         return;
       }
@@ -755,7 +913,7 @@
         if (event.type === 'keydown') handleKey(event);
       };
       const onScroll = (event) => {
-        const scrollables = [ui.editor, ui.before, ui.after, ui.report];
+        const scrollables = [ui.editor, ui.before, ui.after, ui.report, ui.pickerList];
         if (!scrollables.includes(event.target)) event.preventDefault();
       };
       const onBackdropMouseDown = (event) => {
@@ -783,10 +941,21 @@
         for (const type of KEY_EVENTS) win.addEventListener(type, onKeyCapture, true);
       }
       const onAfterInput = () => refreshCompare(ui);
+      const onOpenPicker = () => openPicker(ui);
+      const onClosePicker = () => closePicker(ui);
+      const onPickerInput = () => renderPicker(ui);
+      const onPickerMouseDown = (event) => {
+        // 点选择器外面不关闭，只是不让焦点跑掉。
+        if (event.target === ui.picker) event.preventDefault();
+      };
       ui.closeButton.addEventListener('click', requestClose);
       ui.retryButton.addEventListener('click', load);
       ui.stayButton.addEventListener('click', onStay);
       ui.discardButton.addEventListener('click', close);
+      ui.variableButton.addEventListener('click', onOpenPicker);
+      ui.pickerClose.addEventListener('click', onClosePicker);
+      ui.pickerSearch.addEventListener('input', onPickerInput);
+      ui.picker.addEventListener('mousedown', onPickerMouseDown);
       ui.structureButton.addEventListener('click', runStructure);
       ui.cancelButton.addEventListener('click', cancelStructure);
       ui.applyButton.addEventListener('click', applyStructure);
@@ -805,6 +974,10 @@
         ui.retryButton.removeEventListener('click', load);
         ui.stayButton.removeEventListener('click', onStay);
         ui.discardButton.removeEventListener('click', close);
+        ui.variableButton.removeEventListener('click', onOpenPicker);
+        ui.pickerClose.removeEventListener('click', onClosePicker);
+        ui.pickerSearch.removeEventListener('input', onPickerInput);
+        ui.picker.removeEventListener('mousedown', onPickerMouseDown);
         ui.structureButton.removeEventListener('click', runStructure);
         ui.cancelButton.removeEventListener('click', cancelStructure);
         ui.applyButton.removeEventListener('click', applyStructure);
