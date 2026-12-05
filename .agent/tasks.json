@@ -44,11 +44,12 @@
     {
       "id": "T4",
       "title": "值读写层：读取、写入、变量互转、计数",
-      "status": "todo",
+      "status": "done",
       "size": "M",
       "spec_ref": "AC-2、AC-5、AC-9",
       "acceptance": "能从两个字段读出当前值（富文本从编辑器 DOM 文本 + 变量标签的 id/名称，文本域从 textarea.value）；能通过表单 onChange 写入并用「页面计数 + 编辑器文本」校验生效；变量标记 ↔ {{变量名}} 互转与计数公式是纯函数，放在 src/lib/ 下。",
-      "deps": ["T3"]
+      "deps": ["T3"],
+      "note": "代码完成，npm test 92 条通过。桥接逻辑另用仿制页面在真实浏览器 DOM 里跑通（见 research/assets/2026-12-05-bridge-harness/）。真实页面上的写入在调研阶段实测过；使用者回来后随 T5 / T6 一并验收。"
     },
     {
       "id": "T5",

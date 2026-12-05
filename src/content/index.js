@@ -15,6 +15,7 @@
   if (!/^\/deepvox\/agentbot(\/|$)/.test(location.pathname)) return;
 
   const store = PromptConfig.getStore();
+  const fieldIo = PromptFieldIo.createFieldIo(); // T5 的弹窗用它读写字段
   let current = PromptConfig.DEFAULT_CONFIG;
 
   const describe = (config) => `功能${config.enabled ? '开' : '关'}，字段 ${config.fields.length} 个`;
