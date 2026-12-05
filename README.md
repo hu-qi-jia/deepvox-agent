@@ -14,6 +14,24 @@
 
 改完代码后，回到扩展页点本扩展的「重新加载」。
 
+## 构建与发布
+
+扩展本身没有构建步骤（`src/` 就是实际加载的文件）。`npm run build` 只是产出一个干净的分发包：
+
+```bash
+npm test
+npm run build
+```
+
+- `dist/`：只含 `manifest.json`、`src/`、`icons/`，解压后可以直接「加载已解压的扩展程序」；
+- `release/huru-robot-assistant-v<版本>.zip`：发给别人用的压缩包。
+
+发布到 GitHub Release：
+
+```bash
+gh release create v<版本> release/huru-robot-assistant-v<版本>.zip --title "呼入机器人助手 v<版本>" --notes "更新说明"
+```
+
 ## 配置模型（可选）
 
 一键结构化默认在本地排版，不需要模型。想用模型时，点工具栏上的插件图标，在「模型」分组里打开「一键结构化用模型」，再填：
@@ -83,6 +101,9 @@ src/
   background.js            后台服务线程：调用模型接口
   content/variable-catalog.js  隔离世界：从页面接口读变量清单
 tools/check-format.mjs     命令行：结构化格式检查
+tools/build.mjs            打包：生成 dist/ 和 release/*.zip
+icons/                     扩展图标（16 / 32 / 48 / 128）
+assets/icon-source.jpg     图标源图
 tests/                     node 单元测试
 .agent/                    需求、调研、决策、任务、会话记录
 ```

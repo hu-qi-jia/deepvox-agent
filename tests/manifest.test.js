@@ -130,6 +130,22 @@ test('配置页：字段用下拉框选择，不再有诊断模块和多余的�
   assert.match(code, /fieldLabel/);
 });
 
+test('图标齐全，尺寸和声明一致', () => {
+  assert.ok(manifest.icons, 'manifest 里没有 icons');
+  for (const [size, file] of Object.entries(manifest.icons)) {
+    const full = path.join(root, file);
+    assert.ok(fs.existsSync(full), `缺少图标：${file}`);
+    const buf = fs.readFileSync(full);
+    assert.equal(buf.slice(1, 4).toString('ascii'), 'PNG', `${file} 不是 PNG`);
+    assert.equal(buf.readUInt32BE(16), Number(size), `${file} 的宽度不是 ${size}`);
+    assert.equal(buf.readUInt32BE(20), Number(size), `${file} 的高度不是 ${size}`);
+  }
+  assert.ok(manifest.action.default_icon, 'action 里没有 default_icon');
+  for (const file of Object.values(manifest.action.default_icon)) {
+    assert.ok(fs.existsSync(path.join(root, file)), `default_icon 引用了不存在的文件：${file}`);
+  }
+});
+
 test('模型接口的主机权限是可选权限：装扩展时不申请，配置页里用到才申请', () => {
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*', 'http://*/*']);
   assert.equal(manifest.host_permissions, undefined, '不要声明必需的主机权限');
