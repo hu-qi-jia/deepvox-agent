@@ -1086,6 +1086,21 @@ test('顶栏的关闭是图标按钮，没有文字', async () => {
   assert.equal(ui.closeButton.children[0].tagName.toLowerCase(), 'svg');
 });
 
+test('一键结构化只在处理流程里出现，场景知识不显示', async () => {
+  const { doc, modal } = setup({
+    read: { ok: true, kind: 'textarea', value: 'x', vars: [], counter: 1, max: 100 },
+  });
+  modal.open('promptConfig_knowledge');
+  await flush();
+  const ui = uiOf(doc);
+  assert.equal(ui.structureButton.hidden, true);
+  assert.equal(ui.variableButton.hidden, true);
+
+  click(ui.structureButton);
+  await flush();
+  assert.equal(uiOf(doc).compare.hidden, true, '点了也不会进入对比页');
+});
+
 test('文本域字段没有「插入变量」按钮', async () => {
   const loads = [];
   const { doc, modal } = setup({

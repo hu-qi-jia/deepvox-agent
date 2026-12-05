@@ -16,6 +16,8 @@
   'use strict';
 
   const HOST_ID = 'prompt-kit-modal-host';
+  // 一键结构化只针对「处理流程」：其他字段（场景知识等）不显示这个按钮，也不需要模型规则。
+  const STRUCTURE_FIELD_ID = 'promptConfig_processFlow';
   // 宿主本身不占布局：零尺寸、固定定位，弹窗内容全部由内部的遮罩层铺满视口。
   const HOST_STYLE = 'position:fixed;top:0;left:0;width:0;height:0;overflow:visible;z-index:2147483647;';
   // 弹窗打开期间，这些事件不往页面传：免得页面自己的快捷键、输入框联想被弹窗里的按键触发。
@@ -627,6 +629,7 @@
       // 变量只存在于富文本字段（处理流程）；文本域字段没有变量，不给「插入变量」。
       ui.variableButton.hidden = ui.kind !== 'rich';
       ui.variableButton.disabled = loading;
+      ui.structureButton.hidden = ui.id !== STRUCTURE_FIELD_ID;
       ui.structureButton.disabled = loading;
       ui.structureButton.textContent = loading ? '结构化中…' : '一键结构化';
       ui.editor.readOnly = loading || !ui.controller;
@@ -671,7 +674,7 @@
 
     async function runStructure() {
       const ui = session;
-      if (!ui || !ui.controller || ui.mode !== 'edit') return;
+      if (!ui || !ui.controller || ui.mode !== 'edit' || ui.structureButton.hidden) return;
       hideNotice(ui);
       const original = ui.editor.value;
       const useModel = typeof options.getUseModel === 'function' && options.getUseModel();
@@ -918,7 +921,7 @@
         if (!ui.errorBox.hidden) focusables.push(ui.retryButton);
         if (!ui.footer.hidden) {
           if (!ui.variableButton.hidden) focusables.push(ui.variableButton);
-          focusables.push(ui.structureButton);
+          if (!ui.structureButton.hidden) focusables.push(ui.structureButton);
         }
         if (!ui.compare.hidden) {
           focusables.push(ui.before, ui.after, ui.cancelButton);
@@ -1102,7 +1105,7 @@
     return { open, close, requestClose, isOpen };
   }
 
-  const api = { HOST_ID, createModal };
+  const api = { HOST_ID, STRUCTURE_FIELD_ID, createModal };
 
   if (typeof module === 'object' && module.exports) {
     module.exports = api;
