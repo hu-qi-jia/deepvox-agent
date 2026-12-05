@@ -55,6 +55,24 @@ test('字段里有多级标题和空行，解析不会截断', async () => {
   assert.equal(parsed.fields['处理流程'], text);
 });
 
+test('给了字段名清单时，正文里的 ## 标题不会被当成新字段', async () => {
+  const { buildDoc, parseDoc } = await load();
+  const text = '## 场景说明\n- 这是正文\n\n## 处理流程话术\n\n### [S01]\n话术1：你好';
+  const doc = buildDoc({
+    robot: '10312',
+    scene: '测试一',
+    sceneId: 1,
+    time: 't',
+    kind: 'pull',
+    note: '',
+    fields: [{ label: '场景知识', text }],
+  });
+  const parsed = parseDoc(doc, ['场景名称', '场景知识', '处理流程', '完成条件']);
+  assert.equal(parsed.fields['场景知识'], text);
+  assert.equal(parsed.fields['场景说明'], undefined);
+  assert.equal(parsed.fields['处理流程话术'], undefined);
+});
+
 test('场景名里的非法文件名字符会被替换', async () => {
   const { sanitizeSegment, versionDir } = await load();
   assert.equal(sanitizeSegment('门店/信息:查询'), '门店_信息_查询');

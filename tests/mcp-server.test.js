@@ -397,6 +397,38 @@ test('MCP 服务器：跨场景写文件时校验场景名', async (t) => {
   assert.equal(accepted.scene, '另一个场景');
 });
 
+test('MCP 服务器：文件正文里的 ## 标题不会被当成未知字段', async (t) => {
+  const { server, extension, home } = await startServer();
+  t.after(() => {
+    server.stop();
+    try {
+      extension.ws.close();
+    } catch (error) {
+      // 忽略。
+    }
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  const { buildDoc } = await import('../tools/lib/version-doc.mjs');
+  const file = path.join(home, 'heading.md');
+  fs.writeFileSync(
+    file,
+    buildDoc({
+      robot: '10303',
+      scene: '门店信息查询',
+      sceneId: 99,
+      time: 't',
+      kind: 'pull',
+      note: '',
+      fields: [{ label: '场景知识', text: '## 场景说明\n- 正文\n\n## 处理流程话术\n\n### [S01]\n话术' }],
+    }),
+    'utf8',
+  );
+
+  const pushed = await server.call(1, 'huru_push', { file });
+  assert.equal(pushed.ok, true, JSON.stringify(pushed));
+});
+
 test('MCP 服务器：非扩展来源的连接会被拒绝', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'huru-mcp-origin-'));
   let server = null;

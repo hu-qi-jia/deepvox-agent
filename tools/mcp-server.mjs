@@ -19,8 +19,13 @@ import { createRpc, createLineReader } from './lib/mcp-rpc.mjs';
 import { buildDoc, parseDoc, isoLocal, versionDir, writeVersion, latestVersion } from './lib/version-doc.mjs';
 
 const require = createRequire(import.meta.url);
-const { resolveAny: resolveField, resolveSceneApi } = require('../src/lib/mcp-fields.js');
+const { resolveAny: resolveField, resolveSceneApi, SCENE_FIELDS, GLOBAL_FIELDS, SCENE_API_FIELDS } = require('../src/lib/mcp-fields.js');
 const { MCP_PORT: DEFAULT_PORT } = require('../src/lib/messages.js');
+
+// 版本文件里只有这些是字段小节；正文里以 ## 开头的内容（如「## 场景说明」）不算。
+const KNOWN_LABELS = new Set(
+  [...SCENE_FIELDS, ...GLOBAL_FIELDS, ...SCENE_API_FIELDS].map((field) => field.label),
+);
 
 const log = (text) => process.stderr.write(`[huru-mcp] ${text}\n`);
 
@@ -198,7 +203,7 @@ async function toolPull(args) {
   const next = {};
   for (const item of fields) next[item.label] = item.text;
 
-  const previous = latestVersion(dir);
+  const previous = latestVersion(dir, KNOWN_LABELS);
   if (previous && sameFields(previous.fields, next)) {
     return {
       ok: true,
@@ -310,7 +315,7 @@ async function toolPush(args) {
     } catch (error) {
       return { ok: false, error: `读不到文件：${absolute}` };
     }
-    const parsed = parseDoc(raw);
+    const parsed = parseDoc(raw, KNOWN_LABELS);
 
     let status;
     try {

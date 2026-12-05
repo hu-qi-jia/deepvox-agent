@@ -81,7 +81,8 @@ export function buildDoc({ robot, scene, sceneId, time, kind, note, fields }) {
   return `${lines.join('\n').replace(/\n+$/, '')}\n`;
 }
 
-export function parseDoc(input) {
+export function parseDoc(input, labels) {
+  const known = labels ? new Set(labels) : null;
   const lines = String(input === null || input === undefined ? '' : input).replace(/\r\n/g, '\n').split('\n');
   const meta = {};
   let i = 0;
@@ -106,7 +107,7 @@ export function parseDoc(input) {
 
   for (; i < lines.length; i += 1) {
     const match = SECTION_RE.exec(lines[i]);
-    if (match) {
+    if (match && (!known || known.has(match[1].trim()))) {
       flush();
       current = match[1].trim();
       buffer = [];
@@ -129,14 +130,14 @@ function listVersions(dir) {
   }
 }
 
-/** 最新一版：{ path, name, fields } 或 null。 */
-export function latestVersion(dir) {
+/** 最新一版：{ path, name, fields } 或 null。labels 给定时只把它们当作字段小节标题。 */
+export function latestVersion(dir, labels) {
   const names = listVersions(dir);
   if (!names.length) return null;
   const name = names[names.length - 1];
   const file = path.join(dir, name);
   try {
-    return { name, path: file, ...parseDoc(fs.readFileSync(file, 'utf8')) };
+    return { name, path: file, ...parseDoc(fs.readFileSync(file, 'utf8'), labels) };
   } catch (error) {
     return null;
   }
