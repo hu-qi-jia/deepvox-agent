@@ -49,27 +49,52 @@
       button:active { background: #383838; }
     }
     @media (prefers-reduced-motion: reduce) { button { transition: none; } }
-    svg { width: 11px; height: 11px; flex: none; }
+    svg { width: 12px; height: 12px; flex: none; }
   `;
+
+  // 「四角展开」图标（使用者提供的图形），用 currentColor 跟着按钮颜色走。
+  // 原图的图形只占 1024 视图框的中间约六成，这里裁掉四周空白，小尺寸下才看得清。
+  const ICON_VIEW_BOX = '225 170 630 684';
+  const ICON_PATH =
+    'M788.701405 407.385946V249.081081a13.837838 13.837838 0 0 0-13.837837-13.837838h-166.330811v-55.351351h166.330811a69.189189 69.189189 0 0 1 69.189189 69.189189v158.304865h-55.351352zM235.298595 616.614054V774.918919a13.837838 13.837838 0 0 0 13.837837 13.837838h166.330811v55.351351h-166.330811a69.189189 69.189189 0 0 1-69.189189-69.189189V616.614054h55.351352zM235.298595 407.385946V249.081081a13.837838 13.837838 0 0 1 13.837837-13.837838h166.330811v-55.351351h-166.330811a69.189189 69.189189 0 0 0-69.189189 69.189189v158.304865h55.351352zM788.687568 616.614054V774.918919a13.837838 13.837838 0 0 1-13.837838 13.837838h-166.330811v55.351351h166.330811a69.189189 69.189189 0 0 0 69.189189-69.189189V616.614054h-55.351351z';
 
   function createIcon(doc) {
     const NS = 'http://www.w3.org/2000/svg';
     const svg = doc.createElementNS(NS, 'svg');
     for (const [name, value] of Object.entries({
-      viewBox: '0 0 16 16',
+      viewBox: ICON_VIEW_BOX,
       fill: 'none',
-      stroke: 'currentColor',
-      'stroke-width': '1.5',
-      'stroke-linecap': 'round',
-      'stroke-linejoin': 'round',
       'aria-hidden': 'true',
     })) {
       svg.setAttribute(name, value);
     }
     const path = doc.createElementNS(NS, 'path');
-    path.setAttribute('d', 'M10 2h4v4M6 14H2v-4M14 2L9.5 6.5M2 14l4.5-4.5');
+    path.setAttribute('d', ICON_PATH);
+    path.setAttribute('fill', 'currentColor');
     svg.appendChild(path);
     return svg;
+  }
+
+  /**
+   * 把按钮的垂直中线对到标签文字的中线。不同字体、缩放、行高下，光靠
+   * vertical-align: middle 会差 1 ~ 3px，这里量一次再补上。
+   */
+  function alignToLabel(host, mount) {
+    if (!mount || mount.mode !== 'label') return;
+    const doc = host.ownerDocument;
+    const win = doc && doc.defaultView;
+    const run = () => {
+      if (!host.isConnected || typeof mount.target.querySelector !== 'function') return;
+      const label = mount.target.querySelector('label');
+      if (!label || typeof label.getBoundingClientRect !== 'function') return;
+      const labelRect = label.getBoundingClientRect();
+      const hostRect = host.getBoundingClientRect();
+      if (!labelRect.height || !hostRect.height) return;
+      const dy = labelRect.top + labelRect.height / 2 - (hostRect.top + hostRect.height / 2);
+      host.style.transform = Math.abs(dy) >= 0.5 ? `translateY(${Math.round(dy * 100) / 100}px)` : '';
+    };
+    if (win && typeof win.requestAnimationFrame === 'function') win.requestAnimationFrame(run);
+    else run();
   }
 
   /** mode：'label' 挂在标签行末尾；'above' 字段没有标签行时挂在控件区最前面。 */
@@ -152,6 +177,7 @@
         const next = createButton(doc, id, mount.mode);
         if (mount.mode === 'label') {
           mount.target.appendChild(next);
+          alignToLabel(next, mount);
         } else {
           mount.target.insertBefore(next, mount.target.firstChild || null);
         }

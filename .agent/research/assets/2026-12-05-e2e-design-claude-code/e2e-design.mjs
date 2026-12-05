@@ -117,14 +117,26 @@ try {
   report('展开按钮', await page.evaluate((fieldId) => {
     const host = document.querySelector(`.prompt-kit-expand-host[data-prompt-kit-field="${fieldId}"]`);
     const button = host.shadowRoot.querySelector('button');
+    const svg = button.querySelector('svg');
     const style = getComputedStyle(button);
     const box = button.getBoundingClientRect();
+    const item = document.getElementById(fieldId).closest('.ant-form-item');
+    const label = item.querySelector('.ant-form-item-label label');
+    const labelBox = label.getBoundingClientRect();
+    const hostBox = host.getBoundingClientRect();
+    const center = (rect) => rect.top + rect.height / 2;
     return {
       height: Math.round(box.height),
       radius: style.borderRadius,
       border: `${style.borderWidth} ${style.borderColor}`,
       background: style.backgroundColor,
       color: style.color,
+      iconViewBox: svg.getAttribute('viewBox'),
+      iconSize: Math.round(svg.getBoundingClientRect().width),
+      iconPathStart: (svg.querySelector('path').getAttribute('d') || '').slice(0, 24),
+      labelCenterY: Math.round(center(labelBox) * 10) / 10,
+      hostCenterY: Math.round(center(hostBox) * 10) / 10,
+      centerDiff: Math.round((center(hostBox) - center(labelBox)) * 10) / 10,
     };
   }, FLOW));
 
@@ -152,9 +164,10 @@ try {
       };
       return {
         sheet: { ...styleOf('.pk-sheet', ['backgroundColor', 'borderRadius']), ...boxOf('.pk-sheet') },
-        header: styleOf('.pk-header', ['backgroundColor', 'borderBottomColor']),
-        title: styleOf('.pk-title', ['fontSize', 'color']),
-        count: styleOf('.pk-count', ['fontFamily', 'color']),
+        header: styleOf('.pk-header', ['backgroundColor', 'borderBottomWidth']),
+        footer: styleOf('.pk-footer', ['borderTopWidth']),
+        title: styleOf('.pk-title', ['fontSize', 'fontWeight', 'color']),
+        count: styleOf('.pk-count', ['fontFamily', 'fontSize', 'color', 'backgroundColor']),
         editorCard: styleOf('.pk-card', ['backgroundColor', 'borderColor', 'borderRadius']),
         editor: styleOf('.pk-editor', ['fontSize', 'color']),
         primary: styleOf('.pk-apply', ['backgroundColor', 'color', 'borderRadius']),

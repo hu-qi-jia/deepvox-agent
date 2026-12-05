@@ -93,13 +93,12 @@
     /* 顶栏：左边标题和字数，右边状态和关闭 */
     .pk-header {
       flex: none; display: flex; align-items: center; gap: 10px;
-      min-height: 44px; padding: 6px 8px 6px 14px; box-sizing: border-box;
+      min-height: 44px; padding: 6px 8px 6px 16px; box-sizing: border-box;
       background: var(--pk-surface);
-      border-bottom: 1px solid var(--pk-border);
     }
-    .pk-title-group { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
-    .pk-title { margin: 0; font-size: 13px; font-weight: 600; line-height: 18px; letter-spacing: .1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .pk-count { font: 11px/1 var(--pk-mono); color: var(--pk-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .pk-title-group { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+    .pk-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 20px; letter-spacing: .1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pk-count { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 4px; background: var(--pk-raised); font: 500 12px/1 var(--pk-mono); color: var(--pk-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .pk-count.pk-over { color: var(--pk-red); }
     .pk-nav-status { flex: none; display: flex; }
     .pk-status {
@@ -199,7 +198,7 @@
     .pk-warn[hidden] { display: none; }
     .pk-footer {
       flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
-      padding: 8px 12px; border-top: 1px solid var(--pk-border); background: var(--pk-surface);
+      padding: 8px 12px; background: var(--pk-surface);
     }
     .pk-footer-actions { display: flex; gap: 8px; }
     .pk-hint { font-size: 11px; color: var(--pk-text-3); }
