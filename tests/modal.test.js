@@ -1,31 +1,52 @@
-// 全屏编辑弹窗的单元测试。用共享假 DOM 顶替页面，验证打开、显示、关闭和几个交互细节。
+// 全屏编辑弹窗的单元测试。用共享假 DOM 顶替页面，验证打开、显示、编辑同步、关闭确认和几个交互细节。
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createFakeDoc, createEvent } = require('./helpers/fake-dom.js');
+const { createClock, settle } = require('./helpers/clock.js');
 
 globalThis.PromptFields = require('../src/lib/fields.js');
 globalThis.PromptKit = require('../src/lib/value-codec.js');
+globalThis.PromptSyncController = require('../src/lib/sync-controller.js');
+const { createSyncController, DEFAULT_DELAY_MS } = require('../src/lib/sync-controller.js');
 const { HOST_ID, createModal } = require('../src/content/modal.js');
 
 const G = '﻿';
 const FLOW = 'promptConfig_processFlow';
+const flush = settle;
 
-const flush = () => new Promise((resolve) => setImmediate(resolve));
+const READ_OK = { ok: true, value: '原文', vars: [], counter: 2, max: null };
 
+/** 可控的字段读写：读立即返回，写的兑现时机由测试决定。 */
 function createIo(read) {
-  const calls = [];
+  const reads = [];
+  const writes = [];
   return {
-    calls,
+    reads,
+    writes,
     read(id) {
-      calls.push(id);
-      return Promise.resolve(typeof read === 'function' ? read(id, calls.length) : read);
+      reads.push(id);
+      return Promise.resolve(typeof read === 'function' ? read(id, reads.length) : read);
     },
     write(id, value) {
-      calls.push(['write', id, value]);
-      return Promise.resolve({ ok: true });
+      return new Promise((resolve) => writes.push({ id, value, resolve }));
+    },
+    settleWrite(index, result) {
+      writes[index].resolve(result);
     },
   };
+}
+
+function setup({ read = READ_OK } = {}) {
+  const doc = createFakeDoc();
+  const clock = createClock();
+  const io = createIo(read);
+  const modal = createModal(doc, {
+    fieldIo: io,
+    createController: (options) =>
+      createSyncController({ ...options, setTimer: clock.setTimer, clearTimer: clock.clearTimer }),
+  });
+  return { doc, clock, io, modal };
 }
 
 /** 从假页面里把弹窗的各个元素找出来；没有弹窗时返回 null。 */
@@ -34,7 +55,7 @@ function uiOf(doc) {
   if (!host) return null;
   const backdrop = host.shadowRoot.children[1];
   const sheet = backdrop.children[0];
-  const [header, body, footer] = sheet.children;
+  const [header, body, warn, confirm, footer] = sheet.children;
   const titleGroup = header.children[0];
   return {
     host,
@@ -48,25 +69,42 @@ function uiOf(doc) {
     errorBox: body.children[1],
     errorText: body.children[1].children[0],
     retryButton: body.children[1].children[1],
+    warn,
+    confirm,
+    confirmText: confirm.children[0],
+    stayButton: confirm.children[1].children[0],
+    discardButton: confirm.children[1].children[1],
     status: footer.children[0],
     hint: footer.children[1],
   };
 }
 
-const READ_OK = { ok: true, value: 'x', vars: [], counter: 1, max: null };
+/** 模拟在文本域里输入。 */
+function type(ui, text) {
+  ui.editor.value = text;
+  ui.editor.dispatchEvent(createEvent('input', { bubbles: true }));
+}
+
+const pressEsc = (ui) => {
+  const event = createEvent('keydown', { key: 'Escape', bubbles: true });
+  ui.editor.dispatchEvent(event);
+  return event;
+};
+
+// ---------- 打开、显示、关闭 ----------
 
 test('打开后先显示加载中，读取成功后显示字段名、内容和计数', async () => {
-  const doc = createFakeDoc();
-  const io = createIo({
-    ok: true,
-    id: FLOW,
-    kind: 'rich',
-    value: `第一行\n或 ${G}\${13778}${G}已有值`,
-    vars: [{ id: '13778', name: '门店名称' }],
-    counter: 12,
-    max: 4000,
+  const { doc, io, modal } = setup({
+    read: {
+      ok: true,
+      id: FLOW,
+      kind: 'rich',
+      value: `第一行\n或 ${G}\${13778}${G}已有值`,
+      vars: [{ id: '13778', name: '门店名称' }],
+      counter: 12,
+      max: 4000,
+    },
   });
-  const modal = createModal(doc, { fieldIo: io });
   modal.open(FLOW);
 
   let ui = uiOf(doc);
@@ -80,52 +118,52 @@ test('打开后先显示加载中，读取成功后显示字段名、内容和�
   assert.equal(ui.title.textContent, '处理流程');
   assert.equal(ui.editor.value, '加载中…');
   assert.equal(ui.editor.readOnly, true);
-  assert.deepEqual(io.calls, [FLOW]);
+  assert.deepEqual(io.reads, [FLOW]);
 
   await flush();
   ui = uiOf(doc);
   assert.equal(ui.editor.value, '第一行\n或 {{门店名称}}已有值');
+  assert.equal(ui.editor.readOnly, false);
   assert.equal(ui.count.textContent, '12 / 4000');
-  assert.equal(ui.status.textContent, '只读预览');
+  assert.equal(ui.status.textContent, '已同步');
   assert.equal(ui.errorBox.hidden, true);
   assert.equal(ui.editor.hidden, false);
+  assert.equal(ui.confirm.hidden, true);
   assert.equal(modal.isOpen(), true);
 });
 
-test('没有上限时只显示已用；超过上限时计数标红', async () => {
-  const doc = createFakeDoc();
-  let modal = createModal(doc, { fieldIo: createIo({ ...READ_OK, value: 'abcd', counter: 4, max: null }) });
+test('没有上限时只显示已用；内容已超过上限时计数标红', async () => {
+  const { doc, modal } = setup({ read: { ...READ_OK, value: 'abcd', counter: 4, max: null } });
   modal.open(FLOW);
   await flush();
   assert.equal(uiOf(doc).count.textContent, '4');
   assert.equal(uiOf(doc).count.classList.contains('pk-over'), false);
   modal.close();
 
-  modal = createModal(doc, { fieldIo: createIo({ ...READ_OK, value: 'abcdef', counter: 6, max: 3 }) });
   modal.open(FLOW);
   await flush();
-  assert.equal(uiOf(doc).count.textContent, '6 / 3');
-  assert.equal(uiOf(doc).count.classList.contains('pk-over'), true);
+  assert.equal(uiOf(doc).count.textContent, '4');
+  modal.close();
+
+  const over = setup({ read: { ...READ_OK, value: 'abcdef', counter: 6, max: 3 } });
+  over.modal.open(FLOW);
+  await flush();
+  assert.equal(uiOf(over.doc).count.textContent, '6 / 3');
+  assert.equal(uiOf(over.doc).count.classList.contains('pk-over'), true);
 });
 
 test('未知字段的标题用 id', async () => {
-  const doc = createFakeDoc();
-  const modal = createModal(doc, { fieldIo: createIo(READ_OK) });
+  const { doc, modal } = setup();
   modal.open('some_field');
   await flush();
   assert.equal(uiOf(doc).title.textContent, 'some_field');
 });
 
 test('读取失败时显示错误和重试按钮，重试成功后显示内容', async () => {
-  const doc = createFakeDoc();
-  let attempt = 0;
-  const io = createIo(() => {
-    attempt += 1;
-    return attempt === 1
-      ? { ok: false, error: '页面桥接没有响应' }
-      : { ...READ_OK, value: '好了', counter: 2, max: 100 };
+  const { doc, io, modal } = setup({
+    read: (_id, attempt) =>
+      attempt === 1 ? { ok: false, error: '页面桥接没有响应' } : { ...READ_OK, value: '好了', counter: 2, max: 100 },
   });
-  const modal = createModal(doc, { fieldIo: io });
   modal.open(FLOW);
   await flush();
 
@@ -140,7 +178,7 @@ test('读取失败时显示错误和重试按钮，重试成功后显示内容',
   ui = uiOf(doc);
   assert.equal(ui.editor.hidden, false);
   assert.equal(ui.editor.value, '好了');
-  assert.equal(io.calls.length, 2);
+  assert.equal(io.reads.length, 2);
 });
 
 test('读取时抛异常也按读取失败处理', async () => {
@@ -156,29 +194,34 @@ test('读取时抛异常也按读取失败处理', async () => {
   assert.equal(uiOf(doc).errorText.textContent, '读取失败：炸了');
 });
 
-test('Esc 关闭：宿主从页面移除，监听器一并移除，并回调 onClose', async () => {
+test('已同步时 Esc 直接关闭：宿主移除、监听器移除、回调 onClose', async () => {
   const doc = createFakeDoc();
   const closed = [];
-  const modal = createModal(doc, { fieldIo: createIo(READ_OK), onClose: (id) => closed.push(id) });
+  const modal = createModal(doc, {
+    fieldIo: createIo(READ_OK),
+    onClose: (id) => closed.push(id),
+  });
   modal.open(FLOW);
   await flush();
   const ui = uiOf(doc);
 
-  const event = createEvent('keydown', { key: 'Escape', bubbles: true });
-  ui.editor.dispatchEvent(event);
-
+  const event = pressEsc(ui);
   assert.equal(event.defaultPrevented, true);
+  await flush();
+
   assert.equal(modal.isOpen(), false);
   assert.equal(uiOf(doc), null);
   assert.deepEqual(closed, [FLOW]);
   assert.equal(ui.backdrop.listeners.get('keydown').length, 0);
   assert.equal(ui.closeButton.listeners.get('click').length, 0);
+  assert.equal(doc.defaultView.listenerCount('keydown'), 0);
+  assert.equal(doc.defaultView.listenerCount('blur'), 0);
+  assert.equal(doc.listenerCount('visibilitychange'), 0);
   assert.doesNotThrow(() => ui.backdrop.dispatchEvent(createEvent('keydown', { key: 'Escape', bubbles: true })));
 });
 
 test('点遮罩不关闭，点「关闭」按钮才关闭', async () => {
-  const doc = createFakeDoc();
-  const modal = createModal(doc, { fieldIo: createIo(READ_OK) });
+  const { doc, modal } = setup();
   modal.open(FLOW);
   await flush();
   const ui = uiOf(doc);
@@ -189,20 +232,19 @@ test('点遮罩不关闭，点「关闭」按钮才关闭', async () => {
   assert.equal(mousedown.defaultPrevented, true);
 
   ui.closeButton.dispatchEvent(createEvent('click'));
+  await flush();
   assert.equal(modal.isOpen(), false);
   assert.equal(uiOf(doc), null);
 });
 
 test('重复打开只保留一个弹窗', async () => {
-  const doc = createFakeDoc();
-  const io = createIo(READ_OK);
-  const modal = createModal(doc, { fieldIo: io });
+  const { doc, io, modal } = setup();
   modal.open(FLOW);
   await flush();
   modal.open(FLOW);
   await flush();
   assert.equal(doc.body.children.filter((child) => child.id === HOST_ID).length, 1);
-  assert.equal(io.calls.length, 2);
+  assert.equal(io.reads.length, 2);
 });
 
 test('读取返回前就关闭：结果到达后不再改动页面', async () => {
@@ -225,9 +267,288 @@ test('读取返回前就关闭：结果到达后不再改动页面', async () =>
   assert.equal(modal.isOpen(), false);
 });
 
+// ---------- 编辑与同步 ----------
+
+test('输入后防抖到期写回页面，成功后显示「已同步」和页面计数', async () => {
+  const { doc, clock, io, modal } = setup({ read: { ...READ_OK, value: '原文', counter: 2, max: 100 } });
+  modal.open(FLOW);
+  await flush();
+  let ui = uiOf(doc);
+
+  type(ui, '新内容');
+  assert.equal(ui.status.textContent, '同步中…');
+  assert.equal(io.writes.length, 0);
+
+  clock.tick(DEFAULT_DELAY_MS);
+  await flush();
+  assert.equal(io.writes.length, 1);
+  assert.equal(io.writes[0].id, FLOW);
+  assert.equal(io.writes[0].value, '新内容');
+
+  io.settleWrite(0, { ok: true, counter: 3 });
+  await flush();
+  ui = uiOf(doc);
+  assert.equal(ui.status.textContent, '已同步');
+  assert.equal(ui.status.classList.contains('pk-bad'), false);
+  assert.equal(ui.count.textContent, '3 / 100');
+});
+
+test('变量显示成 {{名称}}，写回时还原成变量标记', async () => {
+  const { doc, clock, io, modal } = setup({
+    read: {
+      ok: true,
+      value: `或 ${G}\${13778}${G}已有值`,
+      vars: [{ id: '13778', name: '门店名称' }],
+      counter: 9,
+      max: 4000,
+    },
+  });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+  assert.equal(ui.editor.value, '或 {{门店名称}}已有值');
+
+  type(ui, '改：{{门店名称}}');
+  clock.tick(DEFAULT_DELAY_MS);
+  await flush();
+  assert.equal(io.writes[0].value, `改：${G}\${13778}${G}`);
+});
+
+test('组字期间不同步，组字结束后才同步', async () => {
+  const { doc, clock, io, modal } = setup();
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+
+  ui.editor.dispatchEvent(createEvent('compositionstart', { bubbles: true }));
+  type(ui, 'zhong');
+  clock.tick(1000);
+  await flush();
+  assert.equal(io.writes.length, 0);
+  assert.equal(ui.status.textContent, '已同步');
+
+  ui.editor.value = '中';
+  ui.editor.dispatchEvent(createEvent('compositionend', { bubbles: true }));
+  assert.equal(ui.status.textContent, '同步中…');
+  clock.tick(DEFAULT_DELAY_MS);
+  await flush();
+  assert.deepEqual(io.writes.map((item) => item.value), ['中']);
+});
+
+test('超限：标红提示、不写入；删减到上限内后恢复同步', async () => {
+  const { doc, clock, io, modal } = setup({ read: { ...READ_OK, value: 'abcde', counter: 5, max: 5 } });
+  modal.open(FLOW);
+  await flush();
+  let ui = uiOf(doc);
+
+  type(ui, 'abcdef');
+  assert.equal(ui.status.textContent, '超出上限，未同步到页面');
+  assert.equal(ui.status.classList.contains('pk-bad'), true);
+  assert.equal(ui.count.textContent, '6 / 5');
+  assert.equal(ui.count.classList.contains('pk-over'), true);
+  assert.equal(ui.editor.classList.contains('pk-over'), true);
+
+  clock.tick(1000);
+  await flush();
+  assert.equal(io.writes.length, 0);
+
+  type(ui, 'abcd');
+  ui = uiOf(doc);
+  assert.equal(ui.status.textContent, '同步中…');
+  assert.equal(ui.status.classList.contains('pk-bad'), false);
+  assert.equal(ui.count.classList.contains('pk-over'), false);
+  assert.equal(ui.editor.classList.contains('pk-over'), false);
+
+  clock.tick(DEFAULT_DELAY_MS);
+  await flush();
+  assert.deepEqual(io.writes.map((item) => item.value), ['abcd']);
+});
+
+test('写入失败：状态栏显示原因并标红', async () => {
+  const { doc, clock, io, modal } = setup();
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+
+  type(ui, 'x');
+  clock.tick(DEFAULT_DELAY_MS);
+  await flush();
+  io.settleWrite(0, { ok: false, error: '写入后页面内容与预期不一致' });
+  await flush();
+
+  assert.equal(ui.status.textContent, '同步失败：写入后页面内容与预期不一致');
+  assert.equal(ui.status.classList.contains('pk-bad'), true);
+});
+
+test('未识别的变量给出提示，不阻止同步', async () => {
+  const { doc, clock, io, modal } = setup({
+    read: { ok: true, value: 'x', vars: [{ id: '13778', name: '门店名称' }], counter: 1, max: 100 },
+  });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+  assert.equal(ui.warn.hidden, true);
+
+  type(ui, '{{甲}} {{门店名称}}');
+  assert.equal(ui.warn.hidden, false);
+  assert.match(ui.warn.textContent, /\{\{甲\}\}/);
+  assert.match(ui.warn.textContent, /按普通文本写入/);
+
+  clock.tick(DEFAULT_DELAY_MS);
+  await flush();
+  io.settleWrite(0, { ok: true, counter: 12 });
+  await flush();
+  assert.equal(ui.warn.hidden, false, '内容没变，提示还在');
+
+  type(ui, '{{门店名称}}');
+  assert.equal(ui.warn.hidden, true);
+});
+
+test('失焦和标签页隐藏时强制同步；标签页可见时不触发', async () => {
+  const { doc, io, modal } = setup();
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+
+  type(ui, 'x');
+  doc.defaultView.emit('blur', createEvent('blur'));
+  await flush();
+  assert.equal(io.writes.length, 1);
+  io.settleWrite(0, { ok: true, counter: 1 });
+  await flush();
+
+  type(ui, 'xy');
+  doc.visibilityState = 'hidden';
+  doc.emit('visibilitychange', createEvent('visibilitychange'));
+  await flush();
+  assert.equal(io.writes.length, 2);
+  io.settleWrite(1, { ok: true, counter: 2 });
+  await flush();
+
+  type(ui, 'xyz');
+  doc.visibilityState = 'visible';
+  doc.emit('visibilitychange', createEvent('visibilitychange'));
+  await flush();
+  assert.equal(io.writes.length, 2);
+});
+
+// ---------- 关闭前的同步与确认 ----------
+
+test('关闭前强制同步：还没到防抖的改动在关闭时写入，成功后直接关闭', async () => {
+  const { doc, io, modal } = setup();
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+
+  type(ui, 'x');
+  assert.equal(io.writes.length, 0);
+
+  pressEsc(ui);
+  await flush();
+  assert.equal(io.writes.length, 1, '关闭时立即写入');
+  assert.equal(modal.isOpen(), true, '等写入结果');
+
+  io.settleWrite(0, { ok: true, counter: 1 });
+  await flush();
+  assert.equal(modal.isOpen(), false);
+  assert.equal(uiOf(doc), null);
+});
+
+test('有未同步改动（超限）时关闭要确认：继续编辑 / 放弃改动', async () => {
+  const { doc, io, modal } = setup({ read: { ...READ_OK, value: 'ab', counter: 2, max: 2 } });
+  modal.open(FLOW);
+  await flush();
+  let ui = uiOf(doc);
+
+  type(ui, 'abc');
+  pressEsc(ui);
+  await flush();
+
+  ui = uiOf(doc);
+  assert.equal(modal.isOpen(), true);
+  assert.equal(io.writes.length, 0, '超限不写入');
+  assert.equal(ui.confirm.hidden, false);
+  assert.match(ui.confirmText.textContent, /超出了字数上限/);
+  assert.equal(ui.shadow.activeElement, ui.stayButton);
+
+  ui.stayButton.dispatchEvent(createEvent('click'));
+  assert.equal(ui.confirm.hidden, true);
+  assert.equal(ui.shadow.activeElement, ui.editor);
+  assert.equal(modal.isOpen(), true);
+
+  pressEsc(ui);
+  await flush();
+  assert.equal(uiOf(doc).confirm.hidden, false, '再次 Esc 仍然只是确认');
+
+  uiOf(doc).discardButton.dispatchEvent(createEvent('click'));
+  assert.equal(modal.isOpen(), false);
+  assert.equal(uiOf(doc), null);
+});
+
+test('写入失败后关闭要确认，放弃改动才关闭', async () => {
+  const { doc, io, modal } = setup();
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+
+  type(ui, 'x');
+  pressEsc(ui);
+  await flush();
+  io.settleWrite(0, { ok: false, error: '桥接超时' });
+  await flush();
+
+  assert.equal(modal.isOpen(), true);
+  assert.equal(ui.confirm.hidden, false);
+  assert.match(ui.confirmText.textContent, /同步失败（桥接超时）/);
+
+  ui.discardButton.dispatchEvent(createEvent('click'));
+  assert.equal(modal.isOpen(), false);
+});
+
+test('同步成功后确认条自动消失', async () => {
+  const { doc, clock, io, modal } = setup({ read: { ...READ_OK, value: 'ab', counter: 2, max: 2 } });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+
+  type(ui, 'abc');
+  pressEsc(ui);
+  await flush();
+  assert.equal(ui.confirm.hidden, false);
+
+  type(ui, 'a');
+  assert.equal(ui.confirm.hidden, true, '回到上限内，开始同步');
+  clock.tick(DEFAULT_DELAY_MS);
+  await flush();
+  io.settleWrite(0, { ok: true, counter: 1 });
+  await flush();
+  assert.equal(ui.confirm.hidden, true);
+  assert.equal(ui.status.textContent, '已同步');
+});
+
+test('关闭会销毁控制器：迟到的写入结果不再改动页面', async () => {
+  const { doc, clock, io, modal } = setup();
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+
+  type(ui, 'x');
+  clock.tick(DEFAULT_DELAY_MS);
+  await flush();
+  assert.equal(io.writes.length, 1);
+
+  modal.close();
+  assert.equal(uiOf(doc), null);
+  assert.doesNotThrow(() => io.settleWrite(0, { ok: true, counter: 1 }));
+  await flush();
+  assert.equal(doc.defaultView.listenerCount('blur'), 0);
+  assert.equal(doc.listenerCount('visibilitychange'), 0);
+});
+
+// ---------- 焦点、滚动、事件隔离 ----------
+
 test('Tab 在弹窗内的可聚焦元素之间循环', async () => {
-  const doc = createFakeDoc();
-  const modal = createModal(doc, { fieldIo: createIo(READ_OK) });
+  const { doc, modal } = setup();
   modal.open(FLOW);
   await flush();
   const ui = uiOf(doc);
@@ -244,7 +565,6 @@ test('Tab 在弹窗内的可聚焦元素之间循环', async () => {
   assert.equal(shiftTab.defaultPrevented, true);
   assert.equal(ui.shadow.activeElement, ui.editor);
 
-  // 焦点在第一个元素上按 Tab：不是最后一个，交给浏览器自己移动
   ui.closeButton.focus();
   const plainTab = createEvent('keydown', { key: 'Tab', bubbles: true });
   ui.closeButton.dispatchEvent(plainTab);
@@ -252,30 +572,25 @@ test('Tab 在弹窗内的可聚焦元素之间循环', async () => {
 });
 
 test('读取失败时重试按钮也参与焦点循环', async () => {
-  const doc = createFakeDoc();
-  const modal = createModal(doc, { fieldIo: createIo({ ok: false, error: 'x' }) });
+  const { doc, modal } = setup({ read: { ok: false, error: 'x' } });
   modal.open(FLOW);
   await flush();
   const ui = uiOf(doc);
 
-  // 焦点不在可聚焦元素上（编辑器已隐藏）时，Tab 回到第一个
   const tab = createEvent('keydown', { key: 'Tab', bubbles: true });
   ui.editor.dispatchEvent(tab);
   assert.equal(tab.defaultPrevented, true);
   assert.equal(ui.shadow.activeElement, ui.closeButton);
 
-  // 从关闭按钮 Tab 到重试按钮：中间移动不拦截
   const plain = createEvent('keydown', { key: 'Tab', bubbles: true });
   ui.closeButton.dispatchEvent(plain);
   assert.equal(plain.defaultPrevented, false);
 
-  // 从最后一个（重试按钮）按 Shift+Tab：不是第一个，交给浏览器
   ui.retryButton.focus();
   const plainShift = createEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true });
   ui.retryButton.dispatchEvent(plainShift);
   assert.equal(plainShift.defaultPrevented, false);
 
-  // 从第一个（关闭按钮）按 Shift+Tab：绕到最后一个（重试按钮）
   ui.closeButton.focus();
   const shiftTab = createEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true });
   ui.closeButton.dispatchEvent(shiftTab);
@@ -283,9 +598,33 @@ test('读取失败时重试按钮也参与焦点循环', async () => {
   assert.equal(ui.shadow.activeElement, ui.retryButton);
 });
 
+test('确认条出现时，它的按钮也参与焦点循环', async () => {
+  const { doc, modal } = setup({ read: { ...READ_OK, value: 'ab', counter: 2, max: 2 } });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+
+  type(ui, 'abc');
+  pressEsc(ui);
+  await flush();
+  assert.equal(ui.confirm.hidden, false);
+
+  // 焦点在第一个（关闭按钮）上按 Shift+Tab：绕到最后一个（放弃改动）
+  ui.closeButton.focus();
+  const shiftTab = createEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true });
+  ui.closeButton.dispatchEvent(shiftTab);
+  assert.equal(shiftTab.defaultPrevented, true);
+  assert.equal(ui.shadow.activeElement, ui.discardButton);
+
+  // 焦点在最后一个上按 Tab：绕回第一个
+  const tab = createEvent('keydown', { key: 'Tab', bubbles: true });
+  ui.discardButton.dispatchEvent(tab);
+  assert.equal(tab.defaultPrevented, true);
+  assert.equal(ui.shadow.activeElement, ui.closeButton);
+});
+
 test('滚动：不在编辑器上的滚轮 / 触摸滑动被拦掉', async () => {
-  const doc = createFakeDoc();
-  const modal = createModal(doc, { fieldIo: createIo(READ_OK) });
+  const { doc, modal } = setup();
   modal.open(FLOW);
   await flush();
   const ui = uiOf(doc);
@@ -304,8 +643,7 @@ test('滚动：不在编辑器上的滚轮 / 触摸滑动被拦掉', async () =>
 });
 
 test('弹窗里的输入类事件不传到页面', async () => {
-  const doc = createFakeDoc();
-  const modal = createModal(doc, { fieldIo: createIo(READ_OK) });
+  const { doc, modal } = setup();
   modal.open(FLOW);
   await flush();
   const ui = uiOf(doc);
@@ -325,8 +663,7 @@ test('弹窗里的输入类事件不传到页面', async () => {
 });
 
 test('键盘事件在 window 捕获阶段就被拦掉，Esc 也在这里处理；关闭后监听器移除', async () => {
-  const doc = createFakeDoc();
-  const modal = createModal(doc, { fieldIo: createIo(READ_OK) });
+  const { doc, modal } = setup();
   modal.open(FLOW);
   await flush();
 
@@ -342,6 +679,7 @@ test('键盘事件在 window 捕获阶段就被拦掉，Esc 也在这里处理�
   const esc = createEvent('keydown', { key: 'Escape' });
   doc.defaultView.emit('keydown', esc);
   assert.equal(esc.defaultPrevented, true);
+  await flush();
   assert.equal(modal.isOpen(), false);
 
   for (const type of ['keydown', 'keyup', 'keypress']) {

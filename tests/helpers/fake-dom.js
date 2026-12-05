@@ -208,6 +208,7 @@ function createFakeDoc(href = 'https://b.163.com/deepvox/agentbot?id=10303') {
   const doc = {};
   doc.location = { href };
   doc.activeElement = null;
+  doc.visibilityState = 'visible';
   doc.body = new FakeNode(doc, 'BODY');
   doc.createElement = (tag) => new FakeNode(doc, tag.toUpperCase());
   doc.createElementNS = (_ns, tag) => new FakeNode(doc, tag);
@@ -246,6 +247,24 @@ function createFakeDoc(href = 'https://b.163.com/deepvox/agentbot?id=10303') {
       return (winListeners.get(type) || []).length;
     },
   };
+
+  // 文档级监听（visibilitychange 等）。
+  const docListeners = new Map();
+  doc.addEventListener = (type, fn) => {
+    if (!docListeners.has(type)) docListeners.set(type, []);
+    docListeners.get(type).push(fn);
+  };
+  doc.removeEventListener = (type, fn) => {
+    const list = docListeners.get(type);
+    if (!list) return;
+    const index = list.indexOf(fn);
+    if (index >= 0) list.splice(index, 1);
+  };
+  doc.emit = (type, event) => {
+    for (const fn of [...(docListeners.get(type) || [])]) fn(event);
+  };
+  doc.listenerCount = (type) => (docListeners.get(type) || []).length;
+
   return doc;
 }
 

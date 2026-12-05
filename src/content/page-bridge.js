@@ -27,6 +27,7 @@
   const { countText, extractTokenIds } = PromptKit;
 
   const WRITE_SETTLE_MS = 350; // 写入后等页面重渲染再核对
+  const WRITE_RECHECK_MS = 400; // 第一次核对不上时，隔一会儿再核对一次
   const COUNTER_RE = /^\s*(\d+)\s*\/\s*(\d+)\s*$/;
   const GUARD_RE = /\uFEFF/g;
 
@@ -159,13 +160,23 @@
       return;
     }
 
-    setTimeout(() => {
+    const respondIfCurrent = (result) => {
       // 有更新的写入在路上时，由那次写入负责核对。
       if (writeSeq.get(id) !== seq) {
         respond(requestId, { ok: true, id, superseded: true });
         return;
       }
-      respond(requestId, verify(id, value));
+      respond(requestId, result);
+    };
+
+    setTimeout(() => {
+      const first = verify(id, value);
+      if (first.ok) {
+        respondIfCurrent(first);
+        return;
+      }
+      // 页面偶尔渲染得慢：第一次核对不上时再等一会儿复核一次，避免误报。
+      setTimeout(() => respondIfCurrent(verify(id, value)), WRITE_RECHECK_MS);
     }, WRITE_SETTLE_MS);
   }
 
