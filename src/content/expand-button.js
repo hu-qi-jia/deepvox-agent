@@ -18,7 +18,8 @@
   const HOST_STYLE_LABEL = 'display:inline-flex;align-items:center;margin-left:8px;vertical-align:middle;';
   const HOST_STYLE_ABOVE = 'display:flex;margin-bottom:4px;';
 
-  // iOS 风格的胶囊按钮：淡蓝底、蓝字，按下时轻微缩小；配色跟随系统浅色 / 深色外观。
+  // Claude Code 风格的小按钮：细描边、小圆角、克制的灰字，悬停时加深；
+  // 配色跟随系统浅色 / 深色外观。
   const SHADOW_CSS = `
     :host { all: initial; }
     button {
@@ -28,22 +29,24 @@
       align-items: center;
       gap: 4px;
       height: 22px;
-      padding: 0 9px 0 7px;
-      border-radius: 11px;
-      background: rgba(0, 122, 255, .12);
-      color: #007AFF;
+      padding: 0 8px 0 6px;
+      border: 1px solid rgba(31, 30, 29, .16);
+      border-radius: 5px;
+      background: #FFF;
+      color: #6B6862;
       font: 500 12px/1 -apple-system, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Segoe UI", "Microsoft YaHei", sans-serif;
-      transition: background-color 120ms ease, transform 120ms ease, opacity 120ms ease;
+      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
       white-space: nowrap;
       cursor: pointer;
       user-select: none;
     }
-    button:hover { background: rgba(0, 122, 255, .2); }
-    button:active { transform: scale(.95); opacity: .7; }
-    button:focus-visible { outline: 2px solid #007AFF; outline-offset: 2px; }
+    button:hover { color: #1F1E1D; border-color: rgba(31, 30, 29, .32); background: #FAF9F5; }
+    button:active { background: #F2F1EC; }
+    button:focus-visible { outline: 2px solid #D97757; outline-offset: 1px; }
     @media (prefers-color-scheme: dark) {
-      button { background: rgba(10, 132, 255, .24); color: #409CFF; }
-      button:hover { background: rgba(10, 132, 255, .36); }
+      button { background: #262624; border-color: rgba(255, 255, 255, .14); color: #A6A29A; }
+      button:hover { color: #F0EEE8; border-color: rgba(255, 255, 255, .28); background: #2E2D2A; }
+      button:active { background: #38372F; }
     }
     @media (prefers-reduced-motion: reduce) { button { transition: none; } }
     svg { width: 11px; height: 11px; flex: none; }

@@ -668,23 +668,93 @@ test('警告框打开时，Tab 只在它的两个按钮之间循环；点警告�
   assert.equal(ui.confirm.hidden, false);
 });
 
-test('滚动：不在编辑器上的滚轮 / 触摸滑动被拦掉', async () => {
+test('滚动：文本域自己滚；弹窗里别的地方把滚动转给文本域', async () => {
   const { doc, modal } = setup();
   modal.open(FLOW);
   await flush();
   const ui = uiOf(doc);
 
-  const onEditor = createEvent('wheel', { bubbles: true });
+  const onEditor = createEvent('wheel', { bubbles: true, deltaY: 120 });
   ui.editor.dispatchEvent(onEditor);
   assert.equal(onEditor.defaultPrevented, false);
 
-  const onBackdrop = createEvent('wheel', { bubbles: true });
+  // 顶栏 / 页脚 / 内边距上滚：不拦掉，转给文本域
+  ui.editor.scrollTop = 0;
+  const onFooter = createEvent('wheel', { bubbles: true, deltaY: 200 });
+  ui.sheet.dispatchEvent(onFooter);
+  assert.equal(onFooter.defaultPrevented, true);
+  assert.equal(ui.editor.scrollTop, 200);
+
+  const onHeader = createEvent('wheel', { bubbles: true, deltaY: 3, deltaMode: 1 });
+  ui.header = ui.shadow.querySelector('.pk-header');
+  ui.header.dispatchEvent(onHeader);
+  assert.equal(onHeader.defaultPrevented, true);
+  assert.equal(ui.editor.scrollTop, 248, '按行滚时一行算 16px');
+
+  // 遮罩：拦掉，页面不跟着滚
+  const onBackdrop = createEvent('wheel', { bubbles: true, deltaY: 100 });
   ui.backdrop.dispatchEvent(onBackdrop);
   assert.equal(onBackdrop.defaultPrevented, true);
+  assert.equal(ui.editor.scrollTop, 248, '遮罩上的滚动不转给文本域');
 
   const touch = createEvent('touchmove', { bubbles: true });
   ui.sheet.dispatchEvent(touch);
   assert.equal(touch.defaultPrevented, true);
+
+  const touchOnEditor = createEvent('touchmove', { bubbles: true });
+  ui.editor.dispatchEvent(touchOnEditor);
+  assert.equal(touchOnEditor.defaultPrevented, false);
+});
+
+test('滚动：变量选择器里的行上滚轮不被拦（列表自己能滚）', async () => {
+  const { doc, modal } = setup({ loadVariables: async () => CATALOG });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+  click(ui.variableButton);
+
+  const row = ui.pickerList.children[0];
+  const event = createEvent('wheel', { bubbles: true, deltaY: 120 });
+  row.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, false);
+
+  // 选择器的标题区：不归列表，转给文本域之前先被拦（选择器里没有可转的目标）
+  const title = ui.shadow.querySelector('.pk-picker-title');
+  const onTitle = createEvent('wheel', { bubbles: true, deltaY: 120 });
+  title.dispatchEvent(onTitle);
+  assert.equal(onTitle.defaultPrevented, true);
+});
+
+test('滚动：对比页里按指针所在的栏转，标题栏的滚动转给新文', async () => {
+  const sender = createSender([{ ok: true, text: STRUCTURED }]);
+  const { doc, modal } = setup({ read: { ...READ_OK, value: ORIGINAL }, sendMessage: sender.sendMessage });
+  modal.open(FLOW);
+  await flush();
+  let ui = uiOf(doc);
+
+  click(ui.structureButton);
+  await flush();
+  await flush();
+  ui = uiOf(doc);
+
+  const onReport = createEvent('wheel', { bubbles: true, deltaY: 120 });
+  ui.report.children[0].dispatchEvent(onReport);
+  assert.equal(onReport.defaultPrevented, false, '检查结果列表自己能滚');
+
+  const onLeftTitle = createEvent('wheel', { bubbles: true, deltaY: 120 });
+  ui.shadow.querySelector('.pk-col-before').children[0].dispatchEvent(onLeftTitle);
+  assert.equal(onLeftTitle.defaultPrevented, true);
+  assert.equal(ui.before.scrollTop, 120);
+
+  const onRightTitle = createEvent('wheel', { bubbles: true, deltaY: 120 });
+  ui.shadow.querySelector('.pk-col-after').children[0].dispatchEvent(onRightTitle);
+  assert.equal(onRightTitle.defaultPrevented, true);
+  assert.equal(ui.after.scrollTop, 120);
+
+  const onHeader = createEvent('wheel', { bubbles: true, deltaY: 90 });
+  ui.shadow.querySelector('.pk-header').dispatchEvent(onHeader);
+  assert.equal(onHeader.defaultPrevented, true);
+  assert.equal(ui.after.scrollTop, 210, '不在任何一栏上时转给可编辑的新文');
 });
 
 test('弹窗里的输入类事件不传到页面', async () => {
