@@ -24,6 +24,16 @@ test('规则里写明了：不改字、块之间空一行、分点换行、编�
   assert.match(SYSTEM_PROMPT, /只输出整理后的文本本身/);
 });
 
+test('提示词里有业务规则和 few-shot 示例', () => {
+  assert.match(SYSTEM_PROMPT, /处理流程由若干「处理步骤」组成/);
+  assert.match(SYSTEM_PROMPT, /不属于任何步骤/);
+  assert.match(SYSTEM_PROMPT, /执行指令：RESPOND/);
+  assert.match(SYSTEM_PROMPT, /失败分支：型号或容量不在知识清单内/);
+  assert.match(SYSTEM_PROMPT, /示例——输入/);
+  assert.match(SYSTEM_PROMPT, /示例——输出/);
+  assert.match(SYSTEM_PROMPT, /不要并入步骤/);
+});
+
 test('规则不替使用者固定字段名和顺序', () => {
   assert.match(SYSTEM_PROMPT, /以原文为准/);
   assert.match(SYSTEM_PROMPT, /不补「无」/);

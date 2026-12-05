@@ -2,9 +2,45 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { formatStructure, splitFieldLine } = require('../src/lib/structure-format.js');
+const { formatStructure, splitFieldLine, splitJoinedFields } = require('../src/lib/structure-format.js');
 
 const G = String.fromCharCode(0xFEFF);
+
+const EXAMPLE_INPUT = [
+  '### 步骤2：收集设备型号',
+  '进入条件：已确认设备名称，尚未确认型号。动作：询问用户设备信息 执行指令：RESPOND 话术引用：原磨坊用[S01-询问容量话术-原磨坊]；精磨坊用[S01-询问型号话术-精磨坊]；净水器用[S01-确认净水器型号话术] 成功分支：原磨坊5升或10升进入步骤3A；其他有效型号进入步骤3B；用户已给出故障信息时直接进入步骤4。 失败分支：型号或容量不在知识清单内进入步骤5（由步骤5选择[S01-未匹配话术]）；不得重复追问或猜测。 结束：不适用：本步骤只收集设备型号',
+  '',
+  '备注：以上「步骤2」只给实施人员看，不属于任何步骤。',
+].join('\n');
+
+const EXAMPLE_OUTPUT = [
+  '### 步骤2：收集设备型号',
+  '进入条件：已确认设备名称，尚未确认型号。',
+  '动作：询问用户设备信息',
+  '执行指令：RESPOND',
+  '话术引用：原磨坊用[S01-询问容量话术-原磨坊]；精磨坊用[S01-询问型号话术-精磨坊]；净水器用[S01-确认净水器型号话术]',
+  '成功分支：原磨坊5升或10升进入步骤3A；其他有效型号进入步骤3B；用户已给出故障信息时直接进入步骤4。',
+  '失败分支：型号或容量不在知识清单内进入步骤5（由步骤5选择[S01-未匹配话术]）；不得重复追问或猜测。',
+  '结束：不适用：本步骤只收集设备型号',
+  '',
+  '备注：以上「步骤2」只给实施人员看，不属于任何步骤。',
+].join('\n');
+
+test('用户的处理步骤示例：字段挤在一行时拆开，步骤之外的备注保持原样', () => {
+  assert.equal(formatStructure(EXAMPLE_INPUT), EXAMPLE_OUTPUT);
+  assert.equal(formatStructure(EXAMPLE_OUTPUT), EXAMPLE_OUTPUT, '再排一遍不变');
+});
+
+test('splitJoinedFields：只认常见字段名，正文里的「下一步动作」不拆', () => {
+  assert.deepEqual(splitJoinedFields('进入条件：甲。动作：乙 成功分支：丙'), [
+    '进入条件：甲。',
+    '动作：乙',
+    '成功分支：丙',
+  ]);
+  assert.equal(splitJoinedFields('下一步动作：乙'), null);
+  assert.equal(splitJoinedFields('动作：乙'), null);
+  assert.equal(splitJoinedFields('普通一段话'), null);
+});
 
 test('标题之间补一个空行：##、###、#### 都算标题', () => {
   const input = '## 场景\n进入条件：x\n### 步骤1\n动作：RESPOND。\n#### 步骤2\n结束：END';

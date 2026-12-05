@@ -17,6 +17,30 @@
   const FIELD = /^([^\s#：:，。；、,.;:()（）]{1,12})([：:])(.*)$/;
   // 行首的分点编号：1. 1、 1．；后面紧跟数字的不算（1.5万）。
   const POINT_LINE = /^(\s*)(\d+)\s*[.、．](?!\d)/;
+  // 处理步骤里的常见字段。只用来识别「几个字段挤在同一行」的情况；字段名本身以原文为准。
+  const STEP_FIELDS = ['进入条件', '动作', '执行指令', '话术引用', '成功分支', '失败分支', '结束'];
+  const JOINED_FIELD = new RegExp(`(^|[\\s。；;！？])(${STEP_FIELDS.join('|')})[：:]`, 'g');
+
+  /**
+   * 「进入条件：…。动作：… 执行指令：…」这种几个字段挤在一行的，拆成每个字段一行。
+   * 只认常见字段名，并且字段名前面必须是开头、空白或句读——正文里的「下一步动作：」不拆。
+   */
+  function splitJoinedFields(line) {
+    const starts = [];
+    const re = new RegExp(JOINED_FIELD.source, 'g');
+    let match;
+    while ((match = re.exec(line))) starts.push(match.index + match[1].length);
+    if (starts.length < 2) return null;
+
+    const out = [];
+    const head = line.slice(0, starts[0]).replace(/\s+$/, '');
+    if (head) out.push(head);
+    for (let i = 0; i < starts.length; i += 1) {
+      const end = i + 1 < starts.length ? starts[i + 1] : line.length;
+      out.push(line.slice(starts[i], end).replace(/\s+$/, ''));
+    }
+    return out;
+  }
 
   /**
    * 找出内容里每个分点的起始位置（数字 + . / 、 / ．，后面不是数字）。
@@ -97,6 +121,15 @@
         out.push(`${point[1]}${point[2]}.${line.slice(point[0].length)}`);
         continue;
       }
+      const joined = splitJoinedFields(line);
+      if (joined) {
+        for (const segment of joined) {
+          const split = splitFieldLine(segment);
+          if (split) out.push(...split);
+          else out.push(segment);
+        }
+        continue;
+      }
       const split = splitFieldLine(line);
       if (split) {
         out.push(...split);
@@ -109,7 +142,7 @@
     return out.join('\n');
   }
 
-  const api = { formatStructure, splitFieldLine };
+  const api = { formatStructure, splitFieldLine, splitJoinedFields };
 
   if (typeof module === 'object' && module.exports) {
     module.exports = api;
