@@ -124,6 +124,7 @@ try {
     const label = item.querySelector('.ant-form-item-label label');
     const labelBox = label.getBoundingClientRect();
     const hostBox = host.getBoundingClientRect();
+    const contentBox = item.querySelector('.ant-form-item-control-input-content').getBoundingClientRect();
     const center = (rect) => rect.top + rect.height / 2;
     return {
       height: Math.round(box.height),
@@ -137,6 +138,9 @@ try {
       labelCenterY: Math.round(center(labelBox) * 10) / 10,
       hostCenterY: Math.round(center(hostBox) * 10) / 10,
       centerDiff: Math.round((center(hostBox) - center(labelBox)) * 10) / 10,
+      hostRight: Math.round(hostBox.right),
+      contentRight: Math.round(contentBox.right),
+      rightDiff: Math.round((hostBox.right - contentBox.right) * 10) / 10,
     };
   }, FLOW));
 
@@ -173,6 +177,17 @@ try {
         primary: styleOf('.pk-apply', ['backgroundColor', 'color', 'borderRadius']),
         footerBtn: styleOf('.pk-structure', ['backgroundColor', 'borderColor', 'height']),
         status: styleOf('.pk-status', ['backgroundColor', 'color']),
+        close: (() => {
+          const node = q('.pk-close');
+          const box = node.getBoundingClientRect();
+          return { text: node.textContent, hasSvg: !!node.querySelector('svg'), width: Math.round(box.width), height: Math.round(box.height) };
+        })(),
+        buttonFonts: {
+          variable: styleOf('.pk-variable', ['fontSize', 'height']),
+          structure: styleOf('.pk-structure', ['fontSize', 'height']),
+          apply: styleOf('.pk-apply', ['fontSize', 'height']),
+          cancel: styleOf('.pk-cancel', ['fontSize', 'height']),
+        },
         backdrop: styleOf('.pk-backdrop', ['backgroundColor']),
       };
     });
@@ -201,6 +216,43 @@ try {
 
   await page.keyboard.press('Escape');
   await page.waitForTimeout(600);
+
+  // 场景知识：展开「高级配置」→「场景基线」，看「插入变量」是不是隐藏
+  await page.evaluate(() => {
+    const el = [...document.querySelectorAll('h3, div, span')].find(
+      (node) => node.textContent.trim() === '高级配置' && node.getBoundingClientRect().width > 0,
+    );
+    if (el) el.click();
+  });
+  await page.waitForTimeout(1200);
+  await page.evaluate(() => {
+    const el = [...document.querySelectorAll('button')].find((node) => node.textContent.trim() === '场景基线');
+    if (el) el.click();
+  });
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => {
+    const host = document.querySelector('.prompt-kit-expand-host[data-prompt-kit-field="promptConfig_knowledge"]');
+    if (!host) throw new Error('没有找到场景知识的展开按钮');
+    host.shadowRoot.querySelector('button').click();
+  });
+  await page.waitForFunction(() => {
+    const host = document.getElementById('prompt-kit-modal-host');
+    return host && !host.shadowRoot.querySelector('.pk-editor').readOnly;
+  }, null, { timeout: 15000 });
+  report('场景知识：弹窗', await page.evaluate(() => {
+    const host = document.getElementById('prompt-kit-modal-host');
+    const q = (selector) => host.shadowRoot.querySelector(selector);
+    return {
+      title: q('.pk-title').textContent,
+      count: q('.pk-count').textContent,
+      variableHidden: q('.pk-variable').hidden,
+      variableDisplay: getComputedStyle(q('.pk-variable')).display,
+      structureVisible: !q('.pk-structure').hidden,
+    };
+  }));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(600);
+
   report('页面控制台', logs.join('\n') || '(无)');
 } finally {
   await context.close();

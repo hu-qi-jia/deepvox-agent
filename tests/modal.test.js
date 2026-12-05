@@ -20,7 +20,7 @@ const G = '﻿';
 const FLOW = 'promptConfig_processFlow';
 const flush = settle;
 
-const READ_OK = { ok: true, value: '原文', vars: [], counter: 2, max: null };
+const READ_OK = { ok: true, kind: 'rich', value: '原文', vars: [], counter: 2, max: null };
 
 /** 可控的字段读写：读立即返回，写的兑现时机由测试决定。 */
 function createIo(read) {
@@ -1092,6 +1092,34 @@ test('对比页上 Tab 在对比区的元素之间循环', async () => {
   assert.equal(ui.shadow.activeElement, ui.closeButton);
 });
 
+test('顶栏的关闭是图标按钮，没有文字', async () => {
+  const { doc, modal } = setup();
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+  assert.equal(ui.closeButton.textContent, '');
+  assert.equal(ui.closeButton.getAttribute('aria-label'), '关闭');
+  assert.equal(ui.closeButton.children[0].tagName.toLowerCase(), 'svg');
+});
+
+test('文本域字段没有「插入变量」按钮', async () => {
+  const loads = [];
+  const { doc, modal } = setup({
+    read: { ok: true, kind: 'textarea', value: 'x', vars: [], counter: 1, max: 100 },
+    loadVariables: async () => {
+      loads.push(1);
+      return CATALOG;
+    },
+  });
+  modal.open(FLOW);
+  await flush();
+  const ui = uiOf(doc);
+  assert.equal(ui.variableButton.hidden, true);
+  assert.equal(ui.structureButton.hidden, false);
+  click(ui.variableButton);
+  assert.equal(ui.picker.hidden, true, '隐藏的按钮点了也不打开选择器');
+});
+
 test('读取失败时没有「一键结构化」按钮', async () => {
   const { doc, modal } = setup({ read: { ok: false, error: 'x' } });
   modal.open(FLOW);
@@ -1116,7 +1144,7 @@ const search = (ui, text) => {
 test('打开弹窗时读取变量清单：清单里的变量和字段里已有的都能选', async () => {
   const loads = [];
   const { doc, modal } = setup({
-    read: { ok: true, value: `或 ${G}\${999}${G}`, vars: [{ id: '999', name: '老变量' }], counter: 9, max: 100 },
+    read: { ok: true, kind: 'rich', value: `或 ${G}\${999}${G}`, vars: [{ id: '999', name: '老变量' }], counter: 9, max: 100 },
     loadVariables: async () => {
       loads.push(1);
       return CATALOG;
@@ -1139,7 +1167,7 @@ test('打开弹窗时读取变量清单：清单里的变量和字段里已有�
 
 test('选一个变量：插到光标处并同步到页面，写回的是变量标记', async () => {
   const { doc, clock, io, modal } = setup({
-    read: { ok: true, value: '开头\n结尾', vars: [], counter: 4, max: 100 },
+    read: { ok: true, kind: 'rich', value: '开头\n结尾', vars: [], counter: 4, max: 100 },
     loadVariables: async () => CATALOG,
   });
   modal.open(FLOW);
@@ -1166,7 +1194,7 @@ test('选一个变量：插到光标处并同步到页面，写回的是变量�
 
 test('有选区时，插入的变量替换选区', async () => {
   const { doc, modal } = setup({
-    read: { ok: true, value: '开头\n结尾', vars: [], counter: 4, max: 100 },
+    read: { ok: true, kind: 'rich', value: '开头\n结尾', vars: [], counter: 4, max: 100 },
     loadVariables: async () => CATALOG,
   });
   modal.open(FLOW);
@@ -1200,7 +1228,7 @@ test('搜索变量：按名称或说明过滤，没有匹配时提示', async ()
 
 test('变量清单读取失败：提示只能选字段里已有的变量，仍能插入', async () => {
   const { doc, clock, io, modal } = setup({
-    read: { ok: true, value: '或 已有值', vars: [{ id: '13778', name: '门店名称' }], counter: 6, max: 100 },
+    read: { ok: true, kind: 'rich', value: '或 已有值', vars: [{ id: '13778', name: '门店名称' }], counter: 6, max: 100 },
     loadVariables: async () => {
       throw new Error('变量清单接口返回 HTTP 500');
     },
@@ -1225,7 +1253,7 @@ test('变量清单读取失败：提示只能选字段里已有的变量，仍�
 
 test('清单里没有的 {{xxx}} 仍按普通文本写入并提示', async () => {
   const { doc, modal } = setup({
-    read: { ok: true, value: 'x', vars: [], counter: 1, max: 100 },
+    read: { ok: true, kind: 'rich', value: 'x', vars: [], counter: 1, max: 100 },
     loadVariables: async () => CATALOG,
   });
   modal.open(FLOW);

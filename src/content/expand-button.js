@@ -15,7 +15,7 @@
   const EXPAND_EVENT = 'prompt-kit:expand';
   const SYNC_DELAY_MS = 80;
 
-  const HOST_STYLE_LABEL = 'display:inline-flex;align-items:center;margin-left:8px;vertical-align:middle;';
+  const HOST_STYLE_LABEL = 'display:inline-flex;align-items:center;margin-left:auto;white-space:nowrap;';
   const HOST_STYLE_ABOVE = 'display:flex;margin-bottom:4px;';
 
   // Claude Code 桌面端那种小按钮的形态：细描边、小圆角、克制的灰字，悬停时加深；
@@ -73,28 +73,6 @@
     path.setAttribute('fill', 'currentColor');
     svg.appendChild(path);
     return svg;
-  }
-
-  /**
-   * 把按钮的垂直中线对到标签文字的中线。不同字体、缩放、行高下，光靠
-   * vertical-align: middle 会差 1 ~ 3px，这里量一次再补上。
-   */
-  function alignToLabel(host, mount) {
-    if (!mount || mount.mode !== 'label') return;
-    const doc = host.ownerDocument;
-    const win = doc && doc.defaultView;
-    const run = () => {
-      if (!host.isConnected || typeof mount.target.querySelector !== 'function') return;
-      const label = mount.target.querySelector('label');
-      if (!label || typeof label.getBoundingClientRect !== 'function') return;
-      const labelRect = label.getBoundingClientRect();
-      const hostRect = host.getBoundingClientRect();
-      if (!labelRect.height || !hostRect.height) return;
-      const dy = labelRect.top + labelRect.height / 2 - (hostRect.top + hostRect.height / 2);
-      host.style.transform = Math.abs(dy) >= 0.5 ? `translateY(${Math.round(dy * 100) / 100}px)` : '';
-    };
-    if (win && typeof win.requestAnimationFrame === 'function') win.requestAnimationFrame(run);
-    else run();
   }
 
   /** mode：'label' 挂在标签行末尾；'above' 字段没有标签行时挂在控件区最前面。 */
@@ -176,8 +154,12 @@
         if (host) removeHost(id);
         const next = createButton(doc, id, mount.mode);
         if (mount.mode === 'label') {
+          // 标签行改成一行 flex：标签在左、按钮靠右，垂直居中；右边缘和下面的输入框对齐。
+          if (mount.target.style) {
+            mount.target.style.display = 'flex';
+            mount.target.style.alignItems = 'center';
+          }
           mount.target.appendChild(next);
-          alignToLabel(next, mount);
         } else {
           mount.target.insertBefore(next, mount.target.firstChild || null);
         }

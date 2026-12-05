@@ -98,7 +98,7 @@
     }
     .pk-title-group { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
     .pk-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 20px; letter-spacing: .1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .pk-count { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 4px; background: var(--pk-raised); font: 500 12px/1 var(--pk-mono); color: var(--pk-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .pk-count { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 4px; background: var(--pk-raised); font: 600 13px/1 var(--pk-mono); color: var(--pk-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .pk-count.pk-over { color: var(--pk-red); }
     .pk-nav-status { flex: none; display: flex; }
     .pk-status {
@@ -112,9 +112,10 @@
     .pk-status.pk-pending::before { animation: pk-pulse 1s ease-in-out infinite; }
     .pk-status.pk-bad { color: var(--pk-red); background: var(--pk-red-tint); }
     .pk-nav-btn {
-      flex: none; height: 26px; padding: 0 9px; border: 1px solid transparent; border-radius: 6px;
-      background: transparent; color: var(--pk-text-2); font: 500 12px/1 var(--pk-font); cursor: pointer;
+      flex: none; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+      border: none; border-radius: 6px; background: transparent; color: var(--pk-text-2); cursor: pointer;
     }
+    .pk-nav-btn svg { width: 14px; height: 14px; }
     .pk-nav-btn:hover { background: var(--pk-hover); color: var(--pk-text); }
     .pk-nav-btn:active { background: var(--pk-active); }
     .pk-nav-btn:focus-visible { outline: 2px solid var(--pk-focus); outline-offset: 1px; }
@@ -153,15 +154,15 @@
     .pk-error[hidden] { display: none; }
     .pk-error-text { margin: 0; font-size: 13px; }
     .pk-btn {
-      height: 26px; padding: 0 10px; border: 1px solid var(--pk-border); border-radius: 6px;
-      background: var(--pk-panel); color: var(--pk-text); font: 500 12px/1 var(--pk-font); cursor: pointer;
+      height: 28px; padding: 0 12px; border: 1px solid var(--pk-border); border-radius: 6px;
+      background: var(--pk-panel); color: var(--pk-text); font: 500 13px/1 var(--pk-font); cursor: pointer;
     }
     .pk-btn:hover { background: var(--pk-raised); }
     .pk-btn:active { background: var(--pk-active); }
     .pk-btn:focus-visible { outline: 2px solid var(--pk-focus); outline-offset: 2px; }
     .pk-btn:disabled { opacity: .45; cursor: default; }
     .pk-btn:disabled:hover { background: var(--pk-panel); }
-    .pk-btn.pk-primary { background: var(--pk-primary); border-color: var(--pk-primary); color: var(--pk-primary-text); }
+    .pk-btn.pk-primary { height: 30px; padding: 0 16px; background: var(--pk-primary); border-color: var(--pk-primary); color: var(--pk-primary-text); font-size: 14px; }
     .pk-btn.pk-primary:hover { background: var(--pk-primary-hover); border-color: var(--pk-primary-hover); }
 
     /* 结构化失败的提示 */
@@ -221,8 +222,8 @@
     .pk-alert-message { margin: 0; padding: 0 16px 14px; font-size: 12px; line-height: 17px; color: var(--pk-text-2); }
     .pk-alert-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 0 16px 14px; }
     .pk-alert-btn {
-      height: 28px; padding: 0 12px; border: 1px solid var(--pk-border); border-radius: 6px;
-      background: var(--pk-panel); color: var(--pk-text); font: 500 12px/1 var(--pk-font); cursor: pointer;
+      height: 30px; padding: 0 12px; border: 1px solid var(--pk-border); border-radius: 6px;
+      background: var(--pk-panel); color: var(--pk-text); font: 500 13px/1 var(--pk-font); cursor: pointer;
     }
     .pk-alert-btn:hover { background: var(--pk-raised); }
     .pk-alert-btn:active { background: var(--pk-active); }
@@ -272,7 +273,7 @@
     .pk-picker-empty { padding: 16px 12px; text-align: center; font-size: 12px; color: var(--pk-text-3); }
     .pk-picker-close {
       flex: none; height: 30px; margin: 0 12px 12px; border-radius: 6px;
-      background: var(--pk-raised); border: 1px solid var(--pk-border); color: var(--pk-text);
+      background: var(--pk-raised); border: 1px solid var(--pk-border); color: var(--pk-text); font-size: 13px;
     }
     .pk-picker-close:hover { background: var(--pk-hover); }
   `;
@@ -324,6 +325,26 @@
       return node;
     }
 
+    /** 关闭用的 × 图标。 */
+    function closeIcon() {
+      const NS = 'http://www.w3.org/2000/svg';
+      const svg = doc.createElementNS(NS, 'svg');
+      for (const [name, value] of Object.entries({
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '1.6',
+        'stroke-linecap': 'round',
+        'aria-hidden': 'true',
+      })) {
+        svg.setAttribute(name, value);
+      }
+      const path = doc.createElementNS(NS, 'path');
+      path.setAttribute('d', 'M4.5 4.5l7 7M11.5 4.5l-7 7');
+      svg.appendChild(path);
+      return svg;
+    }
+
     function build(id) {
       const host = doc.createElement('div');
       host.id = HOST_ID;
@@ -340,7 +361,10 @@
 
       // 导航栏
       const header = el('header', 'pk-header');
-      const closeButton = button('pk-nav-btn pk-close', '关闭');
+      const closeButton = button('pk-nav-btn pk-close');
+      closeButton.setAttribute('aria-label', '关闭');
+      closeButton.setAttribute('title', '关闭');
+      closeButton.appendChild(closeIcon());
       const titleGroup = el('div', 'pk-title-group');
       const title = el('h2', 'pk-title', PromptFields.fieldLabel(id));
       title.id = 'pk-title';
@@ -515,6 +539,7 @@
         stopEditing: null,
         mode: 'edit',
         vars: [],
+        kind: '',
         catalogError: null,
         originalValue: '',
         max: null,
@@ -554,7 +579,7 @@
     }
 
     function openPicker(ui) {
-      if (!ui.controller || ui.mode !== 'edit') return;
+      if (!ui.controller || ui.mode !== 'edit' || ui.variableButton.hidden) return;
       hideNotice(ui);
       ui.pickerNote.hidden = !ui.catalogError;
       ui.pickerNote.textContent = ui.catalogError
@@ -595,8 +620,10 @@
       ui.card.hidden = comparing;
       ui.compare.hidden = !comparing;
       ui.footer.hidden = comparing || !ui.controller;
-      ui.structureButton.disabled = loading;
+      // 变量只存在于富文本字段（处理流程）；文本域字段没有变量，不给「插入变量」。
+      ui.variableButton.hidden = ui.kind !== 'rich';
       ui.variableButton.disabled = loading;
+      ui.structureButton.disabled = loading;
       ui.structureButton.textContent = loading ? '结构化中…' : '一键结构化';
       ui.editor.readOnly = loading || !ui.controller;
       if (comparing) ui.warn.hidden = true;
@@ -796,6 +823,7 @@
       });
       ui.controller = controller;
       ui.vars = vars;
+      ui.kind = result.kind || '';
       ui.catalogError = catalog ? catalog.error : null;
       ui.originalValue = result.value;
       ui.max = result.max;
@@ -879,7 +907,10 @@
         focusables.push(ui.closeButton);
         if (!ui.card.hidden && !ui.editor.hidden) focusables.push(ui.editor);
         if (!ui.errorBox.hidden) focusables.push(ui.retryButton);
-        if (!ui.footer.hidden) focusables.push(ui.structureButton);
+        if (!ui.footer.hidden) {
+          if (!ui.variableButton.hidden) focusables.push(ui.variableButton);
+          focusables.push(ui.structureButton);
+        }
         if (!ui.compare.hidden) {
           focusables.push(ui.before, ui.after, ui.cancelButton);
           if (!ui.applyButton.disabled) focusables.push(ui.applyButton);
