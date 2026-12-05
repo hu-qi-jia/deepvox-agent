@@ -74,20 +74,31 @@
     {
       "id": "T7",
       "title": "单元测试",
-      "status": "todo",
+      "status": "done",
       "size": "S",
       "spec_ref": "AC-9",
       "acceptance": "npm test（node --test）通过，覆盖：变量标记 ↔ {{变量名}} 互转（含未知变量）、计数公式（对照页面实测值 2847 字符 6 变量 → 2805）、空值与超长边界。",
-      "deps": ["T4"]
+      "deps": ["T4"],
+      "note": "2026-12-05 完成：npm test 197 条通过（变量互转、计数、编辑器读值、字段读写、同步控制器、弹窗、按钮、配置、清单、模型接口、后台）。"
     },
     {
-      "id": "T8",
-      "title": "v2：模型接入与一键结构化",
+      "id": "T8a",
+      "title": "v2：模型配置与后台请求通道",
+      "status": "done",
+      "size": "M",
+      "spec_ref": "AC-11",
+      "acceptance": "配置页能填接口地址 / API Key / 模型名并点「保存并授权」申请该域名的主机权限；点「测试连接」经后台发 OpenAI 兼容请求并显示成功或可读的错误，提示里不含 API Key；点「清除」清空配置。npm test 通过。",
+      "deps": ["T6", "T7"],
+      "note": "2026-12-05 完成并用真实扩展端到端验证（research/assets/2026-12-05-e2e-model-config/）：未配置、地址不合法、已保存未授权、清除、成功、401 六条路径都对，401 提示里没有密钥。"
+    },
+    {
+      "id": "T8b",
+      "title": "v2：一键结构化",
       "status": "blocked",
       "size": "L",
-      "spec_ref": "AC-10、AC-11",
-      "acceptance": "配置页填入 base_url / api_key / model 后可用；弹窗里「一键结构化」把内容交给模型；结果先显示原文 / 新文对比，确认才写入，取消页面不变；网络错、401、超时都有可读提示且页面不变。",
-      "deps": ["T6", "T7"],
+      "spec_ref": "AC-12、AC-13",
+      "acceptance": "弹窗里点「一键结构化」把当前内容交给模型；结果先显示原文 / 新文对比，确认才写入，取消页面不变；网络错、401、超时都有可读提示且页面不变。",
+      "deps": ["T8a"],
       "blocked_by": "SPEC 未决问题里的 v2 结构化规则"
     },
     {
@@ -95,9 +106,9 @@
       "title": "v2：结构化格式检查脚本",
       "status": "blocked",
       "size": "S",
-      "spec_ref": "AC-12",
+      "spec_ref": "AC-14",
       "acceptance": "node tools/check-format.mjs <文件>：符合规则退出码 0；不符合逐条报出行号与违反的规则。",
-      "deps": ["T8"],
+      "deps": ["T8b"],
       "blocked_by": "SPEC 未决问题里的 v2 结构化规则"
     },
     {

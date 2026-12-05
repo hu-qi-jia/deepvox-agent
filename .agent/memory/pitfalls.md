@@ -81,3 +81,24 @@
 - **原因**：命令行参数经 Git Bash → Windows 的编码转换后与文件里的 UTF-8 不一致。
 - **解法**：含中文的脚本写成文件再执行（Python 脚本加 `# -*- coding: utf-8 -*-`）。
 - **怎么避免**：批量改文档用脚本文件，不用 `node -e` 内联。
+
+## 2026-12-05 — 后台 `importScripts` 的相对路径按后台脚本自己的地址解析
+
+- **现象**：`tests/manifest.test.js` 报 `importScripts 引用了不存在的文件：../lib/config.js`（测试按扩展根目录解析）。真实情况更糟：`new URL('../lib/config.js', 'chrome-extension://<id>/src/background.js')` 得到 `chrome-extension://<id>/lib/config.js`，扩展根目录下并没有 `lib/`。
+- **原因**：service worker 里 `importScripts` 的相对路径是相对后台脚本自己的 URL（`/src/background.js`），不是相对 manifest 所在目录。
+- **解法**：写 `./lib/config.js`。
+- **怎么避免**：`tests/manifest.test.js` 里按后台脚本所在目录解析 `importScripts` 的路径并核对文件存在、提供用到的 `Prompt*` 全局。
+
+## 2026-12-05 — 配置目录里留着旧的 service worker 注册时，Chrome 会先用旧脚本跑几秒
+
+- **现象**：自动化 Chrome 里加载真实扩展后，配置页点「测试连接」报 `Could not establish connection. Receiving end does not exist.`；后台里 `typeof PromptConfig` 是 `undefined`（跑的还是骨架阶段那个只监听 `onInstalled` 的旧 `background.js`）。同一份文件拷成临时副本加载则正常。
+- **原因**：自动化配置目录里保留着这个扩展之前的 service worker 注册，Chrome 启动后先用缓存的旧脚本启动线程，随后才更新。
+- **解法**：e2e 脚本先等后台加载到新脚本（`typeof PromptModelClient === 'object'`）再继续。
+- **怎么避免**：e2e 里凡是依赖后台的步骤都先做这个等待；使用者重新加载扩展后如果第一次点「测试连接」提示「后台没有响应」，过几秒再点一次。
+
+## 2026-12-05 — 自动化点不到扩展的授权气泡
+
+- **现象**：脚本触发「保存并授权」后，`chrome.permissions.request` 一直不返回（有时 Chrome 会直接放行，有时不会），配置页的保存流程卡在等授权。
+- **原因**：授权气泡是 Chrome 的原生界面，不在页面 DOM 里，Playwright 点不到。
+- **解法**：e2e 里不点这个按钮；需要「已保存但未授权」的状态时直接写 `chrome.storage.local` 再刷新配置页。需要验证请求真的发出去时，用声明了主机权限的临时副本。
+- **怎么避免**：任何会弹 Chrome 原生界面的按钮（授权、下载、通知）都不要放进 e2e 的点击路径。

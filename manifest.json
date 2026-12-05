@@ -2,10 +2,11 @@
   "manifest_version": 3,
   "name": "呼入机器人助手",
   "short_name": "呼入助手",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "给网易云商呼入机器人配置页的「处理流程」「场景知识」加展开编辑弹窗，内容实时同步回页面。",
   "minimum_chrome_version": "111",
   "permissions": ["storage"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
   "action": {
     "default_title": "呼入机器人助手",
     "default_popup": "src/popup/popup.html"

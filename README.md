@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-骨架阶段（2026-12-05）：只有 manifest、目录和占位文件，页面上还不会出现任何按钮。任务队列见 [`.agent/tasks.json`](.agent/tasks.json)。
+（2026-12-05）v1 已完成：两个字段的「展开」按钮、全屏编辑弹窗、实时同步、字数与超限提示、配置页。v2 的模型接入也已完成：配置页可以填模型三要素并测试连接。「一键结构化」还没做，等结构化规则定完（见 [`.agent/SPEC.md`](.agent/SPEC.md) 的「未决问题」）。任务队列见 [`.agent/tasks.json`](.agent/tasks.json)。
 
 ## 加载
 
@@ -13,6 +13,22 @@
 3. 打开 `https://b.163.com/deepvox/agentbot?id=<机器人id>`。
 
 改完代码后，回到扩展页点本扩展的「重新加载」。
+
+## 配置模型
+
+点工具栏上的插件图标打开配置页，在「模型」分组里填：
+
+| 填什么 | 例 |
+|--------|-----|
+| 接口地址 | `https://api.deepseek.com`（兼容 OpenAI 的 chat completions 即可） |
+| API Key | 供应商给的密钥 |
+| 模型名 | `deepseek-chat` |
+
+点「保存并授权」，Chrome 会问是否允许插件访问这个域名，选「允许」；再点「测试连接」，显示「连接成功」就配好了。
+
+- API Key 只存在本机浏览器里（`chrome.storage.local`），插件不连任何中转，请求由浏览器直连填的地址。
+- 装扩展时插件不申请任何网站权限；只有点「保存并授权」时才申请填的那个域名。
+- 「测试连接」只测已经保存的配置；表单改了要先保存。
 
 ## 目录
 
@@ -29,9 +45,10 @@ src/
   lib/sync-controller.js   纯函数：防抖、输入法、超限、失败重试
   lib/fields.js            纯函数：字段定位与诊断
   lib/config.js            配置默认值与 chrome.storage 读写
+  lib/model-client.js      纯函数：拼模型请求、读响应、错误翻译、抹密钥
   lib/messages.js          消息与协议常量
   popup/                   配置页（点插件图标打开）
-  background.js            后台服务线程（v2 的模型请求用）
+  background.js            后台服务线程：调用模型接口
 tests/                     node 单元测试
 .agent/                    需求、调研、决策、任务、会话记录
 ```
@@ -41,6 +58,7 @@ tests/                     node 单元测试
 - **无构建**：`src/` 下的文件就是扩展实际加载的文件，不经过打包。
 - **纯函数**放 `src/lib/`，不碰 DOM 和 `chrome.*`，内容脚本与 node 测试共用；`npm test` 运行测试。
 - **两个世界**：把新值交给富文本字段的 `onChange` 要读 React 挂在 DOM 元素上的属性，隔离世界读不到，所以放在 `world: "MAIN"` 的内容脚本里；读字段和核对写回结果只需要 DOM，都在隔离世界。两者用 `window.postMessage` 通信。两个世界的清单不能共用脚本文件——Chrome 对同一文件只注入一次。
+- **模型请求**：一律由后台服务线程发（配置页和内容脚本直连会受 CORS 限制）。后台用 `importScripts` 加载 `src/lib/` 下的模块，路径相对后台脚本自己（`./lib/…`）。
 - **验证分工**：页面上的行为由使用者在真实页面上按 [`.agent/SPEC.md`](.agent/SPEC.md) 的验收标准验收；开发侧只跑不写入页面的单元测试。
 
 ## 文档

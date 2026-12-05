@@ -16,6 +16,9 @@
     /** 配置页 → 内容脚本：请求当前页面的字段诊断报告 */
     DIAGNOSE: 'promptKit/diagnose',
 
+    /** 配置页 / 内容脚本 → 后台：调用模型接口（purpose: 'ping' 测试连接，或带 messages） */
+    MODEL_CHAT: 'promptKit/model-chat',
+
     BRIDGE_SOURCE_ISOLATED: 'prompt-kit:isolated',
     BRIDGE_SOURCE_MAIN: 'prompt-kit:main',
     /** 隔离世界 → MAIN 世界：把新值交给富文本字段的 onChange */

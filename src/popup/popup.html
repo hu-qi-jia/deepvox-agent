@@ -41,6 +41,34 @@
     </section>
 
     <section class="group">
+      <h2 class="group-title">模型（用于「一键结构化」）</h2>
+      <div class="card">
+        <label class="row row-stack" for="model-base-url">
+          <span class="row-label">接口地址</span>
+          <input id="model-base-url" class="field-input" type="url" autocomplete="off" spellcheck="false"
+                 placeholder="https://api.deepseek.com">
+        </label>
+        <label class="row row-stack" for="model-api-key">
+          <span class="row-label">API Key</span>
+          <input id="model-api-key" class="field-input" type="password" autocomplete="off" spellcheck="false"
+                 placeholder="sk-…">
+        </label>
+        <label class="row row-stack" for="model-name">
+          <span class="row-label">模型名</span>
+          <input id="model-name" class="field-input" type="text" autocomplete="off" spellcheck="false"
+                 placeholder="deepseek-chat">
+        </label>
+        <div class="row row-actions">
+          <button id="model-save" class="text-btn" type="button">保存并授权</button>
+          <button id="model-test" class="text-btn is-secondary" type="button">测试连接</button>
+          <button id="model-clear" class="text-btn is-plain" type="button">清除</button>
+        </div>
+      </div>
+      <p id="model-status" class="footnote model-status" role="status" hidden></p>
+      <p class="footnote">接口需兼容 OpenAI 的 chat completions。API Key 只存在本机浏览器里，插件不连任何中转，请求由浏览器直连上面填的地址。</p>
+    </section>
+
+    <section class="group">
       <h2 class="group-title">当前页面诊断</h2>
       <p id="page-url" class="footnote page-url" hidden></p>
       <div class="card">
@@ -52,6 +80,7 @@
   <script src="../lib/config.js"></script>
   <script src="../lib/messages.js"></script>
   <script src="../lib/fields.js"></script>
+  <script src="../lib/model-client.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

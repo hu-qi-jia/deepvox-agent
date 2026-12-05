@@ -113,3 +113,24 @@ test('MAIN 世界的 page-bridge.js 抄的协议常量与 messages.js 一致', (
   assert.equal(pick('SOURCE_MAIN'), messages.BRIDGE_SOURCE_MAIN);
   assert.equal(pick('ACTION_WRITE_RICH'), messages.ACTION_WRITE_RICH);
 });
+
+test('模型接口的主机权限是可选权限：装扩展时不申请，配置页里用到才申请', () => {
+  assert.deepEqual(manifest.optional_host_permissions, ['https://*/*', 'http://*/*']);
+  assert.equal(manifest.host_permissions, undefined, '不要声明必需的主机权限');
+});
+
+test('后台服务线程：importScripts 引用的文件都存在，并提供它用到的模块', () => {
+  const code = read(manifest.background.service_worker);
+  const match = code.match(/importScripts\(([^)]*)\)/);
+  assert.ok(match, 'background.js 没有 importScripts');
+  const files = [...match[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.ok(files.length > 0, 'importScripts 里没有文件');
+
+  const dir = path.dirname(path.join(root, manifest.background.service_worker));
+  const codes = files.map((file) => {
+    const full = path.resolve(dir, file);
+    assert.ok(fs.existsSync(full), `importScripts 引用了不存在的文件：${file}`);
+    return fs.readFileSync(full, 'utf8');
+  });
+  assertGlobalsProvided('background.js', code, codes);
+});
