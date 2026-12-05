@@ -68,6 +68,15 @@
           <input id="model-name" class="field-input" type="text" autocomplete="off" spellcheck="false"
                  placeholder="deepseek-chat">
         </label>
+        <label class="row row-stack" for="model-effort">
+          <span class="row-label">思考强度</span>
+          <select id="model-effort" class="field-input">
+            <option value="off">关闭（最快）</option>
+            <option value="low">最低（默认）</option>
+            <option value="medium">中</option>
+            <option value="high">高</option>
+          </select>
+        </label>
         <div class="row row-actions">
           <button id="model-save" class="text-btn" type="button">保存并授权</button>
           <button id="model-test" class="text-btn is-secondary" type="button">测试连接</button>

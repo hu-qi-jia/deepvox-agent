@@ -60,6 +60,16 @@
   }
 
   /**
+   * 思考强度：low / medium / high 用 reasoning_effort；off 按 DeepSeek 的写法关掉思考。
+   * 不认识的写法按最低档走。
+   */
+  function thinkingFields(effort) {
+    if (effort === 'off') return { thinking: { type: 'disabled' }, reasoning_effort: 'none' };
+    if (effort === 'medium' || effort === 'high') return { reasoning_effort: effort };
+    return { reasoning_effort: 'low' };
+  }
+
+  /**
    * @returns {{url: string, init: object}} 交给 fetch 的参数
    * @throws {Error} 配置不完整或没有消息时（消息里不含 API Key）
    */
@@ -81,6 +91,7 @@
           messages,
           stream: false,
           temperature: 0,
+          ...thinkingFields(model.effort),
         }),
       },
     };
@@ -147,6 +158,7 @@
     CHAT_PATH,
     DEFAULT_TIMEOUT_MS,
     chatEndpoint,
+    thinkingFields,
     originPattern,
     hostOf,
     validateModel,

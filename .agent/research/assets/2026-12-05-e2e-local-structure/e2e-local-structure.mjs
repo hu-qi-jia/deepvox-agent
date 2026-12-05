@@ -23,6 +23,11 @@ try {
   const popup = await context.newPage();
   await popup.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
   await popup.waitForSelector('#model-use');
+  // 把上一轮留下的配置清干净，保证「默认」是可复现的
+  await popup.evaluate(() => PromptConfig.getStore().save({ useModel: false, model: { baseUrl: '', apiKey: '', model: '', effort: 'low' } }));
+  await popup.reload();
+  await popup.waitForSelector('#model-use');
+  await popup.waitForFunction(() => document.getElementById('field-select-value').textContent.length > 0);
   const popupState = () => popup.evaluate(() => ({
     useModel: document.getElementById('model-use').checked,
     fieldsHidden: document.getElementById('model-fields').hidden,
@@ -34,6 +39,12 @@ try {
   await popup.evaluate(() => document.getElementById('model-use').click());
   await sleep(400);
   report('配置页：打开模型', { ...(await popupState()), stored: (await stored()).useModel });
+
+  report('配置页：思考强度', await popup.evaluate(() => {
+    const select = document.getElementById('model-effort');
+    return { value: select.value, options: [...select.options].map((option) => [option.value, option.textContent]) };
+  }));
+
 
   await popup.evaluate(() => document.getElementById('model-use').click());
   await sleep(400);

@@ -40,7 +40,7 @@ test('空存储读出默认值：功能开、两个字段、模型三要素为�
     enabled: true,
     fields: ['promptConfig_processFlow', 'promptConfig_knowledge'],
     useModel: false,
-    model: { baseUrl: '', apiKey: '', model: '' },
+    model: { baseUrl: '', apiKey: '', model: '', effort: 'low' },
   });
 });
 
@@ -49,7 +49,7 @@ test('save 只改传入的项，其余保持不变', async () => {
   const saved = await store.save({ enabled: false });
   assert.equal(saved.enabled, false);
   assert.deepEqual(saved.fields, DEFAULT_CONFIG.fields.slice());
-  assert.deepEqual(saved.model, { baseUrl: '', apiKey: '', model: '' });
+  assert.deepEqual(saved.model, { baseUrl: '', apiKey: '', model: '', effort: 'low' });
   assert.deepEqual(await store.load(), saved);
 });
 
@@ -69,6 +69,7 @@ test('save 模型时保留没传入的字段', async () => {
     baseUrl: 'https://api.deepseek.com',
     apiKey: 'sk-test',
     model: 'deepseek-chat',
+    effort: 'low',
   });
 });
 
@@ -98,7 +99,16 @@ test('模型：baseUrl 去掉尾部斜杠，非字符串按空串', () => {
   const config = normalizeConfig({
     model: { baseUrl: ' https://api.deepseek.com// ', apiKey: 123, model: ' deepseek-chat ' },
   });
-  assert.deepEqual(config.model, { baseUrl: 'https://api.deepseek.com', apiKey: '', model: 'deepseek-chat' });
+  assert.deepEqual(config.model, { baseUrl: 'https://api.deepseek.com', apiKey: '', model: 'deepseek-chat', effort: 'low' });
+});
+
+test('思考强度：默认最低，可设成关闭 / 中 / 高，不认识的回落最低', () => {
+  assert.equal(DEFAULT_CONFIG.model.effort, 'low');
+  assert.equal(normalizeConfig({}).model.effort, 'low');
+  for (const effort of ['off', 'low', 'medium', 'high']) {
+    assert.equal(normalizeConfig({ model: { effort } }).model.effort, effort);
+  }
+  assert.equal(normalizeConfig({ model: { effort: 'ultra' } }).model.effort, 'low');
 });
 
 test('开关：非布尔值回落默认值', () => {

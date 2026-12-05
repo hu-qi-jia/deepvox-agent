@@ -384,6 +384,12 @@ h1 {
   font: 12.5px/1 var(--font);
 }
 
+select.field-input {
+  appearance: auto;
+  -webkit-appearance: auto;
+  padding-right: 6px;
+}
+
 .field-input::placeholder {
   color: var(--text-3);
 }

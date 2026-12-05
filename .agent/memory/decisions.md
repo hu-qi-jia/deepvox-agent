@@ -200,3 +200,11 @@
 - **决定**：对比页只留两段文本；不再调用 `checkFormat`，也不列检查结果。仍然保留两个安全拦截：变量少了 / 多了、超出字数上限时不能确认。
 - **为什么**：本地排版已经保证格式，再列一遍检查结果是噪音；变量和字数关系到数据安全，保留。
 - **代价 / 影响**：`format-rules.js` 和 `tools/check-format.mjs` 不再参与弹窗，只作为命令行的开发工具和本地排版的测试断言保留。
+
+## 2026-12-05 — 模型请求带上思考强度，默认最低档
+
+- **背景**：使用者打开模型结构化后仍然觉得慢。DeepSeek 等兼容接口默认会开思考（默认强度 high），生成前先推理一遍，长文本更慢。
+- **决定**：模型配置加「思考强度」：`off` / `low` / `medium` / `high`，默认 `low`；请求体里 `low/medium/high` 发 `reasoning_effort`，`off` 发 `thinking: {type: "disabled"}` 和 `reasoning_effort: "none"`（DeepSeek 的写法）。
+- **为什么**：使用者要求「调到最低」；默认最低档对大多数兼容接口（DeepSeek、Kimi、GLM、OpenAI 推理模型）都有效，不需要每次手动改。
+- **否决的方案**：写死 `reasoning_effort: "none"`（GLM 会 400）；写死 `thinking`（不支持它的接口会 400）。改成可选项，默认 low，关闭留给使用者自己选。
+- **代价 / 影响**：旧的模型配置没有 effort 字段，读出来会补成 `low`（正合需要）；`off` 是针对 DeepSeek 语义的，其他供应商不支持时可以选 `low`。

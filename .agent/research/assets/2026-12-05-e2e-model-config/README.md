@@ -15,7 +15,7 @@
 node e2e-model-config.mjs
 ```
 
-需要 `playwright-core`（`E:\codex\cua` 下有）和自动化 Chrome 的配置目录（脚本里写的是 `E:\codex\cua\profile`）。脚本结束时会关掉浏览器、关掉假接口、删掉临时副本。
+需要 `playwright-core`（`E:\codex\cua` 下有）和自动化 Chrome 的配置目录（脚本里写的是 `E:\codex\cua\profile`）。脚本结束时会关掉浏览器、关掉假接口、删掉临时副本（临时目录带进程号，避免配置目录里残留旧 service worker 注册）。
 
 ## 自动化做不到的两件事
 
@@ -26,4 +26,4 @@ node e2e-model-config.mjs
 
 - 真实扩展：未配置 → 「缺少接口地址；缺少 API Key；缺少模型名。」；地址不合法 → 「接口地址不是 http(s) 链接。」且不写存储；已保存未授权 → 「还没有获得访问 127.0.0.1:63706 的权限，请回到配置页点「保存并授权」」；清除 → 存储和表单都清空。配置页控制台无报错。
 - 临时副本：正常 → 「连接成功，模型回复「OK」。」；401 → 「API Key 无效或没有权限（HTTP 401）：Invalid API key: ***」，提示里没有密钥。
-- 假接口收到的请求：`POST /v1/chat/completions`，`Authorization: Bearer …`，`Content-Type: application/json`，消息体 `{model, messages, stream: false, temperature: 0}`。
+- 假接口收到的请求：`POST /v1/chat/completions`，`Authorization: Bearer …`，`Content-Type: application/json`，消息体 `{model, messages, stream: false, temperature: 0, reasoning_effort: "low"}`。

@@ -26,6 +26,7 @@
     modelBaseUrl: $('model-base-url'),
     modelApiKey: $('model-api-key'),
     modelName: $('model-name'),
+    modelEffort: $('model-effort'),
     modelSave: $('model-save'),
     modelTest: $('model-test'),
     modelClear: $('model-clear'),
@@ -127,6 +128,7 @@
     els.modelBaseUrl.value = config.model.baseUrl;
     els.modelApiKey.value = config.model.apiKey;
     els.modelName.value = config.model.model;
+    els.modelEffort.value = config.model.effort;
   }
 
   function readModelForm() {
@@ -134,6 +136,7 @@
       baseUrl: els.modelBaseUrl.value.trim(),
       apiKey: els.modelApiKey.value.trim(),
       model: els.modelName.value.trim(),
+      effort: els.modelEffort.value,
     };
   }
 
@@ -141,7 +144,8 @@
     const clean = (url) => url.trim().replace(/\/+$/, '');
     return clean(a.baseUrl) === clean(b.baseUrl)
       && a.apiKey.trim() === b.apiKey.trim()
-      && a.model.trim() === b.model.trim();
+      && a.model.trim() === b.model.trim()
+      && a.effort === b.effort;
   }
 
   /** kind: 'ok' | 'bad' | 'warn'，不传就是中性的说明。 */

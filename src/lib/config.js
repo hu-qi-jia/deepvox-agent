@@ -21,12 +21,15 @@
 
   const DEFAULT_FIELDS = Object.freeze(['promptConfig_processFlow', 'promptConfig_knowledge']);
 
+  /** 模型的思考强度：off 关掉思考，low 是最低档。 */
+  const MODEL_EFFORTS = Object.freeze(['off', 'low', 'medium', 'high']);
+
   const DEFAULT_CONFIG = Object.freeze({
     enabled: true,
     fields: DEFAULT_FIELDS,
     // 一键结构化默认在本地排版（瞬间完成）；打开才走模型（较慢）。
     useModel: false,
-    model: Object.freeze({ baseUrl: '', apiKey: '', model: '' }),
+    model: Object.freeze({ baseUrl: '', apiKey: '', model: '', effort: 'low' }),
   });
 
   const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -49,6 +52,8 @@
       baseUrl: text('baseUrl').replace(/\/+$/, ''),
       apiKey: text('apiKey'),
       model: text('model'),
+      // 默认最低档；不认识的写法回落到 low。
+      effort: MODEL_EFFORTS.includes(src.effort) ? src.effort : 'low',
     };
   }
 
@@ -130,6 +135,7 @@
 
   const api = {
     STORAGE_KEY,
+    MODEL_EFFORTS,
     DEFAULT_CONFIG,
     normalizeConfig,
     mergeConfig,

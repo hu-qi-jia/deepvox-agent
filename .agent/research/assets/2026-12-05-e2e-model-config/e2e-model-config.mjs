@@ -16,7 +16,8 @@ import path from 'node:path';
 const { chromium } = createRequire('E:\\codex\\cua\\package.json')('playwright-core');
 
 const ROOT = 'E:\\新 个人项目\\呼入机器人插件';
-const TMP = 'E:\\codex\\cua\\tmp-ext-model';
+// 每次用不同的临时目录，避免配置目录里残留同路径扩展的旧 service worker 注册（会跑旧脚本）。
+const TMP = `E:\\codex\\cua\\tmp-ext-model-${process.pid}`;
 const FAKE_KEY = 'sk-e2e-fake-000000';
 
 let mode = 'ok';
@@ -72,6 +73,7 @@ async function openPopup(extensionId) {
   });
   await page.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
   await page.waitForSelector('#model-use');
+  await page.waitForTimeout(500);
   await page.evaluate(() => {
     const use = document.getElementById('model-use');
     if (!use.checked) use.click();

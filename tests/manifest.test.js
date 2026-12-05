@@ -119,6 +119,7 @@ test('配置页：字段用下拉框选择，不再有诊断模块和多余的�
   assert.match(html, /id="field-select"/);
   assert.match(html, /id="model-use"/);
   assert.match(html, /id="model-fields"/);
+  assert.match(html, /id="model-effort"/);
   assert.match(html, /aria-multiselectable="true"/);
   assert.doesNotMatch(html, /id="diagnostics"|id="recheck"|id="new-field"|id="known-fields"/);
   assert.doesNotMatch(html, /class="footnote/);
