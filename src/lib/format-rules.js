@@ -14,18 +14,18 @@
   'use strict';
 
   const RULES = Object.freeze({
-    HEADING_LEVEL: '块标题只用 ### 或 ####',
-    HEADING_TEXT: '块标题后面要有文字',
-    BLOCK_GAP: '块之间恰好空一行',
-    FIRST_BLOCK: '文本从第一个块标题开始',
+    HEADING_LEVEL: '块标题用 #、##、###、####',
+    HEADING_TEXT: '标题后面要有文字',
+    BLOCK_GAP: '标题之间恰好空一行',
+    FIRST_BLOCK: '文本从第一个标题开始',
     FIELD_POINTS: '有分点的字段：标题独占一行，分点各自换行',
     POINT_NUMBER: '分点编号统一写成 1. 2. 3.',
   });
 
-  /** ### 或 #### 开头（后面不能再跟 #）。 */
-  const HEADING = /^(#{3,4})(?!#)\s*(.*)$/;
-  /** 以 # 开头但不是 ### / #### 的行。 */
-  const WRONG_HEADING = /^(?:#{1,2}(?:\s|$)|#{5,}\s?)/;
+  /** # ~ #### 开头（后面不能再跟 #）。 */
+  const HEADING = /^(#{1,4})(?!#)\s*(.*)$/;
+  /** 五个及以上的 # 不算标题。 */
+  const WRONG_HEADING = /^#{5,}/;
   /** 「标题：内容」：标题 1 ~ 12 个字，不含空白、#、冒号和常见标点。 */
   const FIELD = /^([^\s#：:，。；、,.;:()（）]{1,12})[：:](.*)$/;
   /** 行首的分点编号：1. 1、 1．；后面紧跟数字的不算（1.5万）。 */
@@ -53,22 +53,22 @@
       const line = lines[index];
 
       if (WRONG_HEADING.test(line)) {
-        add(index, 'HEADING_LEVEL', '这一行以 # 开头，但不是 ### 或 ####');
+        add(index, 'HEADING_LEVEL', '这一行以 # 开头，但不是 #、##、###、####');
         if (firstHeading < 0) firstHeading = index;
         continue;
       }
 
       const heading = HEADING.exec(line);
       if (heading) {
-        // 第一个块标题前面有没有空行由 FIRST_BLOCK 报，不重复报 BLOCK_GAP。
+        // 第一个标题前面有没有空行由 FIRST_BLOCK 报，不重复报 BLOCK_GAP。
         const isFirst = firstHeading < 0;
         if (isFirst) firstHeading = index;
-        if (!heading[2].trim()) add(index, 'HEADING_TEXT', '块标题后面没有文字');
+        if (!heading[2].trim()) add(index, 'HEADING_TEXT', '标题后面没有文字');
         if (!isFirst) {
           if (lines[index - 1].trim() !== '') {
-            add(index, 'BLOCK_GAP', '块标题前面要空一行');
+            add(index, 'BLOCK_GAP', '标题之间要空一行');
           } else if (index >= 2 && lines[index - 2].trim() === '') {
-            add(index, 'BLOCK_GAP', '块之间只空一行，这里空了两行以上');
+            add(index, 'BLOCK_GAP', '标题之间只空一行，这里空了两行以上');
           }
         }
         continue;
@@ -77,7 +77,7 @@
       if (firstHeading < 0) {
         if (!leadReported) {
           leadReported = true;
-          add(index, 'FIRST_BLOCK', line.trim() ? '第一个块标题之前不能有内容' : '开头不要留空行');
+          add(index, 'FIRST_BLOCK', line.trim() ? '文本从第一个标题开始，前面不能有内容' : '开头不要留空行');
         }
         continue;
       }

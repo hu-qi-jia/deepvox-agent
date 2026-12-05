@@ -96,7 +96,7 @@
       min-height: 44px; padding: 6px 8px 6px 16px; box-sizing: border-box;
       background: var(--pk-surface);
     }
-    .pk-title-group { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+    .pk-title-group { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
     .pk-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 20px; letter-spacing: .1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .pk-count { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 4px; background: var(--pk-raised); font: 600 13px/1 var(--pk-mono); color: var(--pk-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .pk-count.pk-over { color: var(--pk-red); }
@@ -121,7 +121,7 @@
     .pk-nav-btn:focus-visible { outline: 2px solid var(--pk-focus); outline-offset: 1px; }
 
     /* 内容：一张描边的编辑面板 */
-    .pk-body { flex: 1; min-height: 0; display: flex; padding: 10px; box-sizing: border-box; }
+    .pk-body { flex: 1; min-height: 0; display: flex; padding: 4px 10px 10px; box-sizing: border-box; }
     .pk-card {
       flex: 1; min-width: 0; display: flex;
       background: var(--pk-panel); border: 1px solid var(--pk-border); border-radius: 8px;
@@ -186,6 +186,7 @@
       color: var(--pk-text-3); border-bottom: 1px solid var(--pk-border);
     }
     .pk-report { flex: none; max-height: 140px; overflow: auto; display: flex; flex-direction: column; gap: 2px; padding: 2px; }
+    .pk-report:empty { display: none; }
     .pk-report-item { padding: 5px 8px; border-radius: 4px; font-size: 12px; line-height: 17px; }
     .pk-report-item.pk-bad { color: var(--pk-red); background: var(--pk-red-tint); }
     .pk-report-item.pk-warn { color: var(--pk-amber); background: var(--pk-amber-tint); }
@@ -280,10 +281,11 @@
 
   /**
    * @param doc 页面文档
-   * @param options { fieldIo, onClose?, createController?, sendMessage?, loadVariables? }
+   * @param options { fieldIo, onClose?, createController?, sendMessage?, loadVariables?, getUseModel? }
    *   createController：测试时注入带手动时钟的同步控制器
    *   sendMessage：测试时注入的 chrome.runtime.sendMessage
    *   loadVariables：测试时注入的变量清单读取（默认请求页面接口）
+   *   getUseModel：返回是否用模型做结构化（默认 false，走本地排版）
    */
   function createModal(doc, options) {
     const fieldIo = options.fieldIo;
@@ -293,6 +295,8 @@
       options.sendMessage || ((message) => chrome.runtime.sendMessage(message));
     const loadVariables =
       options.loadVariables || (() => PromptVariableCatalogClient.createVariableCatalog(doc).list());
+    const getUseModel =
+      typeof options.getUseModel === 'function' ? options.getUseModel : () => false;
     let session = null;
 
     /** 指针是否落在某个自己能滚的容器里（文本域、检查结果、变量列表）。 */
@@ -646,11 +650,11 @@
       const converted = PromptKit.fromDisplay(text, ui.vars, ui.originalValue);
       const count = PromptKit.countText(converted.value);
       const over = ui.max !== null && count > ui.max;
-      const problems = PromptFormatRules.checkFormat(text);
 
       ui.report.textContent = '';
       const add = (kind, message) => ui.report.appendChild(el('div', `pk-report-item pk-${kind}`, message));
 
+      // 对比页只展示原文和新文；这里只拦会破坏数据的情况（变量丢了、超字数）。
       if (!variables.same) {
         const parts = [];
         if (variables.missing.length) parts.push(`少了 ${variables.missing.map((name) => `{{${name}}}`).join('、')}`);
@@ -661,13 +665,6 @@
       if (converted.unknown.length) {
         add('warn', `新文里有未识别的变量：${converted.unknown.map((name) => `{{${name}}}`).join('、')}（按普通文本写入页面）`);
       }
-      if (problems.length === 0) {
-        add('ok', '格式检查通过');
-      } else {
-        add('warn', `格式检查：${problems.length} 处不符合规则`);
-        for (const problem of problems.slice(0, 12)) add('warn', `第 ${problem.line} 行：${problem.message}`);
-        if (problems.length > 12) add('warn', `……还有 ${problems.length - 12} 处`);
-      }
 
       ui.applyButton.disabled = !variables.same || over;
     }
@@ -677,6 +674,18 @@
       if (!ui || !ui.controller || ui.mode !== 'edit') return;
       hideNotice(ui);
       const original = ui.editor.value;
+      const useModel = typeof options.getUseModel === 'function' && options.getUseModel();
+      // 默认在本地排版：规则是机械的（只调换行和编号），瞬间出结果。
+      if (!useModel) {
+        ui.before.value = original;
+        ui.after.value = PromptStructureFormat.formatStructure(original);
+        ui.mode = 'compare';
+        applyMode(ui);
+        refreshCompare(ui);
+        ui.after.focus();
+        return;
+      }
+
       ui.mode = 'loading';
       applyMode(ui);
 

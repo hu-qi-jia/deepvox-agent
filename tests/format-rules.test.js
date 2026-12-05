@@ -38,7 +38,7 @@ test('空文本和只有空白的文本没有违规', () => {
 
 test('块标题前面没有空行', () => {
   const problems = checkFormat('### a\n#### b');
-  assert.deepEqual(problems, [{ line: 2, rule: 'BLOCK_GAP', message: '块标题前面要空一行' }]);
+  assert.deepEqual(problems, [{ line: 2, rule: 'BLOCK_GAP', message: '标题之间要空一行' }]);
 });
 
 test('块之间空了两行以上', () => {
@@ -51,7 +51,7 @@ test('块之间空了两行以上', () => {
 
 test('第一个块之前有内容', () => {
   const problems = checkFormat('前言\n### a');
-  assert.deepEqual(problems, [{ line: 1, rule: 'FIRST_BLOCK', message: '第一个块标题之前不能有内容' }]);
+  assert.deepEqual(problems, [{ line: 1, rule: 'FIRST_BLOCK', message: '文本从第一个标题开始，前面不能有内容' }]);
 });
 
 test('开头留了空行', () => {
@@ -67,8 +67,11 @@ test('块标题后面没有文字', () => {
   assert.equal(problems[0].line, 1);
 });
 
-test('块标题只用 ### 或 ####', () => {
-  for (const line of ['# a', '## a', '##### a']) {
+test('块标题用 #、##、###、####，五个及以上的 # 不算', () => {
+  for (const line of ['# a', '## a', '### a', '#### a']) {
+    assert.deepEqual(checkFormat(`${line}\n进入条件：x`), [], line);
+  }
+  for (const line of ['##### a', '###### a']) {
     const problems = checkFormat(`${line}\n进入条件：x`);
     assert.deepEqual(rulesOf(problems), ['HEADING_LEVEL'], line);
   }
@@ -134,7 +137,7 @@ test('文件开头的 BOM 不算内容', () => {
 });
 
 test('一处文本可以同时报出多种违规', () => {
-  const problems = checkFormat('## 标题\n进入条件：1.x\n#### b');
+  const problems = checkFormat('##### 标题\n进入条件：1.x\n#### b');
   assert.deepEqual(rulesOf(problems), ['HEADING_LEVEL', 'FIELD_POINTS', 'BLOCK_GAP']);
 });
 

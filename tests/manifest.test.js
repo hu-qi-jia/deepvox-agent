@@ -117,6 +117,8 @@ test('MAIN 世界的 page-bridge.js 抄的协议常量与 messages.js 一致', (
 test('配置页：字段用下拉框选择，不再有诊断模块和多余的说明文字', () => {
   const html = fs.readFileSync(path.join(root, 'src/popup/popup.html'), 'utf8');
   assert.match(html, /id="field-select"/);
+  assert.match(html, /id="model-use"/);
+  assert.match(html, /id="model-fields"/);
   assert.match(html, /aria-multiselectable="true"/);
   assert.doesNotMatch(html, /id="diagnostics"|id="recheck"|id="new-field"|id="known-fields"/);
   assert.doesNotMatch(html, /class="footnote/);

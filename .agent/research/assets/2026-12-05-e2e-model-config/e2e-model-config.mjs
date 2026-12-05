@@ -71,7 +71,12 @@ async function openPopup(extensionId) {
     if (message.type() === 'error') errors.push(`[console.error] ${message.text()}`);
   });
   await page.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
-  await page.waitForSelector('#model-save');
+  await page.waitForSelector('#model-use');
+  await page.evaluate(() => {
+    const use = document.getElementById('model-use');
+    if (!use.checked) use.click();
+  });
+  await page.waitForTimeout(300);
   return { page, errors };
 }
 
@@ -158,7 +163,12 @@ try {
     // 这里直接写存储再刷新配置页，等价于「已保存但没授权」的状态。
     await page.evaluate(([baseUrl, apiKey, model]) => PromptConfig.getStore().save({ model: { baseUrl, apiKey, model } }), [mockBase, FAKE_KEY, 'deepseek-chat']);
     await page.reload();
-    await page.waitForSelector('#model-save');
+    await page.waitForSelector('#model-use');
+  await page.evaluate(() => {
+    const use = document.getElementById('model-use');
+    if (!use.checked) use.click();
+  });
+  await page.waitForTimeout(300);
     report('刷新后表单回填', await page.evaluate(() => ({
       baseUrl: document.getElementById('model-base-url').value,
       apiKey: document.getElementById('model-api-key').value,
@@ -195,7 +205,12 @@ try {
 
     await page.evaluate(([baseUrl, apiKey, model]) => PromptConfig.getStore().save({ model: { baseUrl, apiKey, model } }), [mockBase, FAKE_KEY, 'deepseek-chat']);
     await page.reload();
-    await page.waitForSelector('#model-save');
+    await page.waitForSelector('#model-use');
+  await page.evaluate(() => {
+    const use = document.getElementById('model-use');
+    if (!use.checked) use.click();
+  });
+  await page.waitForTimeout(300);
 
     await ui.click('model-test');
     await ui.waitStatus();

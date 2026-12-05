@@ -21,6 +21,8 @@
     selectButton: $('field-select-button'),
     selectValue: $('field-select-value'),
     selectMenu: $('field-select-menu'),
+    modelUse: $('model-use'),
+    modelFields: $('model-fields'),
     modelBaseUrl: $('model-base-url'),
     modelApiKey: $('model-api-key'),
     modelName: $('model-name'),
@@ -119,6 +121,9 @@
   // ---- 模型配置 ----
 
   function renderModel() {
+    els.modelUse.checked = config.useModel;
+    els.modelFields.hidden = !config.useModel;
+    if (!config.useModel) els.modelStatus.hidden = true;
     els.modelBaseUrl.value = config.model.baseUrl;
     els.modelApiKey.value = config.model.apiKey;
     els.modelName.value = config.model.model;
@@ -262,6 +267,7 @@
     render();
 
     els.enabled.addEventListener('change', () => update({ enabled: els.enabled.checked }));
+    els.modelUse.addEventListener('change', () => update({ useModel: els.modelUse.checked }));
     els.selectButton.addEventListener('click', () => (menuOpen ? closeMenu() : openMenu()));
     els.modelSave.addEventListener('click', saveModel);
     els.modelTest.addEventListener('click', testModel);

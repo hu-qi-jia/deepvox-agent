@@ -21,7 +21,7 @@
   let modal = null;
   try {
     buttons = PromptExpandButtons.createExpandButtons(document);
-    modal = PromptModal.createModal(document, { fieldIo });
+    modal = PromptModal.createModal(document, { fieldIo, getUseModel: () => current.useModel });
     document.addEventListener(PromptExpandButtons.EXPAND_EVENT, (event) => {
       if (modal) modal.open(event.detail.id);
     });

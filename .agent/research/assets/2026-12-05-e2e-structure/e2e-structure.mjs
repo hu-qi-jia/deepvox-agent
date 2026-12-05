@@ -107,8 +107,13 @@ try {
   // 临时副本的配置页：写入模型三要素
   const popup = await context.newPage();
   await popup.goto(`chrome-extension://${temp.id}/src/popup/popup.html`);
-  await popup.waitForSelector('#model-save');
-  await popup.evaluate(([baseUrl, apiKey, model]) => PromptConfig.getStore().save({ model: { baseUrl, apiKey, model } }), [mockBase, FAKE_KEY, 'deepseek-chat']);
+  await popup.waitForSelector('#model-use');
+  await popup.evaluate(() => {
+    const use = document.getElementById('model-use');
+    if (!use.checked) use.click();
+  });
+  await popup.waitForTimeout(300);
+  await popup.evaluate(([baseUrl, apiKey, model]) => PromptConfig.getStore().save({ useModel: true, model: { baseUrl, apiKey, model } }), [mockBase, FAKE_KEY, 'deepseek-chat']);
   await popup.close();
 
   // ---- 机器人配置页 ----
@@ -175,15 +180,26 @@ try {
 
   report('页面初始状态', await pageState());
 
-  // ---- 1. 真实扩展：模型没配置 ----
+  // ---- 1. 真实扩展：默认本地排版，不调用模型 ----
   await openModal('prompt-kit-expand-host', 'prompt-kit-modal-host');
   await page.waitForTimeout(1200);
+  const localStarted = Date.now();
   await page.evaluate(() => document.getElementById('prompt-kit-modal-host').shadowRoot.querySelector('.pk-structure').click());
   await page.waitForFunction(() => {
     const host = document.getElementById('prompt-kit-modal-host');
-    return host && !host.shadowRoot.querySelector('.pk-notice').hidden;
-  }, null, { timeout: 10000 });
-  report('真实扩展：模型没配置时点「一键结构化」', await readModal('prompt-kit-modal-host'));
+    return host && !host.shadowRoot.querySelector('.pk-compare').hidden;
+  }, null, { timeout: 5000 });
+  const local = await readModal('prompt-kit-modal-host');
+  report('真实扩展：本地排版', {
+    elapsedMs: Date.now() - localStarted,
+    report: local.report,
+    reportCount: local.report.length,
+    beforeLength: local.beforeLength,
+    afterHasAppended: local.afterHasAppended,
+  });
+  // 对比页上 Esc 先回到编辑，再按一次才关闭
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(800);
   report('真实扩展：Esc 之后', { modalHost: await page.evaluate(() => !!document.getElementById('prompt-kit-modal-host')) });

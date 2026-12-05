@@ -39,6 +39,7 @@ test('空存储读出默认值：功能开、两个字段、模型三要素为�
   assert.deepEqual(await store.load(), {
     enabled: true,
     fields: ['promptConfig_processFlow', 'promptConfig_knowledge'],
+    useModel: false,
     model: { baseUrl: '', apiKey: '', model: '' },
   });
 });
@@ -50,6 +51,14 @@ test('save 只改传入的项，其余保持不变', async () => {
   assert.deepEqual(saved.fields, DEFAULT_CONFIG.fields.slice());
   assert.deepEqual(saved.model, { baseUrl: '', apiKey: '', model: '' });
   assert.deepEqual(await store.load(), saved);
+});
+
+test('一键结构化默认本地排版，useModel 可以单独打开', async () => {
+  const store = createConfigStore(createFakeArea());
+  assert.equal((await store.load()).useModel, false);
+  assert.equal((await store.save({ useModel: true })).useModel, true);
+  assert.deepEqual((await store.load()).fields, ['promptConfig_processFlow', 'promptConfig_knowledge']);
+  assert.equal(normalizeConfig({ useModel: 'yes' }).useModel, false);
 });
 
 test('save 模型时保留没传入的字段', async () => {

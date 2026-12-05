@@ -16,6 +16,7 @@ test('消息有两条：规则在 system，原文原样在 user', () => {
 
 test('规则里写明了：不改字、块之间空一行、分点换行、编号 1.、变量原样保留', () => {
   assert.match(SYSTEM_PROMPT, /不改字/);
+  assert.match(SYSTEM_PROMPT, /#、##、###、####/);
   assert.match(SYSTEM_PROMPT, /恰好空一行/);
   assert.match(SYSTEM_PROMPT, /标题独占一行/);
   assert.match(SYSTEM_PROMPT, /1\. 2\. 3\./);

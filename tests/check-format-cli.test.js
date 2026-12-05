@@ -39,7 +39,7 @@ test('不符合规则：退出码 1，逐条报出行号', () => {
   withFile(content, (file) => {
     const result = run([file]);
     assert.equal(result.status, 1);
-    assert.match(result.stdout, /第 2 行：块标题前面要空一行/);
+    assert.match(result.stdout, /第 2 行：标题之间要空一行/);
     assert.match(result.stdout, /第 3 行：字段后面有分点/);
     assert.match(result.stdout, /共 2 处不符合规则/);
   });

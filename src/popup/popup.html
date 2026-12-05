@@ -45,6 +45,14 @@
     <section class="group">
       <h2 class="group-title">模型</h2>
       <div class="card">
+        <label class="row row-switch" for="model-use">
+          <span class="row-label">一键结构化用模型（较慢）</span>
+          <span class="switch">
+            <input type="checkbox" id="model-use">
+            <span class="switch-track"><span class="switch-knob"></span></span>
+          </span>
+        </label>
+        <div id="model-fields" class="model-fields">
         <label class="row row-stack" for="model-base-url">
           <span class="row-label">接口地址</span>
           <input id="model-base-url" class="field-input" type="url" autocomplete="off" spellcheck="false"
@@ -64,6 +72,7 @@
           <button id="model-save" class="text-btn" type="button">保存并授权</button>
           <button id="model-test" class="text-btn is-secondary" type="button">测试连接</button>
           <button id="model-clear" class="text-btn is-plain" type="button">清除</button>
+        </div>
         </div>
       </div>
       <p id="model-status" class="model-status" role="status" hidden></p>
