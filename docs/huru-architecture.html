@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>huru — MCP 与插件工作原理</title>
+<style>
+  :root{
+    --bg:#f6f6f5; --panel:#ffffff; --ink:#1a1a1a; --muted:#6b6b6b;
+    --line:#d9d9d6; --soft:#efefed; --accent:#1a1a1a; --chip:#f0f0ee;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Cascadia Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.6}
+  .wrap{max-width:1040px;margin:0 auto;padding:28px 22px 40px}
+  h1{font-size:19px;font-weight:650;margin:0 0 4px;letter-spacing:.2px}
+  .sub{color:var(--muted);margin:0 0 22px;font-size:12.5px}
+  .grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:20px;align-items:start}
+  @media (max-width:820px){.grid{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:0}
+  .node{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .node .top{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+  .node h2{font-size:13.5px;font-weight:650;margin:0}
+  .node .tag{font-family:var(--mono);font-size:10.5px;color:var(--muted);background:var(--chip);border-radius:4px;padding:1px 6px;white-space:nowrap}
+  .node p{margin:6px 0 0;color:var(--muted);font-size:12px}
+  .node ul{margin:6px 0 0;padding-left:16px;color:var(--muted);font-size:12px}
+  .node li{margin:2px 0}
+  .node code{font-family:var(--mono);font-size:11.5px;color:var(--ink);background:var(--chip);border-radius:4px;padding:0 4px}
+  .node.you{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .node.you h2{color:#fff}
+  .node.you p{color:#cfcfcd}
+  .node.you .tag{background:rgba(255,255,255,.14);color:#e8e8e6}
+  .node.page{border-style:dashed}
+  .arrow{position:relative;height:40px;display:flex;align-items:center;justify-content:center}
+  .arrow::before{content:"";position:absolute;left:50%;top:4px;bottom:12px;width:1px;background:var(--line)}
+  .arrow::after{content:"";position:absolute;left:calc(50% - 4px);bottom:5px;border-left:4px solid transparent;border-right:4px solid transparent;border-top:6px solid var(--line)}
+  .arrow span{position:relative;z-index:1;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:2px 9px;font-family:var(--mono);font-size:10.5px;color:var(--muted);max-width:92%;text-align:center}
+  .side{display:flex;flex-direction:column;gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .card h3{font-size:12px;font-weight:650;margin:0 0 8px;letter-spacing:.3px;color:var(--muted);text-transform:uppercase}
+  .tree{font-family:var(--mono);font-size:11.5px;line-height:1.75;color:var(--ink);white-space:pre;overflow-x:auto}
+  .tree .muted{color:var(--muted)}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:12px}
+  .kv dt{color:var(--muted);white-space:nowrap}
+  .kv dd{margin:0}
+  .kv code{font-family:var(--mono);font-size:11.5px;background:var(--chip);border-radius:4px;padding:0 4px}
+  .flow{margin-top:22px}
+  .flow h3{font-size:13.5px;font-weight:650;margin:0 0 12px}
+  .flow-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media (max-width:820px){.flow-grid{grid-template-columns:1fr}}
+  .steps{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .steps h4{font-size:12.5px;margin:0 0 10px;font-weight:650}
+  .steps ol{margin:0;padding-left:18px;font-size:12px;color:var(--muted)}
+  .steps li{margin:5px 0}
+  .steps code{font-family:var(--mono);font-size:11.5px;color:var(--ink);background:var(--chip);border-radius:4px;padding:0 4px}
+  .note{margin-top:18px;color:var(--muted);font-size:11.5px;line-height:1.7}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;color:var(--muted);font-size:11.5px}
+  .legend i{display:inline-block;width:18px;height:1px;background:var(--line);vertical-align:middle;margin-right:5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>huru：MCP 与插件是怎么一起工作的</h1>
+  <p class="sub">Claude Code 里的一句话，经过五层，落到 b.163.com 的表单上。端口 47820，只在本机。</p>
+
+  <div class="grid">
+    <!-- 主链路 -->
+    <div class="col">
+      <div class="node you">
+        <div class="top"><h2>你</h2><span class="tag">Claude Code 会话</span></div>
+        <p>「把测试场景的处理流程按步骤重排，再写回去」</p>
+      </div>
+
+      <div class="arrow"><span>模型选择工具</span></div>
+
+      <div class="node">
+        <div class="top"><h2>Claude Code + 插件</h2><span class="tag">skills / .mcp.json</span></div>
+        <p>插件提供的 <code>/huru</code> 技能告诉模型怎么做：先 status、再 pull、改文件、最后 push。工具本身由插件里的 <code>.mcp.json</code> 注册。</p>
+      </div>
+
+      <div class="arrow"><span>stdio · JSON-RPC 2.0</span></div>
+
+      <div class="node">
+        <div class="top"><h2>MCP 服务器</h2><span class="tag">node tools/mcp-server.mjs</span></div>
+        <ul>
+          <li><code>huru_status</code> 连接、机器人、场景、字段字数</li>
+          <li><code>huru_scan</code> 找 14 个字段以外的可写控件</li>
+          <li><code>huru_pull</code> 读页面 → 存一版 Markdown</li>
+          <li><code>huru_push</code> 写页面 / 写服务器 → 存一版</li>
+        </ul>
+        <p>版本文件：<code>.huru/&lt;机器人id&gt;/&lt;场景名&gt;/&lt;时间&gt;.md</code></p>
+      </div>
+
+      <div class="arrow"><span>WebSocket ws://127.0.0.1:47820 · 只认 chrome-extension:// 的 Origin</span></div>
+
+      <div class="node">
+        <div class="top"><h2>扩展后台</h2><span class="tag">Service Worker</span></div>
+        <p>作为 WebSocket 客户端连本地服务器；服务器每 20 秒 ping 一次保活，<code>chrome.alarms</code> 每 30 秒兜底重连。</p>
+      </div>
+
+      <div class="arrow"><span>chrome.runtime 端口</span></div>
+
+      <div class="node">
+        <div class="top"><h2>内容脚本 · 隔离世界</h2><span class="tag">src/content/</span></div>
+        <ul>
+          <li>认出当前场景：机器人 id、场景名、sceneId</li>
+          <li>整批校验：变量名必须存在、字数不超上限，任一不过全不写</li>
+          <li>写页面、回读核对；<code>huru_pull</code> 时把变量转成 <code>{{变量名}}</code></li>
+        </ul>
+      </div>
+
+      <div class="arrow"><span>window.postMessage</span></div>
+
+      <div class="node">
+        <div class="top"><h2>页面桥 · MAIN 世界</h2><span class="tag">src/content/page-bridge.js</span></div>
+        <p>顺 React fiber 找到字段组件的 <code>onChange</code>，把新值交给页面自己重建编辑器。隔离世界读不到 React 内部结构，所以这段必须跑在页面自己的 JS 环境里。</p>
+      </div>
+
+      <div class="arrow"><span>页面自己的表单 onChange</span></div>
+
+      <div class="node page">
+        <div class="top"><h2>b.163.com 配置页</h2><span class="tag">Antd 表单 + Quill</span></div>
+        <p>写进去的是「当前编辑态」；场景内的写入默认再点一次页面自己的「保存」按钮（<code>save:false</code> 可跳过）。</p>
+      </div>
+    </div>
+
+    <!-- 右侧：插件解剖 + 两条写入路径 -->
+    <div class="side">
+      <div class="card">
+        <h3>插件包 · plugins/huru</h3>
+        <div class="tree">plugins/huru/
+├─ .claude-plugin/
+│  └─ plugin.json      <span class="muted"># 清单：名字、版本</span>
+├─ .mcp.json           <span class="muted"># 注册 MCP 服务器</span>
+├─ skills/huru/
+│  └─ SKILL.md         <span class="muted"># 就是 /huru</span>
+├─ tools/
+│  ├─ mcp-server.mjs
+│  └─ lib/…            <span class="muted"># 桥、RPC、版本文件</span>
+├─ src/lib/…           <span class="muted"># 共享字段表、常量</span>
+└─ node_modules/ws/    <span class="muted"># 自带依赖</span></div>
+        <p class="note" style="margin-top:10px">根目录的 <code>.claude-plugin/marketplace.json</code> 把 <code>./plugins/huru</code> 登记成一个可安装插件；<code>npm run plugin:sync</code> 把源码副本同步进包里，测试会检查两边一致。</p>
+      </div>
+
+      <div class="card">
+        <h3>为什么 MCP 服务器由插件拉起</h3>
+        <dl class="kv">
+          <dt>声明</dt><dd><code>.mcp.json</code> 里一条 <code>mcpServers.huru</code></dd>
+          <dt>命令</dt><dd><code>node ${CLAUDE_PLUGIN_ROOT}/tools/mcp-server.mjs</code></dd>
+          <dt>通信</dt><dd>stdio，一行一条 JSON-RPC</dd>
+          <dt>生命期</dt><dd>Claude Code 启动时拉起，会话结束退出</dd>
+          <dt>自包含</dt><dd>插件目录里带 <code>ws</code>，不依赖项目</dd>
+        </dl>
+      </div>
+
+      <div class="card">
+        <h3>两条写入路径</h3>
+        <p style="margin:0;color:var(--muted);font-size:12px"><strong style="color:var(--ink)">A · 当前页面</strong><br>DOM → 字段 onChange → 表单态 → 点保存。能看到即时效果，适合边看边改。</p>
+        <p style="margin:8px 0 0;color:var(--muted);font-size:12px"><strong style="color:var(--ink)">B · 跨场景 / 全局配置</strong><br>不切页面，直接走页面接口：读 <code>scene/detail</code>，替换指定字段，POST <code>scene/save</code>（带 rowVersion 防并发），写完回读核对。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 流程 -->
+  <div class="flow">
+    <h3>一次「拉下来、改完、推回去」的时间线</h3>
+    <div class="flow-grid">
+      <div class="steps">
+        <h4>场景内（当前页面）</h4>
+        <ol>
+          <li>调 <code>huru_pull()</code>，服务器经桥向内容脚本要 <code>read_all</code>。</li>
+          <li>内容脚本读 14 个字段（含隐藏页签），富文本里的变量转成 <code>{{变量名}}</code>。</li>
+          <li>服务器把字段写成 Markdown，存到 <code>.huru/&lt;机器人&gt;/&lt;场景&gt;/&lt;时间&gt;.md</code>；内容和上一版相同就不新建。</li>
+          <li>Claude 用 Edit 改这个文件，只动要改的小节。</li>
+          <li>调 <code>huru_push({file})</code>：读文件 → 整批校验 → 逐字段写入 → 回读核对。</li>
+          <li>写入成功后点页面「保存」，再存一版 <code>kind: push</code> 的快照。</li>
+        </ol>
+      </div>
+      <div class="steps">
+        <h4>跨场景 / 全局配置</h4>
+        <ol>
+          <li>调 <code>huru_pull({scene:"场景名"})</code>，页面不用切过去；返回 <code>structure</code> 和 <code>rowVersion</code>。</li>
+          <li>改版本文件里的对应小节。</li>
+          <li>调 <code>huru_push({scene, file})</code>：从 <code>scene/detail</code> 出发只替换指定字段，POST <code>scene/save</code>。</li>
+          <li>服务器回读核对，前后各存一版快照；不需要在页面上点保存。</li>
+          <li>全局配置同理：<code>huru_status</code> 返回 <code>target: "global"</code> 时，pull / push 自动改用 22 个全局文本字段。</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span><i></i>实线箭头 = 数据流</span>
+    <span>虚线框 = 页面本身</span>
+    <span>整条链路只监听 127.0.0.1，网页脚本连不进来</span>
+  </div>
+</div>
+</body>
+</html>
