@@ -334,6 +334,16 @@
       "acceptance": "huru_push 写当前页面后默认点页面自己的「保存」按钮；save:false 可只改表单；找不到按钮时给出可读 warning；npm test 通过。",
       "deps": [],
       "note": "2026-12-05 完成。内容脚本新增 save_page（过滤草稿/隐藏/禁用，偏好文字为「保存」），服务端写完调用并返回 saved；真实页面 dryRun 看到唯一可见可用「保存」按钮。npm test 370 条通过。"
+    },
+    {
+      "id": "T27",
+      "title": "跨场景写入合并读取，减少接口往返",
+      "status": "done",
+      "size": "S",
+      "spec_ref": "AC-19",
+      "acceptance": "跨场景写入不再额外 read_scene 两次；write_scene 返回写入前 / 后配置供存快照；文件推送校验不拉场景列表；npm test 通过。",
+      "deps": [],
+      "note": "2026-12-06 完成。write_scene 复用写前 detail 和写后回读结果，服务端直接存前后快照；文件推送校验改用 status 轻量模式，不拉场景列表。一次跨场景写入从 11 次接口请求降到 5 次。npm test 373 条通过。插件升到 0.1.5。"
     }
   ]
 }

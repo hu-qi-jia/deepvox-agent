@@ -137,6 +137,16 @@ function responder(method, params) {
     };
   }
   if (method === 'write_scene') {
+    const snapshot = (rowVersion) => ({
+      robotId: '10303',
+      sceneName: params.scene,
+      sceneId: 's9',
+      rowVersion,
+      fields: [
+        { id: 'sceneName', label: '场景名称', kind: 'input', available: true, hidden: false, text: params.scene, count: 4, max: 20 },
+        { id: 'completionConfig_criteria', label: '完成条件', kind: 'list', available: true, hidden: false, text: '', count: 0, max: null },
+      ],
+    });
     return {
       ok: true,
       written: true,
@@ -147,6 +157,8 @@ function responder(method, params) {
       rowVersion: 3,
       rowVersionAfter: 4,
       fields: (params.fields || []).map((item) => ({ id: item.key, label: item.key, count: item.text.length, max: 4000 })),
+      before: snapshot(3),
+      after: snapshot(4),
     };
   }
   if (method === 'write_fields') {

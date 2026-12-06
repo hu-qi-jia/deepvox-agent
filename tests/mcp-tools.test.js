@@ -319,6 +319,13 @@ test('write_fields：没有上限的全局字段不拦长度', async () => {
   assert.equal(writes[0].value.length, 5000);
 });
 
+test('list_variables：返回页面变量清单', async () => {
+  const { tools } = setup({});
+  const result = await tools.call('list_variables', {});
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.variables, [{ id: '13778', name: '门店名称', description: '' }]);
+});
+
 test('read_scene：不打开场景，通过页面接口读它的字段', async () => {
   const raw = `你好\uFEFF\${13778}\uFEFF`;
   const fetchImpl = async (url) => {
@@ -432,6 +439,10 @@ test('write_scene：从 detail 出发只替换指定字段，带 rowVersion 保�
   assert.equal(body.completionConfig.completeTextPolicy, '收尾');
   assert.equal('dbCreateTime' in body, false);
   assert.equal('dbUpdateTime' in body, false);
+  assert.equal(result.before.rowVersion, 7);
+  assert.equal(result.after.rowVersion, 8);
+  const afterFlow = result.after.fields.find((field) => field.id === 'promptConfig_processFlow');
+  assert.equal(afterFlow.text, '新内容 {{门店名称}}');
 });
 
 test('write_scene：完成条件按行写成数组', async () => {

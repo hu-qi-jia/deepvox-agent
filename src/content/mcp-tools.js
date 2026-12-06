@@ -141,30 +141,8 @@
       return node;
     }
 
-    /** 不打开场景，用页面接口读它的完整配置（只读）。raw=true 时附带原始 detail，便于排查接口结构。 */
-    async function readSceneApi(name, options) {
-      const opts = options || {};
-      if (!name) return { ok: false, error: '要指定场景名。' };
-      let scene = null;
-      try {
-        const scenes = await listScenes(robotId());
-        scene = scenes.find((item) => item.sceneName === name);
-      } catch (error) {
-        return { ok: false, error: `场景列表读取失败：${error && error.message ? error.message : String(error)}` };
-      }
-      if (!scene) return { ok: false, error: `没有叫「${name}」的场景。` };
-
-      let detail = null;
-      try {
-        detail = await apiFetch(apiUrl(SCENE_DETAIL_API, { robotId: robotId(), sceneId: scene.sceneId }));
-      } catch (error) {
-        return { ok: false, error: `场景配置读取失败：${error && error.message ? error.message : String(error)}` };
-      }
-      if (!detail || typeof detail !== 'object') return { ok: false, error: '场景配置返回格式不对。' };
-
-      const loaded = await catalogSafe();
-      const vars = PromptVariableCatalog.mergeVariables([], loaded.list);
-
+    /** 接口返回的 detail → 15 个字段的展示形态。读场景和写场景后的快照共用。 */
+    function sceneFieldsFromDetail(detail, vars) {
       const fields = PromptMcpFields.SCENE_FIELDS.map((field) => {
         const raw = readPath(detail, fieldPath(field.id));
         const text = field.kind === 'rich' ? PromptKit.toDisplay(raw, vars) : raw;
@@ -190,6 +168,34 @@
         count: criteria.length,
         max: null,
       });
+      return fields;
+    }
+
+    /** 不打开场景，用页面接口读它的完整配置（只读）。raw=true 时附带原始 detail，便于排查接口结构。 */
+    async function readSceneApi(name, options) {
+      const opts = options || {};
+      if (!name) return { ok: false, error: '要指定场景名。' };
+      let scene = null;
+      try {
+        const scenes = await listScenes(robotId());
+        scene = scenes.find((item) => item.sceneName === name);
+      } catch (error) {
+        return { ok: false, error: `场景列表读取失败：${error && error.message ? error.message : String(error)}` };
+      }
+      if (!scene) return { ok: false, error: `没有叫「${name}」的场景。` };
+
+      let detail = null;
+      try {
+        detail = await apiFetch(apiUrl(SCENE_DETAIL_API, { robotId: robotId(), sceneId: scene.sceneId }));
+      } catch (error) {
+        return { ok: false, error: `场景配置读取失败：${error && error.message ? error.message : String(error)}` };
+      }
+      if (!detail || typeof detail !== 'object') return { ok: false, error: '场景配置返回格式不对。' };
+
+      const loaded = await catalogSafe();
+      const vars = PromptVariableCatalog.mergeVariables([], loaded.list);
+
+      const fields = sceneFieldsFromDetail(detail, vars);
 
       return {
         ok: true,
@@ -211,6 +217,16 @@
       } catch (error) {
         return { list: [], error: error && error.message ? error.message : String(error) };
       }
+    }
+
+    /** 页面变量清单（只读）：写富文本时 {{变量名}} 必须来自这里。 */
+    async function listVariables() {
+      const loaded = await catalogSafe();
+      if (loaded.error) return { ok: false, error: `变量清单读取失败：${loaded.error}` };
+      return {
+        ok: true,
+        variables: loaded.list.map((item) => ({ id: item.id, name: item.name, description: item.description || '' })),
+      };
     }
 
     function cloneJson(value) {
@@ -263,6 +279,13 @@
 
       const loaded = await catalogSafe();
       const vars = PromptVariableCatalog.mergeVariables([], loaded.list);
+      const snapshot = (source) => ({
+        robotId: robotId(),
+        sceneName: scene.sceneName,
+        sceneId: scene.sceneId,
+        rowVersion: source.rowVersion,
+        fields: sceneFieldsFromDetail(source, vars),
+      });
       const prepared = [];
       const problems = [];
 
@@ -348,6 +371,7 @@
           sceneId: scene.sceneId,
           rowVersion,
           fields: results,
+          before: snapshot(detail),
           saveResponse,
           warning: `已保存，但回读核对失败：${verifyError || '返回格式不对'}`,
         };
@@ -368,6 +392,8 @@
           rowVersion,
           rowVersionAfter: after.rowVersion,
           fields: results,
+          before: snapshot(detail),
+          after: snapshot(after),
         };
       }
 
@@ -381,6 +407,8 @@
         rowVersion,
         rowVersionAfter: after.rowVersion,
         fields: results,
+        before: snapshot(detail),
+        after: snapshot(after),
       };
     }
 
@@ -442,8 +470,21 @@
       return { ok: true, robotId: robotId(), sceneName: sceneName(), page: pageInfo(), fields };
     }
 
-    async function status() {
-      const info = await sceneInfo();
+    async function status(options) {
+      const opts = options || {};
+      let info;
+      if (opts.light) {
+        const name = sceneName();
+        info = {
+          robotId: robotId(),
+          sceneName: name,
+          sceneId: null,
+          scenes: [],
+          warning: name ? '' : '没找到当前场景。请切到左侧「流程」页签，并在右侧选中一个场景。',
+        };
+      } else {
+        info = await sceneInfo();
+      }
       const target = activeTarget();
       const fields = PromptMcpFields.tableFor(target).map((field) => {
         const read = PromptFieldIo.readField(doc, field.id, HIDDEN);
@@ -640,11 +681,13 @@
       const args = params || {};
       switch (method) {
         case 'status':
-          return status();
+          return status(args);
         case 'read_all':
           return readAll();
         case 'scan_fields':
           return scanFields();
+        case 'list_variables':
+          return listVariables();
         case 'read_scene':
           return readSceneApi(args.scene, { includeRaw: args.raw === true });
         case 'write_scene':

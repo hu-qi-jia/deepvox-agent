@@ -241,16 +241,10 @@ async function toolPull(args) {
   };
 }
 
-/** 跨场景写入：不切页面，走页面接口改服务器上的场景配置。 */
+/** 跨场景写入：不切页面，走页面接口改服务器上的场景配置。
+ *  write_scene 一次调用里已经读到了写入前 / 后的完整配置，直接拿去存快照，
+ *  不再额外 read_scene，省掉两次「场景列表 + 场景详情 + 变量清单」往返。 */
 async function pushScene(targetScene, entries, note, source) {
-  let before;
-  try {
-    before = await bridge.call('read_scene', { scene: targetScene });
-  } catch (error) {
-    return { ok: false, error: error.message };
-  }
-  if (!before || before.ok === false) return { ok: false, error: (before && before.error) || '读取场景失败' };
-
   let written;
   try {
     written = await bridge.call('write_scene', { scene: targetScene, fields: entries });
@@ -264,23 +258,39 @@ async function pushScene(targetScene, entries, note, source) {
   let beforeVersion = null;
   let afterVersion = null;
   let warning = written.warning || '';
+  const addWarning = (text) => {
+    warning = `${warning ? `${warning}；` : ''}${text}`;
+  };
   const date = new Date();
-  try {
-    const saved = await saveSceneSnapshot(before, { kind: 'pull', note: `写入前快照${note ? ` · ${note}` : ''}`, date });
-    beforeVersion = saved.path;
-  } catch (error) {
-    warning = `${warning ? `${warning}；` : ''}写入前快照保存失败：${error.message}`;
-  }
-  try {
-    const after = await bridge.call('read_scene', { scene: targetScene });
-    if (after && after.ok !== false) {
-      const saved = await saveSceneSnapshot(after, { kind: 'push', note: note || source || '接口写入', date: new Date() });
-      afterVersion = saved.path;
-    } else {
-      warning = `${warning ? `${warning}；` : ''}写入后回读失败，没有存快照。`;
+
+  if (written.before) {
+    try {
+      const saved = await saveSceneSnapshot(written.before, {
+        kind: 'pull',
+        note: `写入前快照${note ? ` · ${note}` : ''}`,
+        date,
+      });
+      beforeVersion = saved.path;
+    } catch (error) {
+      addWarning(`写入前快照保存失败：${error.message}`);
     }
-  } catch (error) {
-    warning = `${warning ? `${warning}；` : ''}写入后快照保存失败：${error.message}`;
+  } else {
+    addWarning('没有拿到写入前内容，未存写入前快照。');
+  }
+
+  if (written.after) {
+    try {
+      const saved = await saveSceneSnapshot(written.after, {
+        kind: 'push',
+        note: note || source || '接口写入',
+        date: new Date(),
+      });
+      afterVersion = saved.path;
+    } catch (error) {
+      addWarning(`写入后快照保存失败：${error.message}`);
+    }
+  } else if (!written.warning) {
+    addWarning('写入后回读失败，没有存快照。');
   }
 
   return {
@@ -317,24 +327,24 @@ async function toolPush(args) {
     }
     const parsed = parseDoc(raw, KNOWN_LABELS);
 
-    let status;
+    let page;
     try {
-      status = await bridge.call('status');
+      page = await bridge.call('status', { light: true });
     } catch (error) {
       return { ok: false, error: error.message };
     }
-    if (!status || status.ok === false) return { ok: false, error: (status && status.error) || '页面没有响应' };
-    if (parsed.meta.robot && String(parsed.meta.robot) !== String(status.robotId)) {
-      return { ok: false, error: `文件属于机器人 ${parsed.meta.robot}，当前页面是 ${status.robotId}。` };
+    if (!page || page.ok === false) return { ok: false, error: (page && page.error) || '页面没有响应' };
+    if (parsed.meta.robot && String(parsed.meta.robot) !== String(page.robotId)) {
+      return { ok: false, error: `文件属于机器人 ${parsed.meta.robot}，当前页面是 ${page.robotId}。` };
     }
     if (targetScene) {
       if (parsed.meta.scene && parsed.meta.scene !== targetScene) {
         return { ok: false, error: `文件属于场景「${parsed.meta.scene}」，要写的是「${targetScene}」。` };
       }
     } else {
-      if (!status.sceneName) return { ok: false, error: status.warning || '无法确定当前场景' };
-      if (parsed.meta.scene && parsed.meta.scene !== status.sceneName) {
-        return { ok: false, error: `文件属于场景「${parsed.meta.scene}」，当前打开的是「${status.sceneName}」。` };
+      if (!page.sceneName) return { ok: false, error: page.warning || '无法确定当前场景' };
+      if (parsed.meta.scene && parsed.meta.scene !== page.sceneName) {
+        return { ok: false, error: `文件属于场景「${parsed.meta.scene}」，当前打开的是「${page.sceneName}」。` };
       }
     }
 
