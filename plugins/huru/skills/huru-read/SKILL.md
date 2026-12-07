@@ -20,7 +20,7 @@ description: 只读：查看呼入机器人配置页的连接状态和字段字�
 - `live`（默认）：读页面 / 接口上的最新配置，存成一版新快照。
 - `local`：只返回本地最新快照（`.huru/<机器人id>/<场景名>/` 里时间最新的那个文件），不读页面。适合页面没打开、或只想基于本地备份干活的时候。
 
-开关存在 `.huru/config.json`，用 `huru_mode` 切换：`huru_mode({ read: "local" })` 切到本地，`huru_mode({ read: "live" })` 切回实时，`huru_mode()` 只看当前模式。**只有用户要求时才切换**：用户说「只读本地 / 用本地备份 / 不读页面」就切到 local，说「读最新的 / 实时」就切到 live，拿不准就问。用户没说过就按 `huru_status` 报的模式来，并把当前模式告诉用户。
+开关存在 `.huru/config.json`，用 `huru_mode` 切换：`huru_mode({ read: "local" })` 切到本地，`huru_mode({ read: "live" })` 切回实时，`huru_mode()` 只看当前模式。**只有用户要求时才切换**：用户说「只读本地 / 用本地备份 / 不读页面」就切到 local，说「读最新的 / 实时」就切到 live，拿不准就问。用户没说过就按 `huru_status` 报的模式来，并把当前模式告诉用户。也可以直接用 `huru-mode` 命令查看和切换。
 
 ## 拉一版
 

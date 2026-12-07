@@ -375,7 +375,7 @@
       "status": "done",
       "size": "L",
       "spec_ref": "AC-24、AC-25",
-      "acceptance": "huru_create_scene / huru_delete_scene 走页面接口新建、删除场景（删除要 confirm、先存备份）；huru_mode 切换 live / local，local 时 huru_pull 只读本地快照；插件里是 huru-read / huru-write / huru-scene 三个技能；npm test 通过。",
+      "acceptance": "huru_create_scene / huru_delete_scene 走页面接口新建、删除场景（删除要 confirm、先存备份）；huru_mode 切换 live / local，local 时 huru_pull 只读本地快照；插件里是 huru-read / huru-write / huru-scene / huru-mode 四个技能；npm test 通过。",
       "deps": [
         "T29"
       ],

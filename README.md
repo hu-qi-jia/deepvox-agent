@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-（2026-12-07）v1、v2、v3 都已完成：两个字段的「展开」按钮、全屏编辑弹窗、实时同步、字数与超限提示、配置页、模型配置、「一键结构化」、格式检查、弹窗里插入变量，以及 Claude Code / Codex 通过 MCP 直读直写 14 个文本字段和 5 个标签类字段（完成条件、场景红线、转人工条件、全局红线、意图调教），新建 / 删除场景，读取来源开关（实时 / 只读本地快照）。技能拆成三个：`/huru:huru-read`、`/huru:huru-write`、`/huru:huru-scene`。v3 也已打包成 Claude Code / Codex 插件。任务队列见 [`.agent/tasks.json`](.agent/tasks.json)。
+（2026-12-07）v1、v2、v3 都已完成：两个字段的「展开」按钮、全屏编辑弹窗、实时同步、字数与超限提示、配置页、模型配置、「一键结构化」、格式检查、弹窗里插入变量，以及 Claude Code / Codex 通过 MCP 直读直写 14 个文本字段和 5 个标签类字段（完成条件、场景红线、转人工条件、全局红线、意图调教），新建 / 删除场景，读取来源开关（实时 / 只读本地快照）。技能拆成四个：`/huru:huru-read`、`/huru:huru-write`、`/huru:huru-scene`、`/huru:huru-mode`。v3 也已打包成 Claude Code / Codex 插件。任务队列见 [`.agent/tasks.json`](.agent/tasks.json)。
 
 ## 安装
 
@@ -25,7 +25,7 @@ claude plugin marketplace add hu-qi-jia/deepvox-agent
 claude plugin install huru@huru-marketplace --scope user
 ```
 
-装好后重启会话，用 `/huru:huru-read`（读）、`/huru:huru-write`（改）、`/huru:huru-scene`（建 / 删场景）；MCP 工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push` / `__huru_create_scene` / `__huru_delete_scene` / `__huru_mode`。
+装好后重启会话，用 `/huru:huru-read`（读）、`/huru:huru-write`（改）、`/huru:huru-scene`（建 / 删场景）、`/huru:huru-mode`（读取来源开关）；MCP 工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push` / `__huru_create_scene` / `__huru_delete_scene` / `__huru_mode`。
 
 ### 3. Codex 插件（可选）
 
@@ -34,7 +34,7 @@ codex plugin marketplace add hu-qi-jia/deepvox-agent --ref main
 codex plugin add huru@deepvox-agent
 ```
 
-装好后重启 Codex；`codex mcp list` 里能看到 `huru`，`/skills` 里是 `huru:huru-read`、`huru:huru-write`、`huru:huru-scene`。
+装好后重启 Codex；`codex mcp list` 里能看到 `huru`，`/skills` 里是 `huru:huru-read`、`huru:huru-write`、`huru:huru-scene`、`huru:huru-mode`。
 
 > 仓库是私有的；换设备时先 `gh auth login`（或配好 git 凭据）。GitHub 直连不通时，先设置 `HTTPS_PROXY`（或给 git 配 `http.proxy`）再执行上面的命令。
 > 两个插件都依赖第 1 步的 Chrome 扩展；不装扩展时 MCP 服务器能启动，但 `huru_status` 会提示未连接。
@@ -197,9 +197,9 @@ tools/lib/                 MCP 协议、WebSocket 桥、版本文档
 tools/build.mjs            打包：生成 dist/ 和 release/*.zip
 tools/sync-plugin.mjs      把共享源码同步进 plugins/huru/
 .claude-plugin/marketplace.json  插件市场清单
-.claude/skills/huru-read/   项目内的读取技能（huru-write、huru-scene 同理）
+.claude/skills/huru-read/   项目内的读取技能（huru-write、huru-scene、huru-mode 同理）
 .agents/plugins/marketplace.json  Codex 插件市场清单
-plugins/huru/              Claude Code / Codex 插件（三个技能 + 服务器 + ws 依赖）
+plugins/huru/              Claude Code / Codex 插件（四个技能 + 服务器 + ws 依赖）
 icons/                     扩展图标（16 / 32 / 48 / 128）
 assets/icon-source.jpg     图标源图
 tests/                     node 单元测试
