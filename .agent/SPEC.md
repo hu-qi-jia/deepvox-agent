@@ -38,6 +38,9 @@
 - 本地 MCP 服务器（`tools/mcp-server.mjs`，由 Claude Code 通过 stdio 启动），把「读 / 写页面字段」暴露成工具；扩展后台连本地 WebSocket，转发给页面里的内容脚本。
 - 工具：连接状态、列字段、读字段、写字段（支持 dryRun）、列变量、撤销上一次写入。
 - 标签 / 列表类字段（完成条件、场景红线、转人工条件、全局红线、意图调教）经页面接口读写：它们在页面上是「先输入、再点添加」的控件，数据是字符串数组或对象数组。
+- 新建 / 删除场景经页面接口（`scene/create`、`scene/delete`）。
+- 读取来源开关：`live` 读页面 / 接口上的最新配置，`local` 只读本地最新快照。
+- 技能拆成三个：读取（`huru-read`）、修改（`huru-write`）、建删场景（`huru-scene`）。
 - 写入沿用弹窗的规则：`{{变量名}}` 表示变量，未知变量拒绝写入，超出字数上限拒绝写入，写完读回页面核对。
 - 配置页增加「Claude Code」：端口、令牌、连接状态。
 
@@ -100,6 +103,8 @@ v3（Claude Code 直写）：
 - [ ] AC-21：MCP 服务器只监听 `127.0.0.1`；扩展没填令牌或令牌不对时不建立连接；配置页能显示当前连接状态。
 - [ ] AC-22：仓库同时是 Codex 插件市场：`codex plugin marketplace add <仓库>` + `codex plugin add huru@deepvox-agent` 能安装；`codex mcp list` 显示 `huru`（Cwd 为插件缓存目录）；服务器从插件缓存启动，版本快照写到 `~/.huru/`；npm test 通过。
 - [ ] AC-23：标签 / 列表类字段经 MCP 读写。`huru_pull({ scene })` 的快照里有「完成条件」「场景红线」「转人工条件」，`huru_pull({ target: "global" })` 的快照里有「全局红线」「意图调教」和 22 个全局文本字段；`huru_push` 传 `scene` 或 `target: "global"` 能增、删、改这些条目，写入前按页面规则校验（完成条件 1 ~ 6 条、每条 ≤ 40 字；红线最多 6 条、每条 ≤ 30 字；转人工最多 5 组、每组 1 ~ 10 条、每条 ≤ 40 字，选客服 / 客服组 / IVR 时必须能解析出转接对象；意图调教最多 10 条、用户输入 / 命中场景 / 原因齐全且 ≤ 100 字），不合规整批拒绝；写完回读核对，前后各存一版快照；不带 `scene` 的 `huru_push` 只要含这些字段就整批改走接口，并在返回里提示刷新页面；`npm test` 通过。
+- [ ] AC-24：新建 / 删除场景经接口。`huru_create_scene` 在当前机器人下新建只有名称的空场景（名称必填、≤ 20 字、不能和现有场景重名），写完回读场景列表确认；`huru_delete_scene` 必须传 `confirm: true` 才删除，删除前自动把该场景的完整配置存一版本地快照（返回 `backup` 路径），删除后回读场景列表确认；接口返回「结果待核对」的业务码时以回读到的场景列表为准；页面不会自动刷新；`npm test` 通过。
+- [ ] AC-25：读取来源开关与技能拆分。`huru_status` 返回 `readMode`（`live` / `local`）和规则说明；`huru_mode` 能查看和切换，配置存在 `.huru/config.json`；`local` 时 `huru_pull` 只返回本地最新快照、不调用扩展（没有快照时报可读错误，多个机器人都存了同名场景时可用 `robot` 指定），`huru_push` 仍然写服务器并在返回里标明；插件里是 `huru-read`、`huru-write`、`huru-scene` 三个技能，合并的 `huru` 技能已移除；`npm test` 通过。
 
 ## 技术约束
 
@@ -110,6 +115,8 @@ v3（Claude Code 直写）：
 - Claude Code 直写（v3）：`.mcp.json` 启动 `tools/mcp-server.mjs`（Node + `ws`，只用于 tools，不进扩展包）；服务器只监听 `127.0.0.1:47820`，只接受 `Origin: chrome-extension://…` 的连接；扩展后台连过来，经 runtime 端口转给内容脚本。不设配对令牌。
 - Codex 直写：仓库根 `.agents/plugins/marketplace.json` + `plugins/huru/.codex-plugin/plugin.json`；Codex 的 `.mcp.codex.json` 用 `cwd: "."` 从插件缓存根启动服务器，快照目录退到 `~/.huru`。
 - 标签 / 列表类字段只走接口，不模拟页面上的「添加」按钮：场景用 `scene/detail` + `scene/save`，全局用 `config/global/detail` + `config/global/save`（整份配置 + `robotId` + `rowVersion`）。条数和每条字数的上限来自页面脚本（见 `research/FINDINGS.md` 的「标签 / 列表类字段」），由插件在写入前校验，不依赖后端拦截。
+- 场景新建 / 删除走 `scene/create`（`{ robotId, sceneName }`）和 `scene/delete`（`{ robotId, sceneId, rowVersion }`）。删除不可撤销：工具必须要求 `confirm: true`，并先存一版本地快照。新建接口可能返回「结果待核对」的业务码（页面脚本里是 70003 / 1035），以回读到的场景列表为准。
+- 读取来源开关存在 `.huru/config.json` 的 `readMode`：`live` 读页面 / 接口，`local` 只读本地最新快照。开关只影响读取，写入照常写服务器。
 - 版本文件：`.huru/<机器人id>/<场景名>/<时间>.md`，不进 git；内容是当前场景 14 个文本字段的完整快照。
 - 模型请求一律由后台服务线程发出（配置页和内容脚本直连会受 CORS 限制）；API Key 只存在 `chrome.storage.local`，只在后台读取和发送，不回传给内容脚本，不写日志，显示到界面的错误文字先抹掉密钥。
 - 性能 / 体量上限：待定。目标是 20000 字内容下输入不卡顿；如出现卡顿再量化。

@@ -368,6 +368,18 @@
         "T27"
       ],
       "note": "2026-12-07 完成，并在真实页面上端到端验证通过（机器人 10312 的「测试1」场景 + 全局配置原样写回）：跨场景写完成条件 / 场景红线 / 转人工条件、按文件推送、当前页面带列表字段走接口并提示刷新、全局 target 读写、列表项里的变量还原、各类拒绝用例都符合预期。新增 src/lib/mcp-list.js（文本格式、解析、校验）；场景接口加场景红线 / 转人工条件，全局新增 global/detail + global/save 读写；huru_pull / huru_push 加 target: \"global\"。版本文件只转义和字段小节重名的 ## 标题。npm test 411 条通过。扩展 0.2.5，插件 0.1.9。后端保存场景时要求场景意图 / 场景目标 / 完成条件 / 处理流程四项齐全（code 1010）。"
+    },
+    {
+      "id": "T30",
+      "title": "新建 / 删除场景、读取来源开关、技能拆分",
+      "status": "done",
+      "size": "L",
+      "spec_ref": "AC-24、AC-25",
+      "acceptance": "huru_create_scene / huru_delete_scene 走页面接口新建、删除场景（删除要 confirm、先存备份）；huru_mode 切换 live / local，local 时 huru_pull 只读本地快照；插件里是 huru-read / huru-write / huru-scene 三个技能；npm test 通过。",
+      "deps": [
+        "T29"
+      ],
+      "note": "2026-12-07 完成，并在真实页面上验证通过（机器人 10312）：新建「测试3」→ 列表里有它；不传 confirm 删除只提示；删除「测试3」和「测试2」都回读确认，删除前各存了一版本地快照；读取开关切到 local 后 huru_pull 返回本地快照、不碰页面，验证完切回 live；之后又新建了「测试3」「测试4」留在机器人上。技能从 huru-create 改名为 huru-scene。扩展 0.2.6，插件 0.1.12。npm test 419 条通过。"
     }
   ]
 }

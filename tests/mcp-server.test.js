@@ -233,6 +233,12 @@ function responder(method, params) {
   if (method === 'save_page') {
     return { ok: true, label: '保存' };
   }
+  if (method === 'create_scene') {
+    return { ok: true, created: true, verified: true, robotId: '10303', sceneName: params.scene, sceneId: 's-new' };
+  }
+  if (method === 'delete_scene') {
+    return { ok: true, deleted: true, verified: true, robotId: '10303', sceneName: params.scene, sceneId: 's9' };
+  }
   return { ok: false, error: `假扩展不认识 ${method}` };
 }
 
@@ -282,7 +288,7 @@ test('MCP 服务器：初始化、状态、拉取、推送、版本文件', asyn
   server.write({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const list = await server.next();
   const names = list.result.tools.map((tool) => tool.name);
-  assert.deepEqual(names, ['huru_status', 'huru_scan', 'huru_pull', 'huru_push']);
+  assert.deepEqual(names, ['huru_status', 'huru_scan', 'huru_pull', 'huru_push', 'huru_create_scene', 'huru_delete_scene', 'huru_mode']);
 
   const status = await server.call(3, 'huru_status');
   assert.equal(status.connected, true);
@@ -719,4 +725,78 @@ test('MCP 服务器：全局快照按全局写；全局文件和场景文件不�
   const badTarget = await server.call(4, 'huru_push', { target: 'robot', fields: { 处理流程: 'x' } });
   assert.equal(badTarget.ok, false);
   assert.match(badTarget.error, /不认识的 target/);
+});
+
+test('MCP 服务器：新建和删除场景走接口；删除要先确认并自动备份', async (t) => {
+  const started = await startServer();
+  cleanup(t, started);
+  const { server, calls } = started;
+
+  const created = await server.call(1, 'huru_create_scene', { scene: '测试3' });
+  assert.equal(created.ok, true, JSON.stringify(created));
+  assert.equal(created.scene, '测试3');
+  assert.equal(created.sceneId, 's-new');
+  assert.ok(calls.some((call) => call.method === 'create_scene' && call.params.scene === '测试3'));
+
+  const noName = await server.call(2, 'huru_create_scene', {});
+  assert.equal(noName.ok, false);
+  assert.match(noName.error, /要指定场景名称/);
+
+  const unconfirmed = await server.call(3, 'huru_delete_scene', { scene: '另一个场景' });
+  assert.equal(unconfirmed.ok, false);
+  assert.match(unconfirmed.error, /confirm: true/);
+  assert.equal(calls.some((call) => call.method === 'delete_scene'), false, '没确认就不应该调接口');
+
+  const deleted = await server.call(4, 'huru_delete_scene', { scene: '另一个场景', confirm: true });
+  assert.equal(deleted.ok, true, JSON.stringify(deleted));
+  assert.ok(deleted.backup && fs.existsSync(deleted.backup), '删除前应该存一版备份');
+  assert.match(fs.readFileSync(deleted.backup, 'utf8'), /删除前备份/);
+  assert.ok(calls.some((call) => call.method === 'delete_scene' && call.params.scene === '另一个场景'));
+});
+
+test('MCP 服务器：读取开关切到 local 后只读本地快照，不碰页面', async (t) => {
+  const started = await startServer();
+  cleanup(t, started);
+  const { server, home, calls } = started;
+
+  const live = await server.call(1, 'huru_pull', { scene: '另一个场景' });
+  assert.equal(live.ok, true, JSON.stringify(live));
+
+  const before = await server.call(2, 'huru_mode', {});
+  assert.equal(before.readMode, 'live');
+
+  const switched = await server.call(3, 'huru_mode', { read: 'local' });
+  assert.equal(switched.ok, true, JSON.stringify(switched));
+  assert.equal(switched.readMode, 'local');
+  assert.ok(fs.existsSync(path.join(home, 'config.json')), '开关应该写进 .huru/config.json');
+
+  const status = await server.call(4, 'huru_status');
+  assert.equal(status.readMode, 'local');
+  assert.match(status.rule, /本地模式/);
+
+  const callCount = calls.length;
+  const local = await server.call(5, 'huru_pull', { scene: '另一个场景', includeText: true });
+  assert.equal(local.ok, true, JSON.stringify(local));
+  assert.equal(local.source, 'local');
+  assert.equal(local.path, live.path);
+  assert.equal(calls.length, callCount, '本地模式不应该调用扩展');
+  assert.match(local.content, /## 场景名称/);
+
+  const missing = await server.call(6, 'huru_pull', { scene: '没有快照的场景' });
+  assert.equal(missing.ok, false);
+  assert.match(missing.error, /本地没有「没有快照的场景」的快照/);
+
+  const pushed = await server.call(7, 'huru_push', { scene: '另一个场景', fields: { 处理流程: 'x' } });
+  assert.equal(pushed.ok, true, JSON.stringify(pushed));
+  assert.equal(pushed.readMode, 'local');
+  assert.match(pushed.note, /本地模式/);
+
+  const bad = await server.call(8, 'huru_mode', { read: 'sometimes' });
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /只能是/);
+
+  const back = await server.call(9, 'huru_mode', { read: 'live' });
+  assert.equal(back.readMode, 'live');
+  const after = await server.call(10, 'huru_status');
+  assert.equal(after.readMode, 'live');
 });

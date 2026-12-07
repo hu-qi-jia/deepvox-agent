@@ -18,7 +18,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createBridge } from './lib/bridge.mjs';
 import { createRpc, createLineReader } from './lib/mcp-rpc.mjs';
-import { buildDoc, parseDoc, isoLocal, versionDir, writeVersion, latestVersion } from './lib/version-doc.mjs';
+import { buildDoc, parseDoc, isoLocal, versionDir, writeVersion, latestVersion, sanitizeSegment } from './lib/version-doc.mjs';
 import { resolveHome } from './lib/home.mjs';
 
 const require = createRequire(import.meta.url);
@@ -44,6 +44,44 @@ const log = (text) => process.stderr.write(`[huru-mcp] ${text}\n`);
 const PORT = Number(process.env.HURU_MCP_PORT) || DEFAULT_PORT;
 // 默认写到「当前项目」下的 .huru；Claude 插件用 CLAUDE_PROJECT_DIR，Codex 插件用 ~/.huru。
 const HOME = resolveHome();
+
+// 读取来源开关：live 读页面 / 接口上的最新配置；local 只读本地快照。
+// 存在 .huru/config.json 里，每次调用都现读，改完立即生效。
+const CONFIG_FILE = path.join(HOME, 'config.json');
+const MODE_RULES = Object.freeze({
+  live: '实时模式：huru_pull 读页面 / 接口上的最新配置。',
+  local: '本地模式：huru_pull 只返回本地最新快照，不读页面；huru_push 仍然写服务器，以本地内容为准。',
+});
+
+function readConfig() {
+  try {
+    const json = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+    return json && typeof json === 'object' ? json : {};
+  } catch (error) {
+    return {};
+  }
+}
+
+function readMode() {
+  return readConfig().readMode === 'local' ? 'local' : 'live';
+}
+
+async function toolMode(args) {
+  const config = readConfig();
+  const current = config.readMode === 'local' ? 'local' : 'live';
+  const wanted = typeof args.read === 'string' ? args.read.trim() : '';
+  if (!wanted) return { ok: true, readMode: current, rule: MODE_RULES[current], config: CONFIG_FILE };
+  if (wanted !== 'live' && wanted !== 'local') {
+    return { ok: false, error: 'read 只能是 "live" 或 "local"。', readMode: current, rule: MODE_RULES[current] };
+  }
+  try {
+    fs.mkdirSync(HOME, { recursive: true });
+    fs.writeFileSync(CONFIG_FILE, `${JSON.stringify({ ...config, readMode: wanted }, null, 2)}\n`, 'utf8');
+  } catch (error) {
+    return { ok: false, error: `写不进配置文件 ${CONFIG_FILE}：${error.message}`, readMode: current, rule: MODE_RULES[current] };
+  }
+  return { ok: true, readMode: wanted, changed: wanted !== current, rule: MODE_RULES[wanted], config: CONFIG_FILE };
+}
 
 const bridge = createBridge({
   port: PORT,
@@ -100,7 +138,7 @@ async function saveVersion(page, { kind, note, date }) {
     kind,
     note,
     fields,
-  labels: KNOWN_LABELS,
+    labels: KNOWN_LABELS,
   });
   return { path: writeVersion(dir, date, doc), doc, dir, fields };
 }
@@ -120,16 +158,19 @@ async function saveSceneSnapshot(scene, { kind, note, date }) {
     kind,
     note,
     fields,
-  labels: KNOWN_LABELS,
+    labels: KNOWN_LABELS,
   });
   return { path: writeVersion(dir, date, doc) };
 }
 
 async function toolStatus() {
   const connection = bridge.status();
+  const mode = readMode();
   if (!connection.connected) {
     return {
       connected: false,
+      readMode: mode,
+      rule: MODE_RULES[mode],
       error: '扩展没有连上本地 MCP 服务器。',
       hint: '确认扩展已加载；打开 b.163.com/deepvox/agentbot 页面后会自动重连。',
     };
@@ -140,6 +181,8 @@ async function toolStatus() {
     return {
       connected: true,
       ok: true,
+      readMode: mode,
+      rule: MODE_RULES[mode],
       robotId: page.robotId,
       scene: page.sceneName,
       sceneId: page.sceneId,
@@ -195,7 +238,74 @@ async function readListFields(page) {
   return { fields: (result.fields || []).filter((field) => isListKind(field.kind)), warning: '' };
 }
 
+/** 本地模式下的拉取：不碰页面，返回 .huru/<机器人id>/<场景名>/ 里最新的一版快照。 */
+function localSnapshot(scene, robot) {
+  const sceneDir = sanitizeSegment(scene);
+  let robots = [];
+  try {
+    robots = fs
+      .readdirSync(HOME, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+  } catch (error) {
+    return { error: `本地还没有任何快照（${HOME}）。先切回 live 拉一版。` };
+  }
+  if (robot) robots = robots.filter((name) => name === String(robot));
+  const owners = robots.filter((name) => fs.existsSync(path.join(HOME, name, sceneDir)));
+  if (!owners.length) return { error: `本地没有「${scene}」的快照（${HOME}）。先切回 live 拉一版。` };
+  if (owners.length > 1) {
+    return { error: `本地有 ${owners.length} 个机器人都存了「${scene}」：${owners.join('、')}。请传 robot 指定。` };
+  }
+  const dir = path.join(HOME, owners[0], sceneDir);
+  const latest = latestVersion(dir, KNOWN_LABELS);
+  if (!latest) return { error: `本地没有「${scene}」的快照（${dir}）。先切回 live 拉一版。` };
+  return { robotId: owners[0], latest };
+}
+
+async function pullLocal(args) {
+  const sceneName = typeof args.scene === 'string' ? args.scene.trim() : '';
+  let scene = args.target === 'global' ? '全局配置' : sceneName;
+  if (!scene) {
+    // 没指定场景：只取页面当前选中的场景名，不读内容
+    let page;
+    try {
+      page = await bridge.call('status', { light: true });
+    } catch (error) {
+      return { ok: false, error: `本地模式下要指定 scene（${error.message}）。` };
+    }
+    if (!page || page.ok === false || !page.sceneName) {
+      return { ok: false, error: (page && (page.warning || page.error)) || '本地模式下要指定 scene。' };
+    }
+    scene = page.sceneName;
+  }
+  const found = localSnapshot(scene, args.robot);
+  if (found.error) return { ok: false, error: found.error };
+  const { latest } = found;
+  const fields = Object.keys(latest.fields).map((label) => ({
+    label,
+    available: true,
+    count: latest.fields[label].length,
+    max: null,
+    hidden: false,
+  }));
+  return {
+    ok: true,
+    source: 'local',
+    readMode: 'local',
+    unchanged: true,
+    path: latest.path,
+    ...(args.includeText ? { content: fs.readFileSync(latest.path, 'utf8') } : {}),
+    robotId: found.robotId,
+    scene,
+    sceneId: latest.meta.sceneId || null,
+    target: scene === '全局配置' && !latest.meta.sceneId ? 'global' : 'scene',
+    fields: summarize(fields),
+    note: `本地模式：没有读页面，这是本地最新的一版快照（${latest.meta.time || latest.name}）。要读服务器上的最新内容，用 huru_mode 切回 live。`,
+  };
+}
+
 async function toolPull(args) {
+  if (readMode() === 'local') return pullLocal(args);
   const sceneName = typeof args.scene === 'string' ? args.scene.trim() : '';
   const wantGlobal = args.target === 'global';
   let page = null;
@@ -276,7 +386,7 @@ async function toolPull(args) {
     kind: 'pull',
     note: versionNote,
     fields,
-  labels: KNOWN_LABELS,
+    labels: KNOWN_LABELS,
   });
   const file = writeVersion(dir, date, doc);
 
@@ -368,7 +478,7 @@ const pushScene = (scene, entries, note, source) =>
 const pushGlobal = (entries, note, source) =>
   pushViaApi({ method: 'write_global', params: { fields: entries }, scene: '全局配置', target: 'global', note, source });
 
-async function toolPush(args) {
+async function pushInternal(args) {
   const targetScene = typeof args.scene === 'string' ? args.scene.trim() : '';
   const target = typeof args.target === 'string' ? args.target.trim() : '';
   if (target && target !== 'global' && target !== 'scene') {
@@ -524,6 +634,95 @@ async function toolPush(args) {
   };
 }
 
+/** 本地模式下写入照常进行，只是结果里标明这次是以本地快照为准。 */
+async function toolPush(args) {
+  const result = await pushInternal(args);
+  if (result && result.ok && readMode() === 'local') {
+    result.readMode = 'local';
+    result.note = `${result.note ? `${result.note} ` : ''}（本地模式：这次写入以本地快照为准，文件里出现的字段会覆盖服务器上的值。）`;
+  }
+  return result;
+}
+
+const NOT_CONNECTED = Object.freeze({
+  error: '扩展没有连上本地 MCP 服务器。',
+  hint: '确认扩展已加载；打开 b.163.com/deepvox/agentbot 页面后会自动重连。',
+});
+
+/** 新建场景：只有名称的空场景，写完回读场景列表确认。 */
+async function toolCreateScene(args) {
+  const name = typeof args.scene === 'string' ? args.scene.trim() : '';
+  if (!name) return { ok: false, error: '要指定场景名称（scene）。' };
+  if (!bridge.status().connected) return { ok: false, ...NOT_CONNECTED };
+
+  let created;
+  try {
+    created = await bridge.call('create_scene', { scene: name });
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+  if (!created || created.ok === false) return { ok: false, error: (created && created.error) || '新建失败' };
+  return {
+    ok: true,
+    created: true,
+    verified: created.verified !== false,
+    robotId: created.robotId,
+    scene: created.sceneName,
+    sceneId: created.sceneId,
+    warning: created.warning || undefined,
+    note: '已新建场景（只有名称，其余字段是空的）。页面不会自动刷新，刷新后就能在场景列表里看到。',
+  };
+}
+
+/** 删除场景：先存一版本地快照，再调接口删除，回读场景列表确认。 */
+async function toolDeleteScene(args) {
+  const name = typeof args.scene === 'string' ? args.scene.trim() : '';
+  if (!name) return { ok: false, error: '要指定场景名称（scene）。' };
+  if (args.confirm !== true) {
+    return { ok: false, error: `删除场景「${name}」不可撤销（只能从版本历史整体恢复）。确认删除请传 confirm: true。` };
+  }
+  if (!bridge.status().connected) return { ok: false, ...NOT_CONNECTED };
+
+  let scene;
+  try {
+    scene = await bridge.call('read_scene', { scene: name });
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+  if (!scene || scene.ok === false) return { ok: false, error: (scene && scene.error) || '读取场景失败' };
+
+  let backup = null;
+  let warning = '';
+  try {
+    const saved = await saveSceneSnapshot(scene, { kind: 'pull', note: '删除前备份', date: new Date() });
+    backup = saved.path;
+  } catch (error) {
+    warning = `删除前备份保存失败：${error.message}`;
+  }
+
+  let deleted;
+  try {
+    deleted = await bridge.call('delete_scene', { scene: name });
+  } catch (error) {
+    return { ok: false, error: error.message, backup: backup || undefined };
+  }
+  if (!deleted || deleted.ok === false) {
+    return { ok: false, error: (deleted && deleted.error) || '删除失败', backup: backup || undefined };
+  }
+  if (deleted.warning) warning = `${warning ? `${warning}；` : ''}${deleted.warning}`;
+  return {
+    ok: true,
+    deleted: true,
+    verified: deleted.verified !== false,
+    robotId: deleted.robotId,
+    scene: name,
+    sceneId: deleted.sceneId,
+    backup: backup || undefined,
+    warning: warning || undefined,
+    note: '场景已删除。页面不会自动刷新；如果页面正停在这个场景上，刷新后切到别的场景。',
+  };
+}
+
 const TOOLS = [
   {
     name: 'huru_status',
@@ -540,7 +739,7 @@ const TOOLS = [
   {
     name: 'huru_pull',
     description:
-      '读取扩展当前打开场景的全部字段（页面当前编辑态，不是已保存的旧值），存成一版 Markdown 快照，返回文件路径。内容与上一版相同时不新建文件。日常用法：先 pull 拿到文件，再用编辑工具改这个文件。',
+      '读取场景配置，存成一版 Markdown 快照，返回文件路径。日常用法：先 pull 拿到文件，再用编辑工具改这个文件。读取来源由读取开关决定（看 huru_status 的 readMode）：live 读页面 / 接口上的最新配置；local 只返回本地最新快照，不读页面，用 huru_mode 切换。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -553,6 +752,10 @@ const TOOLS = [
           enum: ['global'],
           description: '传 "global" 读全局配置（走页面接口，不用切到「全局配置」卡片）：22 个文本字段 + 全局红线 + 意图调教。',
         },
+        robot: {
+          type: 'string',
+          description: '本地模式下多个机器人都存了同名场景时，用它指定机器人 id。',
+        },
         note: { type: 'string', description: '这一版的说明，写进版本文件' },
         includeText: { type: 'boolean', description: '为 true 时把完整内容也放进返回结果（默认只返回路径和字数）' },
       },
@@ -562,7 +765,7 @@ const TOOLS = [
   {
     name: 'huru_push',
     description:
-      '把内容写进场景。默认写扩展当前打开的场景：先写页面表单，写完自动点页面自己的「保存」按钮（传 save:false 可只改表单不保存）。传 scene 则跨场景写入：不切换页面，走页面接口把指定字段写进服务器（带 rowVersion 防并发，写完回读核对，前后各存一版快照）；传 target:"global" 写全局配置。标签 / 列表类字段（完成条件、场景红线、转人工条件、全局红线、意图调教）只走接口：跨场景和全局直接写服务器；写当前页面时整批改走接口，返回里会提示刷新页面。推荐传 file：版本文件的路径，工具直接读文件；也可以传 fields（字段中文名 → 文本）。写入前会校验每个字段的上限、条数和 {{变量名}}；全部通过才写。',
+      '把内容写进场景。默认写扩展当前打开的场景：先写页面表单，写完自动点页面自己的「保存」按钮（传 save:false 可只改表单不保存）。传 scene 则跨场景写入：不切换页面，走页面接口把指定字段写进服务器（带 rowVersion 防并发，写完回读核对，前后各存一版快照）；传 target:"global" 写全局配置。标签 / 列表类字段（完成条件、场景红线、转人工条件、全局红线、意图调教）只走接口：跨场景和全局直接写服务器；写当前页面时整批改走接口，返回里会提示刷新页面。读取开关是 local 时仍然写服务器，以本地内容为准。推荐传 file：版本文件的路径，工具直接读文件；也可以传 fields（字段中文名 → 文本）。写入前会校验每个字段的上限、条数和 {{变量名}}；全部通过才写。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -593,6 +796,43 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'huru_create_scene',
+    description:
+      '在当前机器人下新建一个只有名称的空场景（走页面接口，写完回读场景列表确认）。名称必填、最多 20 个字符、不能和现有场景重名。新建后其余字段是空的。',
+    inputSchema: {
+      type: 'object',
+      properties: { scene: { type: 'string', description: '新场景的名称' } },
+      required: ['scene'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'huru_delete_scene',
+    description:
+      '删除一个场景及其全部配置（走页面接口，写完回读场景列表确认）。不可撤销，只能从版本历史整体恢复。只在用户明确要求删除这个场景时调用，并传 confirm: true。删除前会自动把该场景的完整配置存一版本地快照。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scene: { type: 'string', description: '要删除的场景名' },
+        confirm: { type: 'boolean', description: '确认删除，传 true' },
+      },
+      required: ['scene', 'confirm'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'huru_mode',
+    description:
+      '查看或切换读取来源。live：huru_pull 读页面 / 接口上的最新配置；local：huru_pull 只返回本地最新快照，不读页面，huru_push 仍然写服务器、以本地内容为准。传 read 切换，不传只查看当前模式。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        read: { type: 'string', enum: ['live', 'local'], description: '要切到的模式；不传则只返回当前模式' },
+      },
+      additionalProperties: false,
+    },
+  },
 ];
 
 const rpc = createRpc({
@@ -604,6 +844,9 @@ const rpc = createRpc({
     if (name === 'huru_scan') return toolScan();
     if (name === 'huru_pull') return toolPull(args || {});
     if (name === 'huru_push') return toolPush(args || {});
+    if (name === 'huru_create_scene') return toolCreateScene(args || {});
+    if (name === 'huru_delete_scene') return toolDeleteScene(args || {});
+    if (name === 'huru_mode') return toolMode(args || {});
     throw new Error(`Unknown tool: ${name}`);
   },
 });

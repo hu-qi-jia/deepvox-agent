@@ -763,6 +763,116 @@ test('write_scene：全局字段不属于场景接口', async () => {
   assert.equal(api.posts.length, 0);
 });
 
+// ---- 新建 / 删除场景 ----
+
+function sceneListApi(options = {}) {
+  let scenes = options.scenes || [{ sceneId: 's2', sceneName: '机型推荐', enabled: 1, rowVersion: 7 }];
+  const posts = [];
+  const urls = [];
+  const fetchImpl = async (url, init = {}) => {
+    urls.push(url);
+    if (url.indexOf('scene/list') >= 0) {
+      return { ok: true, json: async () => ({ data: JSON.parse(JSON.stringify(scenes)) }) };
+    }
+    if (url.indexOf('scene/detail') >= 0) {
+      return { ok: true, json: async () => ({ code: 0, data: { sceneId: 's2', rowVersion: 9 } }) };
+    }
+    if (url.indexOf('scene/create') >= 0) {
+      const body = JSON.parse(init.body);
+      posts.push({ url, body });
+      if (!options.createFails) scenes = scenes.concat([{ sceneId: 's9', sceneName: body.sceneName, enabled: 1, rowVersion: 0 }]);
+      return { ok: true, json: async () => ({ code: options.createCode || 0, msg: options.createCode ? '结果待核对' : 'success', data: null }) };
+    }
+    if (url.indexOf('scene/delete') >= 0) {
+      const body = JSON.parse(init.body);
+      posts.push({ url, body });
+      if (options.deleteCode) return { ok: true, json: async () => ({ code: options.deleteCode, msg: '版本冲突' }) };
+      scenes = scenes.filter((scene) => scene.sceneId !== body.sceneId);
+      return { ok: true, json: async () => ({ code: 0, data: null }) };
+    }
+    throw new Error(`没预料到的请求：${url}`);
+  };
+  return { fetchImpl, posts, urls, scenes: () => scenes };
+}
+
+test('create_scene：新建只有名称的空场景，回读列表确认', async () => {
+  const api = sceneListApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('create_scene', { scene: ' 测试3 ' });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.created, true);
+  assert.equal(result.verified, true);
+  assert.equal(result.sceneName, '测试3');
+  assert.equal(result.sceneId, 's9');
+  assert.deepEqual(api.posts[0].body, { robotId: '10303', sceneName: '测试3' });
+  assert.ok(result.scenes.some((scene) => scene.sceneName === '测试3'));
+});
+
+test('create_scene：重名、超长、空名称都拒绝，不发请求', async () => {
+  const api = sceneListApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const duplicate = await tools.call('create_scene', { scene: '机型推荐' });
+  assert.equal(duplicate.ok, false);
+  assert.match(duplicate.error, /已经有叫「机型推荐」的场景/);
+  const tooLong = await tools.call('create_scene', { scene: 'x'.repeat(21) });
+  assert.equal(tooLong.ok, false);
+  assert.match(tooLong.error, /最多 20 个字符/);
+  const empty = await tools.call('create_scene', { scene: '  ' });
+  assert.equal(empty.ok, false);
+  assert.match(empty.error, /要指定场景名称/);
+  assert.equal(api.posts.length, 0);
+});
+
+test('create_scene：接口返回「结果待核对」但列表里有它，算成功并提示', async () => {
+  const api = sceneListApi({ createCode: 70003 });
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('create_scene', { scene: '测试3' });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.verified, true);
+  assert.match(result.warning, /结果待核对/);
+
+  const failed = sceneListApi({ createCode: 500, createFails: true });
+  const rejected = await setup({ fetchImpl: failed.fetchImpl }).tools.call('create_scene', { scene: '测试3' });
+  assert.equal(rejected.ok, false);
+  assert.match(rejected.error, /新建失败：接口返回 code 500/);
+});
+
+test('delete_scene：带 rowVersion 删除，回读列表确认', async () => {
+  const api = sceneListApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('delete_scene', { scene: '机型推荐' });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.deleted, true);
+  assert.equal(result.verified, true);
+  assert.equal(result.sceneId, 's2');
+  assert.deepEqual(api.posts[0].body, { robotId: '10303', sceneId: 's2', rowVersion: 7 });
+  assert.equal(result.scenes.some((scene) => scene.sceneId === 's2'), false);
+});
+
+test('delete_scene：列表里没有 rowVersion 时现读场景配置', async () => {
+  const api = sceneListApi({ scenes: [{ sceneId: 's2', sceneName: '机型推荐', enabled: 1 }] });
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('delete_scene', { scene: '机型推荐' });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(api.posts[0].body.rowVersion, 9);
+  assert.ok(api.urls.some((url) => url.indexOf('scene/detail') >= 0));
+});
+
+test('delete_scene：场景不存在、接口报错都不算删除', async () => {
+  const api = sceneListApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const missing = await tools.call('delete_scene', { scene: '不存在的场景' });
+  assert.equal(missing.ok, false);
+  assert.match(missing.error, /没有叫「不存在的场景」的场景/);
+  assert.equal(api.posts.length, 0);
+
+  const conflict = sceneListApi({ deleteCode: 70002 });
+  const rejected = await setup({ fetchImpl: conflict.fetchImpl }).tools.call('delete_scene', { scene: '机型推荐' });
+  assert.equal(rejected.ok, false);
+  assert.match(rejected.error, /删除失败：接口返回 code 70002：版本冲突/);
+  assert.equal(conflict.scenes().length, 1, '接口报错时场景还在');
+});
+
 // ---- 标签 / 列表类字段：全局配置 ----
 
 function globalApi(options = {}) {

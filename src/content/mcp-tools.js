@@ -18,6 +18,8 @@
   const SCENE_API = '/api/deepvox/console/v3/agent/config/scene/list';
   const SCENE_DETAIL_API = '/api/deepvox/console/v3/agent/config/scene/detail';
   const SCENE_SAVE_API = '/api/deepvox/console/v3/agent/config/scene/save';
+  const SCENE_CREATE_API = '/api/deepvox/console/v3/agent/config/scene/create';
+  const SCENE_DELETE_API = '/api/deepvox/console/v3/agent/config/scene/delete';
   const GLOBAL_DETAIL_API = '/api/deepvox/console/v3/agent/config/global/detail';
   const GLOBAL_SAVE_API = '/api/deepvox/console/v3/agent/config/global/save';
   const STAFF_API = '/api/deepvox/console/qiyu/staffList';
@@ -71,7 +73,12 @@
         const list = json && Array.isArray(json.data) ? json.data : [];
         return list
           .filter((item) => item && item.sceneId !== undefined && item.sceneName)
-          .map((item) => ({ sceneId: item.sceneId, sceneName: item.sceneName, enabled: item.enabled !== 0 }));
+          .map((item) => ({
+            sceneId: item.sceneId,
+            sceneName: item.sceneName,
+            enabled: item.enabled !== 0,
+            rowVersion: item.rowVersion,
+          }));
       } finally {
         clearTimeout(timer);
       }
@@ -108,12 +115,14 @@
       return `${path}?${query}`;
     }
 
+    /** options 里可以带 timeoutMs（不进 fetch）；不传用默认的 API_TIMEOUT_MS。 */
     async function apiFetch(path, options) {
       if (!fetchImpl) throw new Error('当前页面不能发请求');
+      const { timeoutMs, ...init } = options || {};
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+      const timer = setTimeout(() => controller.abort(), timeoutMs || API_TIMEOUT_MS);
       try {
-        const response = await fetchImpl(path, { credentials: 'include', ...options, signal: controller.signal });
+        const response = await fetchImpl(path, { credentials: 'include', ...init, signal: controller.signal });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const json = await response.json();
         // 页面接口的成功码实测不统一：业务接口用 0，部分接口用 200。
@@ -362,6 +371,128 @@
     }
 
     const errorText = (error) => (error && error.message ? error.message : String(error));
+
+    /**
+     * 新建一个只有名称的空场景（页面「添加场景」用的是 scene/create）。
+     * 接口偶尔会返回「结果待核对」的业务码，所以不管成败都回读场景列表，以列表为准。
+     */
+    async function createSceneApi(name) {
+      const sceneName = String(name === null || name === undefined ? '' : name).trim();
+      if (!sceneName) return { ok: false, error: '要指定场景名称。' };
+      if (sceneName.length > 20) return { ok: false, error: `场景名称最多 20 个字符，现在 ${sceneName.length} 个。` };
+      const id = robotId();
+      let scenes;
+      try {
+        scenes = await listScenes(id);
+      } catch (error) {
+        return { ok: false, error: `场景列表读取失败：${errorText(error)}` };
+      }
+      if (scenes.some((scene) => scene.sceneName === sceneName)) {
+        return { ok: false, error: `已经有叫「${sceneName}」的场景了。` };
+      }
+
+      let failure = '';
+      try {
+        await apiFetch(SCENE_CREATE_API, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ robotId: id, sceneName }),
+          timeoutMs: 25000,
+        });
+      } catch (error) {
+        failure = errorText(error);
+      }
+
+      let after;
+      try {
+        after = await listScenes(id);
+      } catch (error) {
+        return failure
+          ? { ok: false, error: `新建失败：${failure}` }
+          : {
+              ok: true,
+              created: true,
+              verified: false,
+              robotId: id,
+              sceneName,
+              warning: `已提交新建，但场景列表回读失败（${errorText(error)}），请刷新页面确认。`,
+            };
+      }
+      const found = after.find((scene) => scene.sceneName === sceneName);
+      if (!found) {
+        return {
+          ok: false,
+          error: failure ? `新建失败：${failure}` : '已提交新建，但场景列表里没有找到它，请刷新页面核对。',
+        };
+      }
+      return {
+        ok: true,
+        created: true,
+        verified: true,
+        robotId: id,
+        sceneName,
+        sceneId: found.sceneId,
+        scenes: after,
+        ...(failure ? { warning: `接口返回「${failure}」（结果待核对），但场景列表里已经有这个场景。` } : {}),
+      };
+    }
+
+    /**
+     * 删除场景（页面卡片菜单里的「删除」用的是 scene/delete）。不可撤销。
+     * rowVersion 取场景列表里的值（和页面一样）；列表里没有就现读一次场景配置。
+     */
+    async function deleteSceneApi(name) {
+      const sceneName = String(name === null || name === undefined ? '' : name).trim();
+      if (!sceneName) return { ok: false, error: '要指定场景名称。' };
+      const id = robotId();
+      let scenes;
+      try {
+        scenes = await listScenes(id);
+      } catch (error) {
+        return { ok: false, error: `场景列表读取失败：${errorText(error)}` };
+      }
+      const scene = scenes.find((item) => item.sceneName === sceneName);
+      if (!scene) return { ok: false, error: `没有叫「${sceneName}」的场景。` };
+
+      let rowVersion = scene.rowVersion;
+      if (rowVersion === null || rowVersion === undefined) {
+        try {
+          const detail = await loadSceneDetail(scene.sceneId);
+          rowVersion = detail && detail.rowVersion;
+        } catch (error) {
+          return { ok: false, error: `场景配置读取失败：${errorText(error)}` };
+        }
+      }
+
+      try {
+        await apiFetch(SCENE_DELETE_API, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ robotId: id, sceneId: scene.sceneId, rowVersion }),
+        });
+      } catch (error) {
+        return { ok: false, error: `删除失败：${errorText(error)}` };
+      }
+
+      let after;
+      try {
+        after = await listScenes(id);
+      } catch (error) {
+        return {
+          ok: true,
+          deleted: true,
+          verified: false,
+          robotId: id,
+          sceneName,
+          sceneId: scene.sceneId,
+          warning: `已提交删除，但场景列表回读失败（${errorText(error)}），请刷新页面确认。`,
+        };
+      }
+      if (after.some((item) => item.sceneId === scene.sceneId)) {
+        return { ok: false, deleted: false, error: '已提交删除，但场景列表里还有它，请刷新页面核对。' };
+      }
+      return { ok: true, deleted: true, verified: true, robotId: id, sceneName, sceneId: scene.sceneId, scenes: after };
+    }
 
     /** 正文里解析出的条件组 → 接口形态：方式换成数字，转接对象按名字换成 id。 */
     async function resolveGroups(parsed) {
@@ -1030,6 +1161,10 @@
           return readGlobalApi({ includeRaw: args.raw === true });
         case 'write_global':
           return writeGlobalApi(args.fields);
+        case 'create_scene':
+          return createSceneApi(args.scene);
+        case 'delete_scene':
+          return deleteSceneApi(args.scene);
         case 'write_fields':
           return writeFields(args.fields);
         case 'save_page':
