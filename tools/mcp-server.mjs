@@ -17,6 +17,7 @@ import { createRequire } from 'node:module';
 import { createBridge } from './lib/bridge.mjs';
 import { createRpc, createLineReader } from './lib/mcp-rpc.mjs';
 import { buildDoc, parseDoc, isoLocal, versionDir, writeVersion, latestVersion } from './lib/version-doc.mjs';
+import { resolveHome } from './lib/home.mjs';
 
 const require = createRequire(import.meta.url);
 const { resolveAny: resolveField, resolveSceneApi, SCENE_FIELDS, GLOBAL_FIELDS, SCENE_API_FIELDS } = require('../src/lib/mcp-fields.js');
@@ -30,10 +31,8 @@ const KNOWN_LABELS = new Set(
 const log = (text) => process.stderr.write(`[huru-mcp] ${text}\n`);
 
 const PORT = Number(process.env.HURU_MCP_PORT) || DEFAULT_PORT;
-// 默认写到「当前项目」下的 .huru：以插件形式安装时，插件目录是只读缓存，不能往那里写。
-const HOME = process.env.HURU_HOME
-  ? path.resolve(process.env.HURU_HOME)
-  : path.resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.huru');
+// 默认写到「当前项目」下的 .huru；Claude 插件用 CLAUDE_PROJECT_DIR，Codex 插件用 ~/.huru。
+const HOME = resolveHome();
 
 const bridge = createBridge({
   port: PORT,

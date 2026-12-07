@@ -334,3 +334,10 @@
 - **决定**：`write_scene` 写前已经加载过 detail、写后又回读核对，直接把写入前 / 后的完整字段放进响应；服务端 `pushScene` 用它们存快照，不再额外读。文件推送的页面校验改用 `status` 的轻量模式（`light: true`，只读 URL 里的 robotId 和 DOM 里的当前场景名，不拉场景列表；老扩展忽略这个参数，仍返回完整状态，不会不兼容）。
 - **为什么**：一次跨场景写入从 11 次接口请求降到 5 次，行为不变（仍然带 rowVersion、回读核对、前后各存一版快照）。
 - **代价 / 影响**：`write_scene` 的响应体变大（写入前后各一份字段文本，最坏约 40 KB），都在本机 WebSocket 上，不进模型上下文。插件版本升到 0.1.5，需更新插件并重启会话才能用上新服务器；内容脚本改动需在 `chrome://extensions` 重载扩展。
+
+## 2026-12-07 — 同一仓库同时提供 Claude Code 和 Codex 插件
+
+- **背景**：使用者希望在 Codex 里也能装同一套 MCP + 技能。
+- **决定**：仓库根新增 `.agents/plugins/marketplace.json`（Codex 市场清单），`plugins/huru` 增加 `.codex-plugin/plugin.json` 和 `.mcp.codex.json`。Codex 的 MCP 配置用 `cwd: "."`（实测解析到插件缓存根）和相对 `tools/mcp-server.mjs`；Claude 继续用 `.mcp.json` 的 `${CLAUDE_PLUGIN_ROOT}`。两份配置分开，实测显式 `mcpServers` 不会和默认 `.mcp.json` 重复注册。
+- **为什么**：Codex 不展开插件 `.mcp.json` 里的 `${PLUGIN_ROOT}`（openai/codex#22842），相对路径按进程 cwd 解析；`cwd: "."` 能把服务器钉在插件缓存根目录，插件自带的 `node_modules/ws` 也能找到。
+- **代价 / 影响**：Codex 的 MCP 进程 cwd 是插件缓存，不应当成项目目录；新增 `tools/lib/home.mjs`，缓存目录下快照写到 `~/.huru`（Claude 仍写项目 `.huru`）。Codex 版本不支持 `cwd` 字段时可能失效。

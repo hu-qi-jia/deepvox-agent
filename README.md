@@ -4,15 +4,40 @@
 
 ## 当前状态
 
-（2026-12-05）v1、v2、v3 都已完成：两个字段的「展开」按钮、全屏编辑弹窗、实时同步、字数与超限提示、配置页、模型配置、「一键结构化」、格式检查、弹窗里插入变量，以及 Claude Code 通过 MCP 直读直写 14 个文本字段。v3 也已打包成 Claude Code 插件。任务队列见 [`.agent/tasks.json`](.agent/tasks.json)。
+（2026-12-05）v1、v2、v3 都已完成：两个字段的「展开」按钮、全屏编辑弹窗、实时同步、字数与超限提示、配置页、模型配置、「一键结构化」、格式检查、弹窗里插入变量，以及 Claude Code / Codex 通过 MCP 直读直写 14 个文本字段。v3 也已打包成 Claude Code / Codex 插件。任务队列见 [`.agent/tasks.json`](.agent/tasks.json)。
 
-## 加载
+## 安装
+
+### 1. Chrome 扩展（必须）
+
+到 [Releases](https://github.com/hu-qi-jia/deepvox-agent/releases/latest) 下载最新的 `huru-robot-assistant-v*.zip`，解压后：
 
 1. Chrome 打开 `chrome://extensions`，右上角开启「开发者模式」。
-2. 点「加载已解压的扩展程序」，选本项目根目录（含 `manifest.json` 的那一层）。
+2. 点「加载已解压的扩展程序」，选解压出来的文件夹（含 `manifest.json` 的那一层）。
 3. 打开 `https://b.163.com/deepvox/agentbot?id=<机器人id>`。
 
-改完代码后，回到扩展页点本扩展的「重新加载」。
+也可以直接加载本仓库根目录（含 `manifest.json` 的那一层）。改完扩展代码后，回到扩展页点「重新加载」。
+
+### 2. Claude Code 插件（可选）
+
+```bash
+claude plugin marketplace add hu-qi-jia/deepvox-agent
+claude plugin install huru@huru-marketplace --scope user
+```
+
+装好后重启会话，用 `/huru:huru`；MCP 工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push`。
+
+### 3. Codex 插件（可选）
+
+```bash
+codex plugin marketplace add hu-qi-jia/deepvox-agent --ref main
+codex plugin add huru@deepvox-agent
+```
+
+装好后重启 Codex；`codex mcp list` 里能看到 `huru`，`/skills` 里是 `huru:huru`。
+
+> 仓库是私有的；换设备时先 `gh auth login`（或配好 git 凭据），上面的命令才能拉到仓库。
+> 两个插件都依赖第 1 步的 Chrome 扩展；不装扩展时 MCP 服务器能启动，但 `huru_status` 会提示未连接。
 
 ## 构建与发布
 
@@ -82,14 +107,14 @@ node tools/check-format.mjs <文件>
 
 **安装（装一次，所有项目可用）**
 
-```
-claude plugin marketplace add <本仓库路径或 owner/repo>
+```bash
+claude plugin marketplace add hu-qi-jia/deepvox-agent
 claude plugin install huru@huru-marketplace --scope user
 ```
 
 装好后在新会话里用 `/huru:huru`，工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push`。插件说明见 [`plugins/huru/README.md`](plugins/huru/README.md)。
 
-插件按「本地目录」安装，直接从本仓库的 `plugins/huru/` 读取（仓库搬家后重新执行上面两行）；也可以把仓库推到 GitHub，用 `owner/repo` 代替本地路径。
+插件按「本地目录」安装，直接从本仓库的 `plugins/huru/` 读取；仓库搬家后重新执行上面两行。本地开发时把第一条换成仓库路径即可。
 
 **工具**
 
@@ -103,6 +128,26 @@ claude plugin install huru@huru-marketplace --scope user
 字段范围是 14 个单值文本字段（场景名称、场景意图、场景目标、处理流程、专家 Prompt、场景职责、边界条件、场景知识、对话原则、表达约束、情绪安抚、完成话术策略、正例、反例）。标签 / 列表类控件不做（跨场景读写额外支持列表字段「完成条件」，一行一条）。「高级配置」要先在页面上展开，里面的 9 个字段才会挂载。
 
 选中右侧的「全局配置」卡片时，同样四个工具自动改用全局字段（22 个单值文本：角色名称、话术风格、开场白话术、各类兜底与沉默提醒话术、对话原则、表达约束、情绪基线、完成话术策略等），版本快照存到 `.huru/<机器人id>/全局配置/`。数字、下拉和列表类控件不做。
+
+## 在 Codex 里直读直写（MCP + 插件）
+
+同一个插件也带 Codex 清单，工具和字段范围与上面相同。链路不变：Codex → 本地 MCP 服务器（`127.0.0.1:47820`）→ 扩展后台 → 内容脚本 → 页面。
+
+**安装（装一次）**
+
+```bash
+# 从 GitHub
+codex plugin marketplace add hu-qi-jia/deepvox-agent --ref main
+codex plugin add huru@deepvox-agent
+
+# 或从本地仓库
+codex plugin marketplace add <本仓库路径>
+codex plugin add huru@deepvox-agent
+```
+
+装好后重启 Codex：`codex mcp list` 里能看到 `huru`，`/skills` 里是 `huru:huru`。Codex 用 `plugins/huru/.mcp.codex.json`（`cwd: "."`，从插件缓存根目录启动服务器）；它不会展开 Claude 的 `${CLAUDE_PLUGIN_ROOT}`，所以两份 MCP 配置分开。
+
+Codex 运行在插件缓存里，版本快照写到 `~/.huru/`（Claude Code 仍写项目下的 `.huru/`）。扩展仍然要按上面的「加载」装好并打开配置页。
 
 ## 目录
 
@@ -137,7 +182,8 @@ tools/build.mjs            打包：生成 dist/ 和 release/*.zip
 tools/sync-plugin.mjs      把共享源码同步进 plugins/huru/
 .claude-plugin/marketplace.json  插件市场清单
 .claude/skills/huru/       项目内的 /huru 技能
-plugins/huru/              Claude Code 插件（技能 + 服务器 + ws 依赖）
+.agents/plugins/marketplace.json  Codex 插件市场清单
+plugins/huru/              Claude Code / Codex 插件（技能 + 服务器 + ws 依赖）
 icons/                     扩展图标（16 / 32 / 48 / 128）
 assets/icon-source.jpg     图标源图
 tests/                     node 单元测试

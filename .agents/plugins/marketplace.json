@@ -1,0 +1,20 @@
+{
+  "name": "deepvox-agent",
+  "interface": {
+    "displayName": "呼入机器人助手"
+  },
+  "plugins": [
+    {
+      "name": "huru",
+      "source": {
+        "source": "local",
+        "path": "./plugins/huru"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_USE"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

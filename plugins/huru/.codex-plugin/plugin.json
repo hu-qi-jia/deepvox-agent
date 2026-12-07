@@ -1,0 +1,31 @@
+{
+  "name": "huru",
+  "version": "0.1.7",
+  "description": "读写网易云商呼入机器人配置页的场景字段：MCP 服务器 + huru 技能",
+  "author": {
+    "name": "hu-qi-jia"
+  },
+  "homepage": "https://github.com/hu-qi-jia/deepvox-agent",
+  "repository": "https://github.com/hu-qi-jia/deepvox-agent",
+  "keywords": [
+    "deepvox",
+    "agentbot",
+    "mcp",
+    "chrome-extension"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.codex.json",
+  "interface": {
+    "displayName": "呼入机器人助手",
+    "shortDescription": "读写网易云商呼入机器人场景字段",
+    "longDescription": "通过浏览器扩展桥，直接读写 b.163.com 呼入机器人配置页的场景字段：查看、改写、填充处理流程、场景知识等，支持跨场景写入和本地快照。",
+    "developerName": "hu-qi-jia",
+    "category": "Productivity",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/hu-qi-jia/deepvox-agent",
+    "brandColor": "#2563EB"
+  }
+}

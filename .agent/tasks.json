@@ -344,6 +344,18 @@
       "acceptance": "跨场景写入不再额外 read_scene 两次；write_scene 返回写入前 / 后配置供存快照；文件推送校验不拉场景列表；npm test 通过。",
       "deps": [],
       "note": "2026-12-06 完成。write_scene 复用写前 detail 和写后回读结果，服务端直接存前后快照；文件推送校验改用 status 轻量模式，不拉场景列表。一次跨场景写入从 11 次接口请求降到 5 次。npm test 373 条通过。插件升到 0.1.5。"
+    },
+    {
+      "id": "T28",
+      "title": "打包成 Codex 插件",
+      "status": "done",
+      "size": "M",
+      "spec_ref": "AC-22",
+      "acceptance": "仓库根有 .agents/plugins/marketplace.json；plugins/huru 有 .codex-plugin/plugin.json 和 .mcp.codex.json；codex plugin marketplace add + plugin add 能装；codex mcp list 显示 huru；服务器从缓存启动，快照写 ~/.huru；npm test 通过。",
+      "deps": [
+        "T22"
+      ],
+      "note": "2026-12-07 完成。Codex 0.163 的插件清单格式；插件 MCP 用 cwd: \".\" 从缓存根启动（实测能解析），Claude 的 .mcp.json 保持 ${CLAUDE_PLUGIN_ROOT}；新增 tools/lib/home.mjs，插件缓存环境下快照退到 ~/.huru。隔离 CODEX_HOME 实测安装、MCP 注册、服务器启动通过。npm test 379 条通过。插件升到 0.1.7。"
     }
   ]
 }

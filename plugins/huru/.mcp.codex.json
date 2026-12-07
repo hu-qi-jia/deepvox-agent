@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "huru": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["tools/mcp-server.mjs"],
+      "cwd": "."
+    }
+  }
+}

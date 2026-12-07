@@ -97,6 +97,7 @@ v3（Claude Code 直写）：
 - [ ] AC-19：`huru_write_field` 写入后页面内容与传入文本一致、页面计数与返回的 count 一致；文本里有清单中不存在的 `{{变量名}}` 时拒绝写入并报出名字；超限时拒绝并报出 count / max；`dryRun: true` 只校验不写入。
 - [ ] AC-20：`huru_undo_write` 把字段恢复成上一次写入前的内容；没有配置页、未配对、令牌不对时，工具返回可读的中文提示，不抛异常。
 - [ ] AC-21：MCP 服务器只监听 `127.0.0.1`；扩展没填令牌或令牌不对时不建立连接；配置页能显示当前连接状态。
+- [ ] AC-22：仓库同时是 Codex 插件市场：`codex plugin marketplace add <仓库>` + `codex plugin add huru@deepvox-agent` 能安装；`codex mcp list` 显示 `huru`（Cwd 为插件缓存目录）；服务器从插件缓存启动，版本快照写到 `~/.huru/`；npm test 通过。
 
 ## 技术约束
 
@@ -105,6 +106,7 @@ v3（Claude Code 直写）：
 - 不可引入的依赖：打包器、前端框架、第三方编辑器库；任何自建后端（v3 的本地 MCP 服务器只在本机运行，不算后端）。
 - 权限：`storage`、`alarms`；内容脚本只注入 `https://b.163.com/deepvox/agentbot*`；模型接口域名用可选主机权限（`optional_host_permissions`）在配置页点「保存并授权」时按需申请，不声明任何必需的主机权限。
 - Claude Code 直写（v3）：`.mcp.json` 启动 `tools/mcp-server.mjs`（Node + `ws`，只用于 tools，不进扩展包）；服务器只监听 `127.0.0.1:47820`，只接受 `Origin: chrome-extension://…` 的连接；扩展后台连过来，经 runtime 端口转给内容脚本。不设配对令牌。
+- Codex 直写：仓库根 `.agents/plugins/marketplace.json` + `plugins/huru/.codex-plugin/plugin.json`；Codex 的 `.mcp.codex.json` 用 `cwd: "."` 从插件缓存根启动服务器，快照目录退到 `~/.huru`。
 - 版本文件：`.huru/<机器人id>/<场景名>/<时间>.md`，不进 git；内容是当前场景 14 个文本字段的完整快照。
 - 模型请求一律由后台服务线程发出（配置页和内容脚本直连会受 CORS 限制）；API Key 只存在 `chrome.storage.local`，只在后台读取和发送，不回传给内容脚本，不写日志，显示到界面的错误文字先抹掉密钥。
 - 性能 / 体量上限：待定。目标是 20000 字内容下输入不卡顿；如出现卡顿再量化。
