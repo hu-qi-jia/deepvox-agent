@@ -36,7 +36,7 @@ codex plugin add huru@deepvox-agent
 
 装好后重启 Codex；`codex mcp list` 里能看到 `huru`，`/skills` 里是 `huru:huru`。
 
-> 仓库是私有的；换设备时先 `gh auth login`（或配好 git 凭据），上面的命令才能拉到仓库。
+> 仓库是私有的；换设备时先 `gh auth login`（或配好 git 凭据）。GitHub 直连不通时，先设置 `HTTPS_PROXY`（或给 git 配 `http.proxy`）再执行上面的命令。
 > 两个插件都依赖第 1 步的 Chrome 扩展；不装扩展时 MCP 服务器能启动，但 `huru_status` 会提示未连接。
 
 ## 构建与发布
