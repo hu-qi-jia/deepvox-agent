@@ -1,4 +1,4 @@
-// 隔离世界：Claude Code 通过 MCP 操作当前场景文本字段的实现。
+// 隔离世界：Claude Code 通过 MCP 操作当前场景字段的实现。
 //
 // 调用链：Claude Code → tools/mcp-server.mjs → WebSocket → 扩展后台 → 内容脚本（这里）→ 页面。
 // 本文件只认「方法名 + 参数」，返回可以 JSON 序列化的结果；不碰 UI，也不写文件。
@@ -8,6 +8,8 @@
 // - 隐藏页签里的字段照常读写（所有面板同时挂载，只是 display:none）
 // - 富文本字段里的变量写成 {{变量名}}；变量名不在页面清单里就拒绝，避免变成普通文本
 // - 每个字段写入前按页面自己的上限校验
+// - 标签 / 列表类字段（完成条件、场景红线、转人工条件、全局红线、意图调教）只走接口：
+//   场景用 scene/detail + scene/save，全局用 global/detail + global/save，不模拟页面上的「添加」
 
 (function (root) {
   'use strict';
@@ -16,6 +18,12 @@
   const SCENE_API = '/api/deepvox/console/v3/agent/config/scene/list';
   const SCENE_DETAIL_API = '/api/deepvox/console/v3/agent/config/scene/detail';
   const SCENE_SAVE_API = '/api/deepvox/console/v3/agent/config/scene/save';
+  const GLOBAL_DETAIL_API = '/api/deepvox/console/v3/agent/config/global/detail';
+  const GLOBAL_SAVE_API = '/api/deepvox/console/v3/agent/config/global/save';
+  const STAFF_API = '/api/deepvox/console/qiyu/staffList';
+  const STAFF_GROUP_API = '/api/deepvox/console/qiyu/staffGroupList';
+  const IVR_API = '/api/deepvox/console/qiyu/ivrList';
+  const GLOBAL_SCENE_NAME = '全局配置';
   const CATALOG_TIMEOUT_MS = 3000;
   const API_TIMEOUT_MS = 15000;
 
@@ -120,11 +128,9 @@
       }
     }
 
-    /** 场景字段 id → 场景配置里的路径：promptConfig_x → ['promptConfig','x']，其余是顶层。 */
+    /** 字段 id → 配置对象里的路径（promptConfig_x → ['promptConfig','x']，其余是顶层）。 */
     function fieldPath(id) {
-      if (id.indexOf('promptConfig_') === 0) return ['promptConfig', id.slice('promptConfig_'.length)];
-      if (id.indexOf('completionConfig_') === 0) return ['completionConfig', id.slice('completionConfig_'.length)];
-      return [id];
+      return PromptMcpFields.pathOf(id);
     }
 
     function readPath(source, path) {
@@ -141,8 +147,61 @@
       return node;
     }
 
-    /** 接口返回的 detail → 15 个字段的展示形态。读场景和写场景后的快照共用。 */
-    function sceneFieldsFromDetail(detail, vars) {
+    /** 字符串数组 → 展示形态：变量显示成 {{名称}}，一行一条。 */
+    function listField(field, raw, vars) {
+      const items = Array.isArray(raw) ? raw.map((item) => String(item === null || item === undefined ? '' : item)) : [];
+      return {
+        id: field.id,
+        label: field.label,
+        kind: field.kind,
+        available: true,
+        hidden: false,
+        text: items.map((item) => PromptKit.toDisplay(item, vars)).join('\n'),
+        count: items.length,
+        max: field.max,
+      };
+    }
+
+    function apiField(table, id) {
+      return table.find((field) => field.id === id);
+    }
+
+    /**
+     * 转接对象的 id → 页面下拉框里显示的名字（客服 / 客服组 / IVR）。
+     * 读不到就只显示 id，不影响读写。
+     */
+    async function transferNames() {
+      const maps = { 0: new Map(), 1: new Map(), 3: new Map() };
+      const load = async (url, type, labelOf) => {
+        try {
+          const data = await apiFetch(url);
+          const list = Array.isArray(data) ? data : data && Array.isArray(data.list) ? data.list : [];
+          for (const item of list) {
+            if (!item || item.id === null || item.id === undefined) continue;
+            maps[type].set(String(item.id), String(labelOf(item) || ''));
+          }
+        } catch (error) {
+          // 读不到就只显示 id。
+        }
+      };
+      await Promise.all([
+        load(STAFF_API, 0, (item) => item.realname || item.username),
+        load(STAFF_GROUP_API, 1, (item) => item.path),
+        load(IVR_API, 3, (item) => item.diagramName || item.name),
+      ]);
+      return maps;
+    }
+
+    /** 给 groupsToText 用的取名函数；没有条件组指向具体对象时不读清单。 */
+    async function groupNamer(groups) {
+      const needs = PromptMcpList.normalizeGroups(groups).some((group) => group.transferTargetId !== null);
+      if (!needs) return () => '';
+      const maps = await transferNames();
+      return (type, id) => (maps[type] && maps[type].get(String(id))) || '';
+    }
+
+    /** 接口返回的 detail → 场景字段的展示形态（14 个文本 + 完成条件 / 场景红线 / 转人工条件）。 */
+    function sceneFieldsFromDetail(detail, vars, nameOf) {
       const fields = PromptMcpFields.SCENE_FIELDS.map((field) => {
         const raw = readPath(detail, fieldPath(field.id));
         const text = field.kind === 'rich' ? PromptKit.toDisplay(raw, vars) : raw;
@@ -157,16 +216,54 @@
           max: field.max,
         };
       });
-      const criteria = detail.completionConfig && Array.isArray(detail.completionConfig.criteria) ? detail.completionConfig.criteria : [];
+      const table = PromptMcpFields.SCENE_API_FIELDS;
+      const completion = detail.completionConfig || {};
+      const prompt = detail.promptConfig || {};
+      fields.push(listField(apiField(table, 'completionConfig_criteria'), completion.criteria, vars));
+      fields.push(listField(apiField(table, 'promptConfig_redLines'), prompt.redLines, vars));
+      const groups = PromptMcpList.normalizeGroups(completion.handoffRuleGroups);
       fields.push({
-        id: 'completionConfig_criteria',
-        label: '完成条件',
-        kind: 'list',
+        id: 'completionConfig_handoffRuleGroups',
+        label: '转人工条件',
+        kind: 'groups',
         available: true,
         hidden: false,
-        text: criteria.map((item) => String(item)).join('\n'),
-        count: criteria.length,
-        max: null,
+        text: PromptMcpList.groupsToText(groups, nameOf),
+        count: groups.length,
+        max: apiField(table, 'completionConfig_handoffRuleGroups').max,
+      });
+      return fields;
+    }
+
+    /** 接口返回的 detail → 全局字段的展示形态（22 个文本 + 全局红线 / 意图调教）。 */
+    function globalFieldsFromDetail(detail, vars, sceneNameOf) {
+      const fields = PromptMcpFields.GLOBAL_FIELDS.map((field) => {
+        const raw = readNode(detail, fieldPath(field.id));
+        const available = typeof raw === 'string';
+        const text = !available ? '' : field.kind === 'rich' ? PromptKit.toDisplay(raw, vars) : raw;
+        return {
+          id: field.id,
+          label: field.label,
+          kind: field.kind,
+          available,
+          hidden: false,
+          text,
+          count: !available ? null : field.kind === 'rich' ? PromptKit.countText(raw) : raw.length,
+          max: field.max,
+        };
+      });
+      const table = PromptMcpFields.GLOBAL_API_FIELDS;
+      fields.push(listField(apiField(table, 'roleAndStyle_globalRedLines'), readNode(detail, fieldPath('roleAndStyle_globalRedLines')), vars));
+      const examples = PromptMcpList.normalizeExamples(readNode(detail, fieldPath('intentExamples_examples')));
+      fields.push({
+        id: 'intentExamples_examples',
+        label: '意图调教',
+        kind: 'examples',
+        available: true,
+        hidden: false,
+        text: PromptMcpList.examplesToText(examples, sceneNameOf),
+        count: examples.length,
+        max: apiField(table, 'intentExamples_examples').max,
       });
       return fields;
     }
@@ -194,8 +291,9 @@
 
       const loaded = await catalogSafe();
       const vars = PromptVariableCatalog.mergeVariables([], loaded.list);
+      const namer = await groupNamer(detail.completionConfig && detail.completionConfig.handoffRuleGroups);
 
-      const fields = sceneFieldsFromDetail(detail, vars);
+      const fields = sceneFieldsFromDetail(detail, vars, namer);
 
       return {
         ok: true,
@@ -251,10 +349,228 @@
       return apiFetch(apiUrl(SCENE_DETAIL_API, { robotId: robotId(), sceneId }));
     }
 
+    async function loadGlobalDetail() {
+      return apiFetch(apiUrl(GLOBAL_DETAIL_API, { robotId: robotId() }));
+    }
+
+    async function listScenesSafe() {
+      try {
+        return await listScenes(robotId());
+      } catch (error) {
+        return [];
+      }
+    }
+
+    const errorText = (error) => (error && error.message ? error.message : String(error));
+
+    /** 正文里解析出的条件组 → 接口形态：方式换成数字，转接对象按名字换成 id。 */
+    async function resolveGroups(parsed) {
+      const maps = parsed.some((group) => group.targetName) ? await transferNames() : null;
+      const groups = [];
+      for (let i = 0; i < parsed.length; i += 1) {
+        const item = parsed[i];
+        const type = PromptMcpList.transferTypeByLabel(item.transferType);
+        let targetId = item.targetId || '';
+        if (type.needsTarget && item.targetName) {
+          const map = (maps && maps[type.value]) || new Map();
+          const matches = [];
+          for (const [id, name] of map.entries()) if (name === item.targetName) matches.push(id);
+          if (matches.length === 1) {
+            targetId = matches[0];
+          } else if (matches.length > 1) {
+            return { groups: [], error: `转人工条件：第 ${i + 1} 组有多个叫「${item.targetName}」的${type.label}，请在括号里写上 id` };
+          } else if (!targetId) {
+            return { groups: [], error: `转人工条件：第 ${i + 1} 组没有叫「${item.targetName}」的${type.label}` };
+          }
+          // 清单读不到但写了 id：按 id 写。
+        }
+        groups.push({
+          transferType: type.value,
+          transferTargetId: type.needsTarget ? targetId : null,
+          conditions: item.conditions,
+        });
+      }
+      return { groups, error: '' };
+    }
+
+    /** 正文里解析出的示例 → 接口形态：命中场景（名字或 id）换成 sceneId。 */
+    async function resolveExamples(parsed) {
+      const wanted = parsed.filter((item) => String(item.intent || '').trim());
+      let scenes = [];
+      if (wanted.length) {
+        try {
+          scenes = await listScenes(robotId());
+        } catch (error) {
+          return { examples: [], error: `意图调教：场景列表读取失败：${errorText(error)}` };
+        }
+      }
+      const examples = [];
+      for (let i = 0; i < parsed.length; i += 1) {
+        const item = parsed[i];
+        const key = String(item.intent || '').trim();
+        if (!key) {
+          examples.push({ input: item.input, intent: '', reason: item.reason });
+          continue;
+        }
+        const found = scenes.find((scene) => scene.sceneId === key) || scenes.find((scene) => scene.sceneName === key);
+        if (!found) {
+          return { examples: [], error: `意图调教：第 ${i + 1} 条示例的命中场景「${key}」不存在（用 huru_status 看场景列表）` };
+        }
+        examples.push({ input: item.input, intent: found.sceneId, reason: item.reason });
+      }
+      return { examples, error: '' };
+    }
+
+    /**
+     * 一个字段 → 可以直接写进配置对象的值；不合规返回 problem（调用方整批拒绝）。
+     * resolveApi 决定认哪些字段（场景接口 / 全局接口）。
+     */
+    async function prepareEntry(entry, resolveApi, detail, vars, loaded) {
+      const field = resolveApi(entry.key);
+      if (!field) return { problem: `不认识的字段「${entry.key}」` };
+      const path = fieldPath(field.id);
+      const currentRaw = readPath(detail, path);
+      const unknownReason = () => (loaded.error ? `变量清单读取失败（${loaded.error}）` : '变量名不在页面清单里');
+
+      if (field.kind === 'list') {
+        const items = PromptMcpList.textToList(entry.text);
+        const current = readNode(detail, path);
+        const originals = Array.isArray(current) ? current : [];
+        const values = [];
+        for (let i = 0; i < items.length; i += 1) {
+          const converted = PromptKit.fromDisplay(items[i], vars, originals[i] === undefined ? '' : originals[i]);
+          if (converted.unknown.length) {
+            return { problem: `${field.label}：第 ${i + 1} 条的 ${converted.unknown.join('、')} ${unknownReason()}` };
+          }
+          values.push(converted.value);
+        }
+        const problem = PromptMcpList.checkList(field, values, PromptKit.countText);
+        return problem ? { problem } : { item: { field, path, value: values, count: values.length } };
+      }
+
+      if (field.kind === 'groups') {
+        const parsed = PromptMcpList.textToGroups(entry.text);
+        if (parsed.error) return { problem: parsed.error };
+        const resolved = await resolveGroups(parsed.groups);
+        if (resolved.error) return { problem: resolved.error };
+        const problem = PromptMcpList.checkGroups(field, resolved.groups, PromptKit.countText);
+        return problem ? { problem } : { item: { field, path, value: resolved.groups, count: resolved.groups.length } };
+      }
+
+      if (field.kind === 'examples') {
+        const parsed = PromptMcpList.textToExamples(entry.text);
+        if (parsed.error) return { problem: parsed.error };
+        const resolved = await resolveExamples(parsed.examples);
+        if (resolved.error) return { problem: resolved.error };
+        const problem = PromptMcpList.checkExamples(field, resolved.examples);
+        return problem ? { problem } : { item: { field, path, value: resolved.examples, count: resolved.examples.length } };
+      }
+
+      let value = entry.text;
+      if (field.kind === 'rich') {
+        const converted = PromptKit.fromDisplay(value, vars, currentRaw);
+        if (converted.unknown.length) {
+          return { problem: `${field.label}：${converted.unknown.join('、')} ${unknownReason()}` };
+        }
+        value = converted.value;
+      }
+      const count = field.kind === 'rich' ? PromptKit.countText(value) : String(value).length;
+      if (field.max !== null && count > field.max) return { problem: `${field.label}：${count}/${field.max} 超出上限` };
+      return { item: { field, path, value, count } };
+    }
+
+    /** 回读核对：列表类字段先规整再比（接口会省掉值为 null 的键、键的顺序也不一定）。 */
+    function sameValue(kind, actual, expected) {
+      if (kind === 'groups') return PromptMcpList.sameGroups(actual, expected);
+      if (kind === 'examples') {
+        return JSON.stringify(PromptMcpList.normalizeExamples(actual)) === JSON.stringify(PromptMcpList.normalizeExamples(expected));
+      }
+      return JSON.stringify(actual) === JSON.stringify(expected);
+    }
+
+    const BRIDGE_PROMPTS = Object.freeze([
+      Object.freeze({ name: '常规', ids: ['roleAndStyle_bridge_custom_normal_requirements', 'roleAndStyle_bridge_custom_normal_style', 'roleAndStyle_bridge_custom_normal_constraints'] }),
+      Object.freeze({ name: '富文本', ids: ['roleAndStyle_bridge_custom_rich_requirements', 'roleAndStyle_bridge_custom_rich_style', 'roleAndStyle_bridge_custom_rich_constraints'] }),
+    ]);
+
+    /** 承接语的三段提示词要么都填、要么都留空（页面保存时也这么拦）。 */
+    function checkBridgePrompts(prepared, detail) {
+      const values = new Map(prepared.map((item) => [item.field.id, String(item.value)]));
+      for (const group of BRIDGE_PROMPTS) {
+        if (!group.ids.some((id) => values.has(id))) continue;
+        const filled = group.ids.filter((id) => (values.has(id) ? values.get(id) : readPath(detail, fieldPath(id))).trim()).length;
+        if (filled > 0 && filled < group.ids.length) {
+          return `承接语（${group.name}）的生成要求、表达风格、内容约束要么都填，要么都留空`;
+        }
+      }
+      return '';
+    }
+
+    /** 保存 → 回读核对 → 组装返回。场景写入和全局写入共用。 */
+    async function saveAndVerify({ extra, save, loadAfter, detail, prepared, snapshot }) {
+      let saveResponse = null;
+      try {
+        saveResponse = await save();
+      } catch (error) {
+        return { ok: false, error: `保存失败：${errorText(error)}` };
+      }
+
+      const rowVersion = detail.rowVersion;
+      let after = null;
+      let verifyError = '';
+      try {
+        after = await loadAfter();
+      } catch (error) {
+        verifyError = errorText(error);
+      }
+
+      const results = prepared.map((item) => ({
+        id: item.field.id,
+        label: item.field.label,
+        count: item.count,
+        max: item.field.max,
+      }));
+      const base = { written: true, ...extra, rowVersion, fields: results, saveResponse };
+
+      if (!after || typeof after !== 'object') {
+        return {
+          ok: true,
+          ...base,
+          verified: false,
+          before: snapshot(detail),
+          warning: `已保存，但回读核对失败：${verifyError || '返回格式不对'}`,
+        };
+      }
+
+      const mismatched = prepared
+        .filter((item) => !sameValue(item.field.kind, readNode(after, item.path), item.value))
+        .map((item) => item.field.label);
+      if (mismatched.length) {
+        return {
+          ok: false,
+          ...base,
+          verified: false,
+          error: `已提交保存，但回读发现这些字段和写入内容不一致：${mismatched.join('、')}`,
+          rowVersionAfter: after.rowVersion,
+          before: snapshot(detail),
+          after: snapshot(after),
+        };
+      }
+
+      return {
+        ok: true,
+        ...base,
+        verified: true,
+        rowVersionAfter: after.rowVersion,
+        before: snapshot(detail),
+        after: snapshot(after),
+      };
+    }
+
     /**
      * 不打开场景，直接把字段写进服务器：从 scene/detail 出发只替换指定字段，
      * POST scene/save（带 rowVersion 防并发），写完再读一遍核对。
-     * 校验规则和页面写入一致：未知变量、超限整批拒绝。
+     * 校验规则和页面写入一致：未知变量、超限整批拒绝；列表类字段按页面脚本的条数和字数规则校验。
      */
     async function writeSceneApi(name, fields) {
       if (!name) return { ok: false, error: '要指定场景名。' };
@@ -265,7 +581,7 @@
       try {
         scene = await findScene(name);
       } catch (error) {
-        return { ok: false, error: `场景列表读取失败：${error && error.message ? error.message : String(error)}` };
+        return { ok: false, error: `场景列表读取失败：${errorText(error)}` };
       }
       if (!scene) return { ok: false, error: `没有叫「${name}」的场景。` };
 
@@ -273,58 +589,27 @@
       try {
         detail = await loadSceneDetail(scene.sceneId);
       } catch (error) {
-        return { ok: false, error: `场景配置读取失败：${error && error.message ? error.message : String(error)}` };
+        return { ok: false, error: `场景配置读取失败：${errorText(error)}` };
       }
       if (!detail || typeof detail !== 'object') return { ok: false, error: '场景配置返回格式不对。' };
 
       const loaded = await catalogSafe();
       const vars = PromptVariableCatalog.mergeVariables([], loaded.list);
+      const namer = await groupNamer(detail.completionConfig && detail.completionConfig.handoffRuleGroups);
       const snapshot = (source) => ({
         robotId: robotId(),
         sceneName: scene.sceneName,
         sceneId: scene.sceneId,
         rowVersion: source.rowVersion,
-        fields: sceneFieldsFromDetail(source, vars),
+        fields: sceneFieldsFromDetail(source, vars, namer),
       });
       const prepared = [];
       const problems = [];
 
       for (const entry of entries) {
-        const field = PromptMcpFields.resolveSceneApi(entry.key) || PromptMcpFields.resolve(entry.key, 'scene');
-        if (!field) {
-          problems.push(`不认识的字段「${entry.key}」`);
-          continue;
-        }
-        const path = fieldPath(field.id);
-        const currentRaw = readPath(detail, path);
-        let value = entry.text;
-        if (field.kind === 'rich') {
-          const converted = PromptKit.fromDisplay(value, vars, currentRaw);
-          if (converted.unknown.length) {
-            const reason = loaded.error ? `变量清单读取失败（${loaded.error}）` : '变量名不在页面清单里';
-            problems.push(`${field.label}：${converted.unknown.join('、')} ${reason}`);
-            continue;
-          }
-          value = converted.value;
-        }
-        if (field.kind === 'list') {
-          const items = String(value || '')
-            .split(/\r?\n/)
-            .map((item) => item.trim())
-            .filter(Boolean);
-          if (!items.length) {
-            problems.push(`${field.label}：至少写一条`);
-            continue;
-          }
-          prepared.push({ field, path, value: items, count: items.length });
-          continue;
-        }
-        const count = field.kind === 'rich' ? PromptKit.countText(value) : String(value).length;
-        if (field.max !== null && count > field.max) {
-          problems.push(`${field.label}：${count}/${field.max} 超出上限`);
-          continue;
-        }
-        prepared.push({ field, path, value, count });
+        const result = await prepareEntry(entry, PromptMcpFields.resolveSceneApi, detail, vars, loaded);
+        if (result.problem) problems.push(result.problem);
+        else prepared.push(result.item);
       }
 
       if (problems.length) return { ok: false, error: `整批未写入：${problems.join('；')}`, problems };
@@ -333,82 +618,131 @@
       delete payload.dbCreateTime;
       delete payload.dbUpdateTime;
       for (const item of prepared) setPath(payload, item.path, item.value);
+      if (prepared.some((item) => item.field.kind === 'groups')) {
+        // 和页面保存时一样：旧的扁平字段 handoffCriteria 不再发，顶层转人工方式规整成数字。
+        const completion = payload.completionConfig || (payload.completionConfig = {});
+        delete completion.handoffCriteria;
+        const type = PromptMcpList.transferType(completion.transferType) || PromptMcpList.transferType(10);
+        completion.transferType = type.value;
+        if (!type.needsTarget) completion.transferTargetId = null;
+      }
 
-      let saveResponse = null;
+      return saveAndVerify({
+        extra: { robotId: robotId(), sceneName: scene.sceneName, sceneId: scene.sceneId },
+        save: () =>
+          apiFetch(SCENE_SAVE_API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload),
+          }),
+        loadAfter: () => loadSceneDetail(scene.sceneId),
+        detail,
+        prepared,
+        snapshot,
+      });
+    }
+
+    /**
+     * 不切到「全局配置」也能读写全局配置：global/detail 出发只替换指定字段，
+     * POST global/save（整份配置 + rowVersion），写完再读一遍核对。
+     */
+    async function writeGlobalApi(fields) {
+      const id = robotId();
+      if (!id) return { ok: false, error: '页面上没有机器人 id。' };
+      const entries = normalizeEntries(fields);
+      if (!entries.length) return { ok: false, error: '没有要写入的字段。' };
+
+      let detail = null;
       try {
-        saveResponse = await apiFetch(SCENE_SAVE_API, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
+        detail = await loadGlobalDetail();
       } catch (error) {
-        return { ok: false, error: `保存失败：${error && error.message ? error.message : String(error)}` };
+        return { ok: false, error: `全局配置读取失败：${errorText(error)}` };
       }
+      if (!detail || typeof detail !== 'object') return { ok: false, error: '全局配置返回格式不对。' };
 
-      const rowVersion = detail.rowVersion;
-      let after = null;
-      let verifyError = '';
+      const loaded = await catalogSafe();
+      const vars = PromptVariableCatalog.mergeVariables([], loaded.list);
+      const scenes = await listScenesSafe();
+      const sceneNameOf = (sceneId) => {
+        const found = scenes.find((scene) => scene.sceneId === String(sceneId));
+        return found ? found.sceneName : '';
+      };
+      const snapshot = (source) => ({
+        robotId: id,
+        sceneName: GLOBAL_SCENE_NAME,
+        sceneId: null,
+        target: 'global',
+        rowVersion: source.rowVersion,
+        fields: globalFieldsFromDetail(source, vars, sceneNameOf),
+      });
+      const prepared = [];
+      const problems = [];
+
+      for (const entry of entries) {
+        const result = await prepareEntry(entry, PromptMcpFields.resolveGlobalApi, detail, vars, loaded);
+        if (result.problem) problems.push(result.problem);
+        else prepared.push(result.item);
+      }
+      const bridgeProblem = checkBridgePrompts(prepared, detail);
+      if (bridgeProblem) problems.push(bridgeProblem);
+
+      if (problems.length) return { ok: false, error: `整批未写入：${problems.join('；')}`, problems };
+
+      const payload = cloneJson(detail);
+      // 页面保存时也不发这两份默认配置（它们只是给表单填默认值用的）。
+      delete payload.bridgePromptDefaults;
+      delete payload.bridgeStrategyDefaults;
+      payload.robotId = id;
+      payload.rowVersion = detail.rowVersion;
+      for (const item of prepared) setPath(payload, item.path, item.value);
+
+      return saveAndVerify({
+        extra: { robotId: id, sceneName: GLOBAL_SCENE_NAME, sceneId: null, target: 'global' },
+        save: () =>
+          apiFetch(GLOBAL_SAVE_API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload),
+          }),
+        loadAfter: () => loadGlobalDetail(),
+        detail,
+        prepared,
+        snapshot,
+      });
+    }
+
+    /** 不切到「全局配置」，用页面接口读全局配置（只读）。raw=true 时附带原始 detail。 */
+    async function readGlobalApi(options) {
+      const opts = options || {};
+      const id = robotId();
+      if (!id) return { ok: false, error: '页面上没有机器人 id。' };
+
+      let detail = null;
       try {
-        after = await loadSceneDetail(scene.sceneId);
+        detail = await loadGlobalDetail();
       } catch (error) {
-        verifyError = error && error.message ? error.message : String(error);
+        return { ok: false, error: `全局配置读取失败：${errorText(error)}` };
       }
+      if (!detail || typeof detail !== 'object') return { ok: false, error: '全局配置返回格式不对。' };
 
-      const results = prepared.map((item) => ({
-        id: item.field.id,
-        label: item.field.label,
-        count: item.count,
-        max: item.field.max,
-      }));
-
-      if (!after || typeof after !== 'object') {
-        return {
-          ok: true,
-          written: true,
-          verified: false,
-          robotId: robotId(),
-          sceneName: scene.sceneName,
-          sceneId: scene.sceneId,
-          rowVersion,
-          fields: results,
-          before: snapshot(detail),
-          saveResponse,
-          warning: `已保存，但回读核对失败：${verifyError || '返回格式不对'}`,
-        };
-      }
-
-      const mismatched = prepared
-        .filter((item) => JSON.stringify(readNode(after, item.path)) !== JSON.stringify(item.value))
-        .map((item) => item.field.label);
-      if (mismatched.length) {
-        return {
-          ok: false,
-          written: true,
-          verified: false,
-          error: `已提交保存，但回读发现这些字段和写入内容不一致：${mismatched.join('、')}`,
-          robotId: robotId(),
-          sceneName: scene.sceneName,
-          sceneId: scene.sceneId,
-          rowVersion,
-          rowVersionAfter: after.rowVersion,
-          fields: results,
-          before: snapshot(detail),
-          after: snapshot(after),
-        };
-      }
+      const [loaded, scenes] = await Promise.all([catalogSafe(), listScenesSafe()]);
+      const vars = PromptVariableCatalog.mergeVariables([], loaded.list);
+      const sceneNameOf = (sceneId) => {
+        const found = scenes.find((scene) => scene.sceneId === String(sceneId));
+        return found ? found.sceneName : '';
+      };
 
       return {
         ok: true,
-        written: true,
-        verified: true,
-        robotId: robotId(),
-        sceneName: scene.sceneName,
-        sceneId: scene.sceneId,
-        rowVersion,
-        rowVersionAfter: after.rowVersion,
-        fields: results,
-        before: snapshot(detail),
-        after: snapshot(after),
+        robotId: id,
+        sceneName: GLOBAL_SCENE_NAME,
+        sceneId: null,
+        target: 'global',
+        structure: Object.keys(detail),
+        rowVersion: detail.rowVersion,
+        fields: globalFieldsFromDetail(detail, vars, sceneNameOf),
+        catalogError: loaded.error,
+        ...(opts.includeRaw ? { detail } : {}),
       };
     }
 
@@ -692,6 +1026,10 @@
           return readSceneApi(args.scene, { includeRaw: args.raw === true });
         case 'write_scene':
           return writeSceneApi(args.scene, args.fields);
+        case 'read_global':
+          return readGlobalApi({ includeRaw: args.raw === true });
+        case 'write_global':
+          return writeGlobalApi(args.fields);
         case 'write_fields':
           return writeFields(args.fields);
         case 'save_page':

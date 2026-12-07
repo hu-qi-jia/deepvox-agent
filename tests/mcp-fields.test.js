@@ -129,14 +129,51 @@ test('resolveAny 两套表都能认，服务器早检查用', () => {
   assert.equal(labelOf('greeting', 'global'), '开场白话术');
 });
 
-const { resolveSceneApi, SCENE_API_FIELDS } = require('../src/lib/mcp-fields.js');
+const { resolveSceneApi, resolveGlobalApi, pathOf, SCENE_API_FIELDS, GLOBAL_API_FIELDS } = require('../src/lib/mcp-fields.js');
 
-test('跨场景接口字段：完成条件是列表，只走接口不走页面表单', () => {
-  assert.equal(SCENE_API_FIELDS.length, 1);
-  assert.equal(SCENE_API_FIELDS[0].kind, 'list');
+test('跨场景接口字段：三个列表类字段只走接口不走页面表单', () => {
+  assert.deepEqual(
+    SCENE_API_FIELDS.map((field) => [field.id, field.label, field.kind, field.max]),
+    [
+      ['completionConfig_criteria', '完成条件', 'list', 40],
+      ['promptConfig_redLines', '场景红线', 'list', 30],
+      ['completionConfig_handoffRuleGroups', '转人工条件', 'groups', 40],
+    ],
+  );
   assert.equal(resolveSceneApi('完成条件').id, 'completionConfig_criteria');
   assert.equal(resolveSceneApi('completionConfig_criteria').id, 'completionConfig_criteria');
+  assert.equal(resolveSceneApi('场景红线').id, 'promptConfig_redLines');
+  assert.equal(resolveSceneApi('转人工条件').id, 'completionConfig_handoffRuleGroups');
   assert.equal(resolveSceneApi('处理流程').id, 'promptConfig_processFlow');
+  assert.equal(resolveSceneApi('全局红线'), null, '全局字段不属于场景接口');
   assert.equal(resolveSceneApi('不存在的'), null);
   assert.equal(resolve('完成条件'), null, '页面表单表里不应该有完成条件');
+  assert.equal(resolve('场景红线'), null);
+});
+
+test('全局接口字段：全局红线和意图调教', () => {
+  assert.deepEqual(
+    GLOBAL_API_FIELDS.map((field) => [field.id, field.label, field.kind, field.max]),
+    [
+      ['roleAndStyle_globalRedLines', '全局红线', 'list', 30],
+      ['intentExamples_examples', '意图调教', 'examples', 100],
+    ],
+  );
+  assert.equal(resolveGlobalApi('全局红线').id, 'roleAndStyle_globalRedLines');
+  assert.equal(resolveGlobalApi('意图调教').id, 'intentExamples_examples');
+  assert.equal(resolveGlobalApi('开场白话术').id, 'greeting');
+  assert.equal(resolveGlobalApi('完成条件'), null);
+  assert.equal(resolveGlobalApi('不存在的'), null);
+  assert.equal(resolveAny('全局红线').id, 'roleAndStyle_globalRedLines');
+  assert.equal(resolveAny('意图调教').id, 'intentExamples_examples');
+  assert.equal(resolveAny('转人工条件').id, 'completionConfig_handoffRuleGroups');
+});
+
+test('字段 id → 配置路径：按 _ 切开，纯数字的段是数组下标', () => {
+  assert.deepEqual(pathOf('promptConfig_processFlow'), ['promptConfig', 'processFlow']);
+  assert.deepEqual(pathOf('completionConfig_criteria'), ['completionConfig', 'criteria']);
+  assert.deepEqual(pathOf('sceneName'), ['sceneName']);
+  assert.deepEqual(pathOf('silenceReminder_texts_0'), ['silenceReminder', 'texts', 0]);
+  assert.deepEqual(pathOf('roleAndStyle_bridge_custom_normal_style'), ['roleAndStyle', 'bridge', 'custom', 'normal', 'style']);
+  assert.deepEqual(pathOf('intentExamples_examples'), ['intentExamples', 'examples']);
 });

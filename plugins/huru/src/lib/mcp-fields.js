@@ -3,8 +3,9 @@
 // - 场景字段（scene）：选中某个场景时表单里的字段
 // - 全局字段（global）：选中「全局配置」卡片时表单里的字段
 //
-// 都不含列表类控件（完成条件、场景红线、采集变量、意图调教、交接分组、满意度按键规则）、
-// 数字输入框和下拉框——那些不是「整段文本」。
+// 都不含列表类控件（完成条件、场景红线、转人工条件、全局红线、意图调教）、
+// 数字输入框和下拉框——那些不是「整段文本」。列表类字段只走接口，定义在下面的
+// SCENE_API_FIELDS / GLOBAL_API_FIELDS 里。
 //
 // 场景字段的上限来自页面自己的表单规则（2026-12-05 从页面脚本确认）：
 // knowledge / systemPrompt 20000，processFlow 4000，boundaryConditions 500，
@@ -45,8 +46,25 @@
   );
 
   // 只存在于接口里、页面上是列表控件的字段：跨场景读写用，不参与当前页面表单写入。
+  // 规则来自页面脚本（2026-12-07，见 .agent/research/FINDINGS.md 的「标签 / 列表类字段」）：
+  // - 完成条件：至少 1 条，页面最多给 6 条，每条 ≤ 40 字
+  // - 场景红线 / 全局红线：最多 6 条，每条 ≤ 30 字，可以 0 条
+  // - 转人工条件：最多 5 组，每组 1 ~ 10 条，每条 ≤ 40 字
+  // - 意图调教：最多 10 条，用户输入 / 原因各 ≤ 100 字
+  // max 是「每条」的上限；文本格式和校验在 src/lib/mcp-list.js。
   const SCENE_API_FIELDS = Object.freeze(
-    [{ id: 'completionConfig_criteria', label: '完成条件', kind: 'list', max: null }].map((item) => Object.freeze(item)),
+    [
+      { id: 'completionConfig_criteria', label: '完成条件', kind: 'list', max: 40, minItems: 1, maxItems: 6 },
+      { id: 'promptConfig_redLines', label: '场景红线', kind: 'list', max: 30, minItems: 0, maxItems: 6 },
+      { id: 'completionConfig_handoffRuleGroups', label: '转人工条件', kind: 'groups', max: 40, maxGroups: 5, minConditions: 1, maxConditions: 10 },
+    ].map((item) => Object.freeze(item)),
+  );
+
+  const GLOBAL_API_FIELDS = Object.freeze(
+    [
+      { id: 'roleAndStyle_globalRedLines', label: '全局红线', kind: 'list', max: 30, minItems: 0, maxItems: 6 },
+      { id: 'intentExamples_examples', label: '意图调教', kind: 'examples', max: 100, maxItems: 10 },
+    ].map((item) => Object.freeze(item)),
   );
 
   const GLOBAL_FIELDS = Object.freeze(
@@ -92,7 +110,19 @@
     scene: Object.freeze(indexOf(SCENE_FIELDS)),
     global: Object.freeze(indexOf(GLOBAL_FIELDS)),
     sceneApi: Object.freeze(indexOf(SCENE_API_FIELDS)),
+    globalApi: Object.freeze(indexOf(GLOBAL_API_FIELDS)),
   });
+
+  /**
+   * 字段 id → 配置对象里的路径：按 _ 切开，纯数字的段当数组下标。
+   * promptConfig_processFlow → ['promptConfig','processFlow']；
+   * silenceReminder_texts_0 → ['silenceReminder','texts',0]。
+   */
+  function pathOf(id) {
+    return String(id === null || id === undefined ? '' : id)
+      .split('_')
+      .map((part) => (/^\d+$/.test(part) ? Number(part) : part));
+  }
 
   /** 当前目标对应的字段表：'scene'（默认）或 'global'。 */
   function tableFor(target) {
@@ -109,14 +139,21 @@
 
   /** 不区分目标，两套表里任一个认出来就算数（服务器只用它做「字段名不认识」的早检查）。 */
   function resolveAny(input) {
-    return resolve(input, 'scene') || resolve(input, 'global');
+    return resolve(input, 'scene') || resolve(input, 'global') || resolveSceneApi(input) || resolveGlobalApi(input);
   }
 
-  /** 跨场景接口用的字段：14 个文本字段 + 列表类（完成条件）。 */
+  /** 跨场景接口用的字段：14 个文本字段 + 列表类（完成条件、场景红线、转人工条件）。 */
   function resolveSceneApi(input) {
     const key = String(input === null || input === undefined ? '' : input).trim();
     if (!key) return null;
     return INDEXES.scene.byId.get(key) || INDEXES.scene.byLabel.get(normalize(key)) || INDEXES.sceneApi.byId.get(key) || INDEXES.sceneApi.byLabel.get(normalize(key)) || null;
+  }
+
+  /** 全局配置接口用的字段：22 个文本字段 + 列表类（全局红线、意图调教）。 */
+  function resolveGlobalApi(input) {
+    const key = String(input === null || input === undefined ? '' : input).trim();
+    if (!key) return null;
+    return INDEXES.global.byId.get(key) || INDEXES.global.byLabel.get(normalize(key)) || INDEXES.globalApi.byId.get(key) || INDEXES.globalApi.byLabel.get(normalize(key)) || null;
   }
 
   function labelOf(id, target) {
@@ -129,11 +166,14 @@
     SCENE_FIELDS,
     SCENE_API_FIELDS,
     GLOBAL_FIELDS,
+    GLOBAL_API_FIELDS,
     FIELDS: SCENE_FIELDS,
     tableFor,
     resolve,
     resolveAny,
     resolveSceneApi,
+    resolveGlobalApi,
+    pathOf,
     labelOf,
     normalize,
   };

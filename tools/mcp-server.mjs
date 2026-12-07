@@ -10,6 +10,8 @@
 // - 字段用中文名（场景名称、处理流程、场景知识…），也接受 DOM id
 // - 富文本里的变量写成 {{变量名}}
 // - 推送后页面还需要使用者自己点「保存」
+// - 标签 / 列表类字段（完成条件、场景红线、转人工条件、全局红线、意图调教）只走接口：
+//   跨场景 / 全局直接写服务器；写当前页面时整批改走接口，并提示刷新页面
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,12 +22,21 @@ import { buildDoc, parseDoc, isoLocal, versionDir, writeVersion, latestVersion }
 import { resolveHome } from './lib/home.mjs';
 
 const require = createRequire(import.meta.url);
-const { resolveAny: resolveField, resolveSceneApi, SCENE_FIELDS, GLOBAL_FIELDS, SCENE_API_FIELDS } = require('../src/lib/mcp-fields.js');
+const {
+  resolveAny: resolveField,
+  resolveSceneApi,
+  resolveGlobalApi,
+  SCENE_FIELDS,
+  GLOBAL_FIELDS,
+  SCENE_API_FIELDS,
+  GLOBAL_API_FIELDS,
+} = require('../src/lib/mcp-fields.js');
+const { isListKind } = require('../src/lib/mcp-list.js');
 const { MCP_PORT: DEFAULT_PORT } = require('../src/lib/messages.js');
 
 // 版本文件里只有这些是字段小节；正文里以 ## 开头的内容（如「## 场景说明」）不算。
 const KNOWN_LABELS = new Set(
-  [...SCENE_FIELDS, ...GLOBAL_FIELDS, ...SCENE_API_FIELDS].map((field) => field.label),
+  [...SCENE_FIELDS, ...GLOBAL_FIELDS, ...SCENE_API_FIELDS, ...GLOBAL_API_FIELDS].map((field) => field.label),
 );
 
 const log = (text) => process.stderr.write(`[huru-mcp] ${text}\n`);
@@ -89,6 +100,7 @@ async function saveVersion(page, { kind, note, date }) {
     kind,
     note,
     fields,
+  labels: KNOWN_LABELS,
   });
   return { path: writeVersion(dir, date, doc), doc, dir, fields };
 }
@@ -108,6 +120,7 @@ async function saveSceneSnapshot(scene, { kind, note, date }) {
     kind,
     note,
     fields,
+  labels: KNOWN_LABELS,
   });
   return { path: writeVersion(dir, date, doc) };
 }
@@ -166,11 +179,46 @@ async function toolScan() {
   }
 }
 
+/** 列表类字段只存在于接口里：读当前页面时单独走一次接口，把它们并进快照。 */
+async function readListFields(page) {
+  const method = page.target === 'global' ? 'read_global' : 'read_scene';
+  const params = page.target === 'global' ? {} : { scene: page.sceneName };
+  let result;
+  try {
+    result = await bridge.call(method, params);
+  } catch (error) {
+    return { fields: [], warning: `列表类字段读取失败：${error.message}` };
+  }
+  if (!result || result.ok === false) {
+    return { fields: [], warning: `列表类字段读取失败：${(result && result.error) || '读取失败'}` };
+  }
+  return { fields: (result.fields || []).filter((field) => isListKind(field.kind)), warning: '' };
+}
+
 async function toolPull(args) {
   const sceneName = typeof args.scene === 'string' ? args.scene.trim() : '';
+  const wantGlobal = args.target === 'global';
   let page = null;
   let extra = {};
-  if (sceneName) {
+  let note = '';
+  if (wantGlobal) {
+    let result;
+    try {
+      result = await bridge.call('read_global', {});
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+    if (!result || result.ok === false) return { ok: false, error: (result && result.error) || '读取全局配置失败' };
+    page = {
+      robotId: result.robotId,
+      sceneName: result.sceneName,
+      sceneId: result.sceneId,
+      target: 'global',
+      fields: result.fields,
+    };
+    extra = { structure: result.structure, rowVersion: result.rowVersion };
+    note = '已通过页面接口读出全局配置（没有切换页面）。修改这个文件后，用 huru_push 传 target: "global" 和文件路径写回。';
+  } else if (sceneName) {
     let result;
     try {
       result = await bridge.call('read_scene', { scene: sceneName });
@@ -186,14 +234,19 @@ async function toolPull(args) {
       fields: result.fields,
     };
     extra = { structure: result.structure, rowVersion: result.rowVersion };
+    note = '已通过页面接口读出该场景（没有切换页面）。修改这个文件后，用 huru_push 传场景名和文件路径写回。';
   } else {
     const read = await readPage();
     if (read.error) return { ok: false, error: read.error };
     page = read.page;
+    const lists = await readListFields(page);
+    page.fields = page.fields.concat(lists.fields);
+    if (lists.warning) extra = { warning: lists.warning };
+    note = '已存成一版。修改这个文件后，用 huru_push 传文件路径即可写回页面；文件里带完成条件 / 红线 / 转人工条件 / 意图调教时整批改走接口，写完请刷新页面。';
   }
 
   const date = new Date();
-  const note = typeof args.note === 'string' && args.note.trim() ? args.note.trim() : '拉取页面当前内容';
+  const versionNote = typeof args.note === 'string' && args.note.trim() ? args.note.trim() : '拉取页面当前内容';
   const dir = versionDir(HOME, page.robotId, page.sceneName);
   const fields = page.fields.map((field) => ({
     label: field.label,
@@ -221,8 +274,9 @@ async function toolPull(args) {
     sceneId: page.sceneId,
     time: isoLocal(date),
     kind: 'pull',
-    note,
+    note: versionNote,
     fields,
+  labels: KNOWN_LABELS,
   });
   const file = writeVersion(dir, date, doc);
 
@@ -234,19 +288,17 @@ async function toolPull(args) {
     ...extra,
     fields: summarize(page.fields),
     ...(args.includeText ? { content: doc } : {}),
-    note: sceneName
-      ? '已通过页面接口读出该场景（没有切换页面）。修改这个文件后，用 huru_push 传场景名和文件路径写回。'
-      : '已存成一版。修改这个文件后，用 huru_push 传文件路径即可写回页面。',
+    note,
   };
 }
 
-/** 跨场景写入：不切页面，走页面接口改服务器上的场景配置。
- *  write_scene 一次调用里已经读到了写入前 / 后的完整配置，直接拿去存快照，
- *  不再额外 read_scene，省掉两次「场景列表 + 场景详情 + 变量清单」往返。 */
-async function pushScene(targetScene, entries, note, source) {
+/** 走页面接口写服务器（跨场景 / 全局 / 当前页面的列表类字段）。
+ *  一次调用里已经读到了写入前 / 后的完整配置，直接拿去存快照，
+ *  不再额外读一遍，省掉两次往返。 */
+async function pushViaApi({ method, params, scene, target, note, source }) {
   let written;
   try {
-    written = await bridge.call('write_scene', { scene: targetScene, fields: entries });
+    written = await bridge.call(method, params);
   } catch (error) {
     return { ok: false, error: error.message };
   }
@@ -294,8 +346,8 @@ async function pushScene(targetScene, entries, note, source) {
 
   return {
     ok: true,
-    scene: targetScene,
-    target: 'scene',
+    scene,
+    target,
     written: true,
     verified: written.verified !== false,
     robotId: written.robotId,
@@ -310,11 +362,23 @@ async function pushScene(targetScene, entries, note, source) {
   };
 }
 
+const pushScene = (scene, entries, note, source) =>
+  pushViaApi({ method: 'write_scene', params: { scene, fields: entries }, scene, target: 'scene', note, source });
+
+const pushGlobal = (entries, note, source) =>
+  pushViaApi({ method: 'write_global', params: { fields: entries }, scene: '全局配置', target: 'global', note, source });
+
 async function toolPush(args) {
   const targetScene = typeof args.scene === 'string' ? args.scene.trim() : '';
+  const target = typeof args.target === 'string' ? args.target.trim() : '';
+  if (target && target !== 'global' && target !== 'scene') {
+    return { ok: false, error: `不认识的 target「${target}」（只能传 "global" 或 "scene"）。` };
+  }
+  let wantGlobal = target === 'global';
   let entries = null;
   let note = typeof args.note === 'string' ? args.note.trim() : '';
   let source = null;
+  let page = null;
 
   if (typeof args.file === 'string' && args.file.trim()) {
     const absolute = path.resolve(args.file.trim());
@@ -326,7 +390,6 @@ async function toolPush(args) {
     }
     const parsed = parseDoc(raw, KNOWN_LABELS);
 
-    let page;
     try {
       page = await bridge.call('status', { light: true });
     } catch (error) {
@@ -336,14 +399,26 @@ async function toolPush(args) {
     if (parsed.meta.robot && String(parsed.meta.robot) !== String(page.robotId)) {
       return { ok: false, error: `文件属于机器人 ${parsed.meta.robot}，当前页面是 ${page.robotId}。` };
     }
-    if (targetScene) {
-      if (parsed.meta.scene && parsed.meta.scene !== targetScene) {
-        return { ok: false, error: `文件属于场景「${parsed.meta.scene}」，要写的是「${targetScene}」。` };
+    // 全局配置的快照：场景名固定是「全局配置」，没有 sceneId
+    const globalFile = parsed.meta.scene === '全局配置' && !parsed.meta.sceneId;
+    if (globalFile) {
+      if (targetScene) {
+        return { ok: false, error: `文件是全局配置的快照，不能按场景「${targetScene}」写；去掉 scene，或传 target: "global"。` };
       }
-    } else {
-      if (!page.sceneName) return { ok: false, error: page.warning || '无法确定当前场景' };
-      if (parsed.meta.scene && parsed.meta.scene !== page.sceneName) {
-        return { ok: false, error: `文件属于场景「${parsed.meta.scene}」，当前打开的是「${page.sceneName}」。` };
+      wantGlobal = true;
+    } else if (wantGlobal && parsed.meta.sceneId) {
+      return { ok: false, error: `文件是场景「${parsed.meta.scene}」的快照，不能写全局配置。` };
+    }
+    if (!wantGlobal) {
+      if (targetScene) {
+        if (parsed.meta.scene && parsed.meta.scene !== targetScene) {
+          return { ok: false, error: `文件属于场景「${parsed.meta.scene}」，要写的是「${targetScene}」。` };
+        }
+      } else {
+        if (!page.sceneName) return { ok: false, error: page.warning || '无法确定当前场景' };
+        if (parsed.meta.scene && parsed.meta.scene !== page.sceneName) {
+          return { ok: false, error: `文件属于场景「${parsed.meta.scene}」，当前打开的是「${page.sceneName}」。` };
+        }
       }
     }
 
@@ -360,13 +435,45 @@ async function toolPush(args) {
   if (!entries || !entries.length) {
     return { ok: false, error: '没有要写入的内容：传 file（推荐）或 fields。' };
   }
-  const resolveForTarget = targetScene ? resolveSceneApi : resolveField;
+  const resolveForTarget = targetScene ? resolveSceneApi : wantGlobal ? resolveGlobalApi : resolveField;
   const unknown = entries.filter((entry) => !resolveForTarget(entry.key)).map((entry) => entry.key);
   if (unknown.length) {
     return { ok: false, error: `不认识的字段：${unknown.join('、')}` };
   }
 
   if (targetScene) return pushScene(targetScene, entries, note, source);
+  if (wantGlobal) return pushGlobal(entries, note, source);
+
+  // 当前页面：只要带列表类字段，整批改走接口（页面表单的「添加」按钮没法可靠地自动化）。
+  const hasList = entries.some((entry) => {
+    const field = resolveField(entry.key);
+    return !!field && isListKind(field.kind);
+  });
+  if (hasList) {
+    if (!page) {
+      try {
+        page = await bridge.call('status', { light: true });
+      } catch (error) {
+        return { ok: false, error: error.message };
+      }
+      if (!page || page.ok === false) return { ok: false, error: (page && page.error) || '页面没有响应' };
+    }
+    if (!page.sceneName) return { ok: false, error: page.warning || '无法确定当前场景' };
+    const result =
+      page.target === 'global'
+        ? await pushGlobal(entries, note, source)
+        : await pushScene(page.sceneName, entries, note, source);
+    if (result.ok) {
+      const refresh = '当前页面的表单不会自动更新：请先刷新页面再继续编辑，否则页面保存会覆盖这次写入。';
+      result.warning = `${result.warning ? `${result.warning}；` : ''}${refresh}`;
+      result.note = `已通过页面接口写入服务器（列表类字段不能写页面表单）；${refresh}`;
+      result.currentPage = true;
+      if (args.save === false) {
+        result.warning = `${result.warning}；save: false 对列表类字段无效：它们直接写服务器。`;
+      }
+    }
+    return result;
+  }
 
   const written = await bridge.call('write_fields', { fields: entries });
   if (!written || written.ok === false) {
@@ -433,13 +540,18 @@ const TOOLS = [
   {
     name: 'huru_pull',
     description:
-      '读取扩展当前打开场景的全部文本字段（页面当前编辑态，不是已保存的旧值），存成一版 Markdown 快照，返回文件路径。内容与上一版相同时不新建文件。日常用法：先 pull 拿到文件，再用编辑工具改这个文件。',
+      '读取扩展当前打开场景的全部字段（页面当前编辑态，不是已保存的旧值），存成一版 Markdown 快照，返回文件路径。内容与上一版相同时不新建文件。日常用法：先 pull 拿到文件，再用编辑工具改这个文件。',
     inputSchema: {
       type: 'object',
       properties: {
         scene: {
           type: 'string',
           description: '不打开这个场景也能读：传场景名，走页面接口读它的完整配置（只读，不切换页面）。不传则读当前页面。',
+        },
+        target: {
+          type: 'string',
+          enum: ['global'],
+          description: '传 "global" 读全局配置（走页面接口，不用切到「全局配置」卡片）：22 个文本字段 + 全局红线 + 意图调教。',
         },
         note: { type: 'string', description: '这一版的说明，写进版本文件' },
         includeText: { type: 'boolean', description: '为 true 时把完整内容也放进返回结果（默认只返回路径和字数）' },
@@ -450,7 +562,7 @@ const TOOLS = [
   {
     name: 'huru_push',
     description:
-      '把内容写进场景。默认写扩展当前打开的场景：先写页面表单，写完自动点页面自己的「保存」按钮（传 save:false 可只改表单不保存）。传 scene 则跨场景写入：不切换页面，走页面接口把指定字段写进服务器（带 rowVersion 防并发，写完回读核对，前后各存一版快照）。推荐传 file：版本文件的路径，工具直接读文件；也可以传 fields（字段中文名 → 文本）。写入前会校验每个字段的上限和 {{变量名}}；全部通过才写。',
+      '把内容写进场景。默认写扩展当前打开的场景：先写页面表单，写完自动点页面自己的「保存」按钮（传 save:false 可只改表单不保存）。传 scene 则跨场景写入：不切换页面，走页面接口把指定字段写进服务器（带 rowVersion 防并发，写完回读核对，前后各存一版快照）；传 target:"global" 写全局配置。标签 / 列表类字段（完成条件、场景红线、转人工条件、全局红线、意图调教）只走接口：跨场景和全局直接写服务器；写当前页面时整批改走接口，返回里会提示刷新页面。推荐传 file：版本文件的路径，工具直接读文件；也可以传 fields（字段中文名 → 文本）。写入前会校验每个字段的上限、条数和 {{变量名}}；全部通过才写。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -458,9 +570,14 @@ const TOOLS = [
           type: 'string',
           description: '场景名。传了就跨场景直接写服务器（不用打开该场景，也不用点保存）；不传则写当前打开的场景表单。',
         },
+        target: {
+          type: 'string',
+          enum: ['global', 'scene'],
+          description: '传 "global" 写全局配置（走页面接口，不用切到「全局配置」卡片）；"scene" 等同于不传。',
+        },
         save: {
           type: 'boolean',
-          description: '写当前页面时是否自动点「保存」，默认 true；传 false 只改表单。跨场景写入忽略此项（本来就直接写服务器）。',
+          description: '写当前页面时是否自动点「保存」，默认 true；传 false 只改表单。走接口的写入忽略此项（本来就直接写服务器）。',
         },
         file: {
           type: 'string',

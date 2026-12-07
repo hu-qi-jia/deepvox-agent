@@ -341,3 +341,10 @@
 - **决定**：仓库根新增 `.agents/plugins/marketplace.json`（Codex 市场清单），`plugins/huru` 增加 `.codex-plugin/plugin.json` 和 `.mcp.codex.json`。Codex 的 MCP 配置用 `cwd: "."`（实测解析到插件缓存根）和相对 `tools/mcp-server.mjs`；Claude 继续用 `.mcp.json` 的 `${CLAUDE_PLUGIN_ROOT}`。两份配置分开，实测显式 `mcpServers` 不会和默认 `.mcp.json` 重复注册。
 - **为什么**：Codex 不展开插件 `.mcp.json` 里的 `${PLUGIN_ROOT}`（openai/codex#22842），相对路径按进程 cwd 解析；`cwd: "."` 能把服务器钉在插件缓存根目录，插件自带的 `node_modules/ws` 也能找到。
 - **代价 / 影响**：Codex 的 MCP 进程 cwd 是插件缓存，不应当成项目目录；新增 `tools/lib/home.mjs`，缓存目录下快照写到 `~/.huru`（Claude 仍写项目 `.huru`）。Codex 版本不支持 `cwd` 字段时可能失效。
+
+## 2026-12-07 — 标签 / 列表类字段只走接口
+
+- **背景**：使用者要让 MCP 也能改完成条件、场景红线、转人工条件、全局红线、意图调教；它们在页面上是「先输入、再点添加」的标签控件。
+- **决定**：不模拟页面上的「添加」按钮，全部走页面接口。场景用 `scene/detail` + `scene/save`；全局用 `config/global/detail` + `config/global/save`（整份配置 + `robotId` + `rowVersion`，和页面保存时一样不发 `bridgePromptDefaults` / `bridgeStrategyDefaults`）。条数和每条字数按页面脚本的规则在写入前校验。`huru_pull` / `huru_push` 增加 `target: "global"`；不带 `scene` 的 `huru_push` 只要含这些字段就整批改走接口，并在返回里提示刷新页面。转接对象和命中场景可以写名字，由内容脚本用 `qiyu/staffList` 等清单和 `scene/list` 换成 id。
+- **为什么**：antd `Form.List` 的 `add` / `remove` 只在组件的 render prop 里，外部拿不到；红线的标签是只读编辑器，没有稳定的 id。接口里这些字段就是普通数组，跨场景写入已经在用同一对接口。
+- **代价 / 影响**：写当前打开的页面时表单不会同步，页面保存会覆盖接口写入，必须提醒使用者刷新。当前页面的快照里，列表类字段读的是服务器已保存的值，页面上未保存的改动不在其中。版本文件里正文以 `##` 开头且和字段小节重名的行会加一个零宽空格转义（`tools/lib/version-doc.mjs`），否则推回时正文会被截断。

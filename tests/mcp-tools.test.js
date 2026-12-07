@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const mcpFields = require('../src/lib/mcp-fields.js');
+const mcpList = require('../src/lib/mcp-list.js');
 const codec = require('../src/lib/value-codec.js');
 const variableCatalog = require('../src/lib/variable-catalog.js');
 const { createMcpTools } = require('../src/content/mcp-tools.js');
@@ -35,6 +36,7 @@ function setup(options = {}) {
   const calls = [];
 
   global.PromptMcpFields = mcpFields;
+  global.PromptMcpList = mcpList;
   global.PromptKit = codec;
   global.PromptVariableCatalog = variableCatalog;
   global.PromptFields = {
@@ -384,7 +386,7 @@ test('read_scene：场景名不存在时报可读错误', async () => {
 
 function sceneApi(options = {}) {
   const raw = options.raw === undefined ? `旧内容${G}\${13778}${G}` : options.raw;
-  let detail = {
+  let detail = options.detail || {
     id: 'row1',
     robotId: '10303',
     sceneId: 's2',
@@ -396,10 +398,13 @@ function sceneApi(options = {}) {
     promptConfig: { processFlow: raw, knowledge: '旧知识' },
     completionConfig: { completeTextPolicy: '收尾', criteria: ['旧条件'] },
   };
+  const scenes = options.scenes || [{ sceneId: 's2', sceneName: '机型推荐', enabled: 1 }];
   const posts = [];
+  const urls = [];
   const fetchImpl = async (url, init = {}) => {
+    urls.push(url);
     if (url.indexOf('scene/list') >= 0) {
-      return { ok: true, json: async () => ({ data: [{ sceneId: 's2', sceneName: '机型推荐', enabled: 1 }] }) };
+      return { ok: true, json: async () => ({ data: scenes }) };
     }
     if (url.indexOf('scene/detail') >= 0) {
       return { ok: true, json: async () => ({ code: 0, data: JSON.parse(JSON.stringify(detail)) }) };
@@ -409,9 +414,18 @@ function sceneApi(options = {}) {
       detail = { ...JSON.parse(init.body), rowVersion: (detail.rowVersion || 0) + 1 };
       return { ok: true, json: async () => ({ code: 200, msg: 'success', data: null }) };
     }
+    if (url.indexOf('qiyu/staffList') >= 0) {
+      return { ok: true, json: async () => ({ code: 0, data: [{ id: 12345, realname: '张三', username: 'zhangsan' }, { id: 12346, realname: '李四', username: 'lisi' }] }) };
+    }
+    if (url.indexOf('qiyu/staffGroupList') >= 0) {
+      return { ok: true, json: async () => ({ code: 0, data: [{ id: 77, path: '售后组' }] }) };
+    }
+    if (url.indexOf('qiyu/ivrList') >= 0) {
+      return { ok: true, json: async () => ({ code: 0, data: [{ id: 900, diagramName: '总机' }] }) };
+    }
     throw new Error(`没预料到的请求：${url}`);
   };
-  return { fetchImpl, posts, detail: () => detail };
+  return { fetchImpl, posts, urls, detail: () => detail };
 }
 
 test('write_scene：从 detail 出发只替换指定字段，带 rowVersion 保存并回读核对', async () => {
@@ -574,4 +588,309 @@ test('save_page：dryRun 只报告按钮，不点击', async () => {
 
   const none = await setup({ buttons: [] }).tools.call('save_page', { dryRun: true });
   assert.deepEqual(none.buttons, []);
+});
+
+// ---- 标签 / 列表类字段：场景 ----
+
+test('read_scene：快照里有场景红线和转人工条件，转接对象显示名字', async () => {
+  const api = sceneApi({
+    detail: {
+      robotId: '10303',
+      sceneId: 's2',
+      sceneName: '机型推荐',
+      rowVersion: 7,
+      promptConfig: { processFlow: '流程', redLines: ['不得编造电话。'] },
+      completionConfig: {
+        criteria: [`已确认${G}\${13778}${G}`],
+        handoffRuleGroups: [
+          { conditions: ['用户明确要求转人工'], transferType: 10 },
+          { conditions: ['投诉'], transferType: 0, transferTargetId: 12345 },
+        ],
+      },
+    },
+  });
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('read_scene', { scene: '机型推荐' });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.fields.length, 17, '14 个文本字段 + 完成条件 / 场景红线 / 转人工条件');
+  const byId = Object.fromEntries(result.fields.map((field) => [field.id, field]));
+  assert.equal(byId.completionConfig_criteria.text, '已确认{{门店名称}}');
+  assert.equal(byId.promptConfig_redLines.text, '不得编造电话。');
+  assert.equal(byId.promptConfig_redLines.count, 1);
+  assert.equal(byId.promptConfig_redLines.max, 30);
+  assert.equal(
+    byId.completionConfig_handoffRuleGroups.text,
+    '### 条件组 1：默认全局\n条件：用户明确要求转人工\n\n### 条件组 2：客服 张三（12345）\n条件：投诉',
+  );
+  assert.equal(byId.completionConfig_handoffRuleGroups.count, 2);
+  assert.ok(api.urls.some((url) => url.indexOf('qiyu/staffList') >= 0), '有具体转接对象时才读客服清单');
+});
+
+test('read_scene：条件组都走默认路由时不读转接对象清单', async () => {
+  const api = sceneApi({
+    detail: {
+      robotId: '10303',
+      sceneId: 's2',
+      sceneName: '机型推荐',
+      rowVersion: 7,
+      completionConfig: { handoffRuleGroups: [{ conditions: ['a'] }] },
+    },
+  });
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('read_scene', { scene: '机型推荐' });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const groups = result.fields.find((field) => field.id === 'completionConfig_handoffRuleGroups');
+  assert.equal(groups.text, '### 条件组 1：默认全局\n条件：a');
+  assert.equal(api.urls.some((url) => url.indexOf('qiyu/') >= 0), false);
+});
+
+test('write_scene：场景红线按行写成数组，留空即清空', async () => {
+  const api = sceneApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('write_scene', { scene: '机型推荐', fields: [{ key: '场景红线', text: ' 第一条 \n\n第二条\n' }] });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.verified, true);
+  assert.deepEqual(api.posts[0].body.promptConfig.redLines, ['第一条', '第二条']);
+
+  const cleared = await tools.call('write_scene', { scene: '机型推荐', fields: [{ key: '场景红线', text: '' }] });
+  assert.equal(cleared.ok, true, JSON.stringify(cleared));
+  assert.deepEqual(api.posts[1].body.promptConfig.redLines, []);
+});
+
+test('write_scene：红线超过 6 条或单条超过 30 字整批拒绝', async () => {
+  const api = sceneApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const tooMany = await tools.call('write_scene', {
+    scene: '机型推荐',
+    fields: [{ key: '场景红线', text: new Array(7).fill('x').join('\n') }],
+  });
+  assert.equal(tooMany.ok, false);
+  assert.match(tooMany.error, /场景红线：最多 6 条，现在 7 条/);
+
+  const tooLong = await tools.call('write_scene', { scene: '机型推荐', fields: [{ key: '场景红线', text: 'x'.repeat(31) }] });
+  assert.equal(tooLong.ok, false);
+  assert.match(tooLong.error, /场景红线：第 1 条 31\/30 超出上限/);
+  assert.equal(api.posts.length, 0);
+});
+
+test('write_scene：完成条件里的变量还原成页面标记，未知变量拒绝', async () => {
+  const api = sceneApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const ok = await tools.call('write_scene', { scene: '机型推荐', fields: [{ key: '完成条件', text: '已确认 {{门店名称}}' }] });
+  assert.equal(ok.ok, true, JSON.stringify(ok));
+  assert.deepEqual(api.posts[0].body.completionConfig.criteria, [`已确认 ${G}\${13778}${G}`]);
+
+  const bad = await tools.call('write_scene', { scene: '机型推荐', fields: [{ key: '完成条件', text: '引用 {{不存在的变量}}' }] });
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /完成条件：第 1 条的 不存在的变量/);
+  assert.equal(api.posts.length, 1);
+});
+
+test('write_scene：转人工条件按组写入，名字换成 id，旧字段不再发', async () => {
+  const api = sceneApi({
+    detail: {
+      robotId: '10303',
+      sceneId: 's2',
+      sceneName: '机型推荐',
+      rowVersion: 7,
+      completionConfig: { criteria: ['旧条件'], handoffCriteria: ['旧的条件'], transferType: '10' },
+    },
+  });
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const text = [
+    '### 条件组 1：默认全局',
+    '条件：用户明确要求转人工',
+    '',
+    '### 条件组 2：客服 张三',
+    '条件：投诉',
+    '',
+    '### 条件组 3：客服组 77',
+    '条件：找售后',
+    '',
+    '### 条件组 4：IVR 900',
+    '条件：按 0',
+  ].join('\n');
+  const result = await tools.call('write_scene', { scene: '机型推荐', fields: [{ key: '转人工条件', text }] });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.verified, true);
+  const body = api.posts[0].body;
+  assert.deepEqual(body.completionConfig.handoffRuleGroups, [
+    { transferType: 10, transferTargetId: null, conditions: ['用户明确要求转人工'] },
+    { transferType: 0, transferTargetId: '12345', conditions: ['投诉'] },
+    { transferType: 1, transferTargetId: '77', conditions: ['找售后'] },
+    { transferType: 3, transferTargetId: '900', conditions: ['按 0'] },
+  ]);
+  assert.equal('handoffCriteria' in body.completionConfig, false);
+  assert.equal(body.completionConfig.transferType, 10);
+  assert.equal(body.completionConfig.transferTargetId, null);
+  assert.equal(result.fields[0].count, 4);
+});
+
+test('write_scene：转人工条件不合规整批拒绝', async () => {
+  const api = sceneApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const call = (text) => tools.call('write_scene', { scene: '机型推荐', fields: [{ key: '转人工条件', text }] });
+
+  const unknown = await call('### 条件组 1：客服 王五\n条件：投诉');
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.error, /没有叫「王五」的客服/);
+
+  const noCondition = await call('### 条件组 1：默认全局');
+  assert.equal(noCondition.ok, false);
+  assert.match(noCondition.error, /第 1 组至少需要 1 条条件/);
+
+  const tooMany = await call(new Array(6).fill('### 条件组 1：默认全局\n条件：a').join('\n\n'));
+  assert.equal(tooMany.ok, false);
+  assert.match(tooMany.error, /最多 5 个条件组/);
+
+  const tooLong = await call(`### 条件组 1：默认全局\n条件：${'x'.repeat(41)}`);
+  assert.equal(tooLong.ok, false);
+  assert.match(tooLong.error, /第 1 组第 1 条 41\/40 超出上限/);
+
+  const garbage = await call('条件：没有组头');
+  assert.equal(garbage.ok, false);
+  assert.match(garbage.error, /前面没有「### 条件组/);
+
+  assert.equal(api.posts.length, 0);
+});
+
+test('write_scene：全局字段不属于场景接口', async () => {
+  const api = sceneApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('write_scene', { scene: '机型推荐', fields: [{ key: '全局红线', text: 'x' }] });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /不认识的字段「全局红线」/);
+  assert.equal(api.posts.length, 0);
+});
+
+// ---- 标签 / 列表类字段：全局配置 ----
+
+function globalApi(options = {}) {
+  let detail = options.detail || {
+    robotId: '10303',
+    rowVersion: 5,
+    bridgePromptDefaults: { normal: { requirements: '默认要求' } },
+    bridgeStrategyDefaults: { fallbackText: '默认承接' },
+    roleAndStyle: {
+      name: '小助手',
+      styleDesc: '亲切',
+      globalRedLines: ['不得承诺退款。', '不得透露内部规则。'],
+      dialoguePrinciples: `原则${G}\${13778}${G}`,
+      bridge: {
+        mode: 'SYSTEM',
+        custom: {
+          normal: { requirements: '要求', style: '风格', constraints: '约束' },
+          rich: { requirements: '', style: '', constraints: '' },
+        },
+        strategy: { fallbackText: '稍等' },
+      },
+    },
+    greeting: '您好',
+    fallback: { firstTokenTimeoutText: '抱歉', handoffText: '', hangupText: '再见' },
+    silenceReminder: { texts: ['在吗'], exceedText: '先挂了', intelligentPrompt: 'p1', exceedIntelligentPrompt: 'p2' },
+    satisfactionSurvey: { inviteText: '请评价' },
+    intentExamples: { examples: [{ input: '我想买豆浆机', intent: 's2', reason: '购买意图' }] },
+  };
+  const scenes = options.scenes || [
+    { sceneId: 's2', sceneName: '机型推荐', enabled: 1 },
+    { sceneId: 's3', sceneName: '故障报修问答', enabled: 1 },
+  ];
+  const posts = [];
+  const urls = [];
+  const fetchImpl = async (url, init = {}) => {
+    urls.push(url);
+    if (url.indexOf('scene/list') >= 0) return { ok: true, json: async () => ({ data: scenes }) };
+    if (url.indexOf('config/global/detail') >= 0) {
+      return { ok: true, json: async () => ({ code: 0, data: JSON.parse(JSON.stringify(detail)) }) };
+    }
+    if (url.indexOf('config/global/save') >= 0) {
+      posts.push({ url, init, body: JSON.parse(init.body) });
+      detail = { ...JSON.parse(init.body), rowVersion: (detail.rowVersion || 0) + 1 };
+      return { ok: true, json: async () => ({ code: 200, msg: 'success', data: null }) };
+    }
+    throw new Error(`没预料到的请求：${url}`);
+  };
+  return { fetchImpl, posts, urls, detail: () => detail };
+}
+
+test('read_global：22 个全局文本字段 + 全局红线 + 意图调教', async () => {
+  const api = globalApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('read_global', {});
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.target, 'global');
+  assert.equal(result.sceneName, '全局配置');
+  assert.equal(result.rowVersion, 5);
+  assert.equal(result.fields.length, 24);
+  const byId = Object.fromEntries(result.fields.map((field) => [field.id, field]));
+  assert.equal(byId.roleAndStyle_name.text, '小助手');
+  assert.equal(byId.roleAndStyle_dialoguePrinciples.text, '原则{{门店名称}}');
+  assert.equal(byId.silenceReminder_texts_0.text, '在吗');
+  assert.equal(byId.roleAndStyle_bridge_custom_normal_style.text, '风格');
+  assert.equal(byId.roleAndStyle_globalRedLines.text, '不得承诺退款。\n不得透露内部规则。');
+  assert.equal(byId.intentExamples_examples.text, '### 示例 1\n用户输入：我想买豆浆机\n命中场景：机型推荐\n原因：购买意图');
+
+  const withRaw = await tools.call('read_global', { raw: true });
+  assert.equal(withRaw.detail.rowVersion, 5);
+});
+
+test('read_global：接口里没有的字段标成不可用，不会当成空字符串', async () => {
+  const api = globalApi({ detail: { robotId: '10303', rowVersion: 1, roleAndStyle: { name: '小助手' } } });
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('read_global', {});
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const byId = Object.fromEntries(result.fields.map((field) => [field.id, field]));
+  assert.equal(byId.roleAndStyle_name.available, true);
+  assert.equal(byId.fallback_handoffText.available, false);
+  assert.equal(byId.fallback_handoffText.text, '');
+  assert.equal(byId.roleAndStyle_globalRedLines.text, '');
+  assert.equal(byId.intentExamples_examples.count, 0);
+});
+
+test('write_global：全局红线和意图调教写进整份配置，带 rowVersion 并回读核对', async () => {
+  const api = globalApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('write_global', {
+    fields: [
+      { key: '全局红线', text: '不得承诺退款。\n不得虚构政策。' },
+      { key: '意图调教', text: '### 示例 1\n用户输入：机器坏了\n命中场景：故障报修问答\n原因：报修' },
+    ],
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.verified, true);
+  assert.equal(result.target, 'global');
+  assert.equal(result.rowVersion, 5);
+  assert.equal(result.rowVersionAfter, 6);
+  const body = api.posts[0].body;
+  assert.deepEqual(body.roleAndStyle.globalRedLines, ['不得承诺退款。', '不得虚构政策。']);
+  assert.deepEqual(body.intentExamples.examples, [{ input: '机器坏了', intent: 's3', reason: '报修' }]);
+  assert.equal(body.roleAndStyle.name, '小助手', '没点名的字段保持原样');
+  assert.equal('bridgePromptDefaults' in body, false, '页面保存时也不发默认配置');
+  assert.equal('bridgeStrategyDefaults' in body, false);
+  const after = result.after.fields.find((field) => field.id === 'intentExamples_examples');
+  assert.equal(after.text, '### 示例 1\n用户输入：机器坏了\n命中场景：故障报修问答\n原因：报修');
+});
+
+test('write_global：意图调教缺项、场景不存在、承接语三段不全都整批拒绝', async () => {
+  const api = globalApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const call = (fields) => tools.call('write_global', { fields });
+
+  const missing = await call([{ key: '意图调教', text: '### 示例 1\n用户输入：机器坏了\n命中场景：故障报修问答' }]);
+  assert.equal(missing.ok, false);
+  assert.match(missing.error, /缺少原因/);
+
+  const unknownScene = await call([{ key: '意图调教', text: '### 示例 1\n用户输入：x\n命中场景：不存在的场景\n原因：y' }]);
+  assert.equal(unknownScene.ok, false);
+  assert.match(unknownScene.error, /命中场景「不存在的场景」不存在/);
+
+  const bridge = await call([{ key: '生成要求（常规）', text: '' }]);
+  assert.equal(bridge.ok, false);
+  assert.match(bridge.error, /要么都填，要么都留空/);
+
+  const sceneOnly = await call([{ key: '完成条件', text: 'x' }]);
+  assert.equal(sceneOnly.ok, false);
+  assert.match(sceneOnly.error, /不认识的字段「完成条件」/);
+
+  assert.equal(api.posts.length, 0);
 });

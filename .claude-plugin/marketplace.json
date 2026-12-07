@@ -8,7 +8,7 @@
       "name": "huru",
       "source": "./plugins/huru",
       "description": "呼入机器人插件：/huru 技能 + 本地 MCP 直读直写场景字段",
-      "version": "0.1.7"
+      "version": "0.1.9"
     }
   ]
 }

@@ -23,6 +23,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const SECTION_RE = /^## (.+?)\s*$/;
+// 字段正文里可能有和字段小节重名的标题（比如场景知识里写「## 完成条件」）。
+// 写文件时给这种行的 ## 后面加一个零宽空格，读文件时去掉：这样正文不会被当成新小节，
+// 推回去时也原样还原。只转义会重名的行；### 和不重名的 ## 标题原样写。
+const ESCAPE = String.fromCharCode(0x200b);
+
+function escapeHeadings(text, labels) {
+  if (!labels || !labels.size) return String(text);
+  return String(text).replace(/^## (.+?)\s*$/gm, (line, label) => (labels.has(String(label).trim()) ? line.replace(/^##/, `##${ESCAPE}`) : line));
+}
+
+const unescapeHeadings = (text) => String(text).replace(new RegExp(`^##${ESCAPE}`, 'gm'), '##');
 
 function pad(n) {
   return String(n).padStart(2, '0');
@@ -57,9 +68,11 @@ export function versionDir(home, robotId, sceneName) {
 
 /**
  * @param fields [{ label, text }]，顺序就是写入顺序
+ * @param labels 字段名集合（可省）。给了之后，正文里和字段小节重名的 ## 标题会被转义。
  */
-export function buildDoc({ robot, scene, sceneId, time, kind, note, fields }) {
+export function buildDoc({ robot, scene, sceneId, time, kind, note, fields, labels }) {
   const list = Array.isArray(fields) ? fields : [];
+  const known = labels ? new Set(labels) : null;
   const empty = list.filter((item) => !String(item.text || '').trim()).map((item) => item.label);
   const lines = [
     '---',
@@ -74,7 +87,7 @@ export function buildDoc({ robot, scene, sceneId, time, kind, note, fields }) {
     '',
   ];
   for (const item of list) {
-    const text = String(item.text === null || item.text === undefined ? '' : item.text).replace(/\s+$/, '');
+    const text = escapeHeadings(unescapeHeadings(String(item.text === null || item.text === undefined ? '' : item.text).replace(/\s+$/, '')), known);
     if (!text) continue;
     lines.push(`## ${item.label}`, '', text, '');
   }
@@ -102,7 +115,7 @@ export function parseDoc(input, labels) {
   const flush = () => {
     if (!current) return;
     while (buffer.length && buffer[0].trim() === '') buffer.shift();
-    fields[current] = buffer.join('\n').replace(/\s+$/, '');
+    fields[current] = unescapeHeadings(buffer.join('\n').replace(/\s+$/, ''));
   };
 
   for (; i < lines.length; i += 1) {

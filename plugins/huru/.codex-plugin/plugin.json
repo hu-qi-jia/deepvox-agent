@@ -1,6 +1,6 @@
 {
   "name": "huru",
-  "version": "0.1.7",
+  "version": "0.1.9",
   "description": "读写网易云商呼入机器人配置页的场景字段：MCP 服务器 + huru 技能",
   "author": {
     "name": "hu-qi-jia"

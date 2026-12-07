@@ -13,6 +13,7 @@ const PAIRS = [
   ['tools/lib/version-doc.mjs', 'plugins/huru/tools/lib/version-doc.mjs'],
   ['tools/lib/home.mjs', 'plugins/huru/tools/lib/home.mjs'],
   ['src/lib/mcp-fields.js', 'plugins/huru/src/lib/mcp-fields.js'],
+  ['src/lib/mcp-list.js', 'plugins/huru/src/lib/mcp-list.js'],
   ['src/lib/messages.js', 'plugins/huru/src/lib/messages.js'],
 ];
 

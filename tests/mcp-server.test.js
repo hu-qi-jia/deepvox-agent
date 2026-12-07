@@ -99,6 +99,23 @@ function pageFields() {
   ];
 }
 
+function globalFields() {
+  return [
+    { id: 'roleAndStyle_name', label: '角色名称', kind: 'input', available: true, hidden: false, text: '小助手', count: 3, max: 30 },
+    { id: 'roleAndStyle_globalRedLines', label: '全局红线', kind: 'list', available: true, hidden: false, text: '不得承诺退款。', count: 1, max: 30 },
+    {
+      id: 'intentExamples_examples',
+      label: '意图调教',
+      kind: 'examples',
+      available: true,
+      hidden: false,
+      text: '### 示例 1\n用户输入：我想买豆浆机\n命中场景：门店信息查询\n原因：购买意图',
+      count: 1,
+      max: 100,
+    },
+  ];
+}
+
 function responder(method, params) {
   if (method === 'status' || method === 'read_all') {
     return {
@@ -106,6 +123,7 @@ function responder(method, params) {
       robotId: '10303',
       sceneName: '门店信息查询',
       sceneId: 99,
+      target: 'scene',
       scenes: [{ sceneId: 99, sceneName: '门店信息查询', enabled: true }],
       page: { url: 'https://b.163.com/deepvox/agentbot?id=10303', title: 'AgentBot' },
       fields: pageFields(),
@@ -132,7 +150,16 @@ function responder(method, params) {
       rowVersion: 3,
       fields: [
         { id: 'sceneName', label: '场景名称', kind: 'input', available: true, hidden: false, text: params.scene, count: 4, max: 20 },
-        { id: 'completionConfig_criteria', label: '完成条件', kind: 'list', available: true, hidden: false, text: '', count: 0, max: null },
+        {
+          id: 'completionConfig_criteria',
+          label: '完成条件',
+          kind: 'list',
+          available: true,
+          hidden: false,
+          text: '用户没有其他问题',
+          count: 1,
+          max: 40,
+        },
       ],
     };
   }
@@ -167,6 +194,42 @@ function responder(method, params) {
       results: (params.fields || []).map((item) => ({ id: item.key, label: item.key, count: 1, max: 4000 })),
     };
   }
+  if (method === 'read_global') {
+    return {
+      ok: true,
+      robotId: '10303',
+      sceneName: '全局配置',
+      sceneId: null,
+      target: 'global',
+      structure: ['roleAndStyle', 'intentExamples'],
+      rowVersion: 5,
+      fields: globalFields(),
+    };
+  }
+  if (method === 'write_global') {
+    const snapshot = (rowVersion) => ({
+      robotId: '10303',
+      sceneName: '全局配置',
+      sceneId: null,
+      target: 'global',
+      rowVersion,
+      fields: globalFields(),
+    });
+    return {
+      ok: true,
+      written: true,
+      verified: true,
+      robotId: '10303',
+      sceneName: '全局配置',
+      sceneId: null,
+      target: 'global',
+      rowVersion: 5,
+      rowVersionAfter: 6,
+      fields: (params.fields || []).map((item) => ({ id: item.key, label: item.key, count: 1, max: 30 })),
+      before: snapshot(5),
+      after: snapshot(6),
+    };
+  }
   if (method === 'save_page') {
     return { ok: true, label: '保存' };
   }
@@ -183,13 +246,15 @@ async function startServer() {
       const extension = await connectWithRetry(port, () => server.child.exitCode !== null);
       // 等服务端把 ready 发出来，再开始用工具。
       await new Promise((resolve) => setTimeout(resolve, 150));
+      const calls = [];
       extension.ws.on('message', (raw) => {
         const message = JSON.parse(String(raw));
         if (message.type !== 'call') return;
+        calls.push({ method: message.method, params: message.params || {} });
         const result = responder(message.method, message.params || {});
         extension.ws.send(JSON.stringify({ type: 'result', id: message.id, ...result }));
       });
-      return { server, extension, home, port };
+      return { server, extension, home, port, calls };
     } catch (error) {
       lastError = error;
       server.stop();
@@ -232,6 +297,8 @@ test('MCP 服务器：初始化、状态、拉取、推送、版本文件', asyn
   const firstDoc = fs.readFileSync(pulled.path, 'utf8');
   assert.match(firstDoc, /note: 第一次拉取/);
   assert.match(firstDoc, /## 处理流程/);
+  assert.match(firstDoc, /## 完成条件\n\n用户没有其他问题/, '当前页面的快照并进了接口读到的列表类字段');
+  assert.equal(pulled.fields.length, 5);
 
   const pulledAgain = await server.call(5, 'huru_pull', {});
   assert.equal(pulledAgain.unchanged, true);
@@ -527,4 +594,129 @@ test('MCP 服务器：端口被占用时代理到已有实例', async (t) => {
     fs.rmSync(homeA, { recursive: true, force: true });
     fs.rmSync(homeB, { recursive: true, force: true });
   }
+});
+
+function cleanup(t, started) {
+  t.after(() => {
+    started.server.stop();
+    try {
+      started.extension.ws.close();
+    } catch (error) {
+      // 忽略。
+    }
+    fs.rmSync(started.home, { recursive: true, force: true });
+  });
+}
+
+test('MCP 服务器：读全局配置走接口，快照存到「全局配置」目录', async (t) => {
+  const started = await startServer();
+  cleanup(t, started);
+  const { server, calls } = started;
+
+  const pulled = await server.call(1, 'huru_pull', { target: 'global' });
+  assert.equal(pulled.ok, true, JSON.stringify(pulled));
+  assert.equal(pulled.target, 'global');
+  assert.equal(pulled.scene, '全局配置');
+  assert.equal(pulled.rowVersion, 5);
+  assert.ok(calls.some((call) => call.method === 'read_global'));
+  assert.equal(calls.some((call) => call.method === 'read_all'), false, '不读页面表单');
+  assert.match(pulled.path, /全局配置/);
+  const doc = fs.readFileSync(pulled.path, 'utf8');
+  assert.match(doc, /## 全局红线\n\n不得承诺退款。/);
+  assert.match(doc, /## 意图调教/);
+  assert.match(doc, /命中场景：门店信息查询/);
+});
+
+test('MCP 服务器：写全局配置走接口，前后各存一版快照', async (t) => {
+  const started = await startServer();
+  cleanup(t, started);
+  const { server, calls } = started;
+
+  const pushed = await server.call(1, 'huru_push', {
+    target: 'global',
+    fields: { 全局红线: '不得承诺退款。\n不得虚构政策。' },
+    note: '加一条红线',
+  });
+  assert.equal(pushed.ok, true, JSON.stringify(pushed));
+  assert.equal(pushed.target, 'global');
+  assert.equal(pushed.scene, '全局配置');
+  assert.equal(pushed.verified, true);
+  assert.equal(pushed.rowVersionAfter, 6);
+  assert.ok(pushed.beforeVersion, '没有写入前快照');
+  assert.ok(pushed.version, '没有写入后快照');
+  assert.match(fs.readFileSync(pushed.beforeVersion, 'utf8'), /kind: pull/);
+  assert.match(fs.readFileSync(pushed.version, 'utf8'), /kind: push/);
+  assert.match(pushed.version, /全局配置/);
+  const write = calls.find((call) => call.method === 'write_global');
+  assert.deepEqual(write.params.fields, [{ key: '全局红线', text: '不得承诺退款。\n不得虚构政策。' }]);
+  assert.equal(calls.some((call) => call.method === 'write_fields'), false);
+});
+
+test('MCP 服务器：当前页面带列表类字段时整批改走接口，并提示刷新页面', async (t) => {
+  const started = await startServer();
+  cleanup(t, started);
+  const { server, calls } = started;
+
+  const pushed = await server.call(1, 'huru_push', { fields: { 完成条件: '已确认用户没有其他问题' } });
+  assert.equal(pushed.ok, true, JSON.stringify(pushed));
+  assert.equal(pushed.currentPage, true);
+  assert.match(pushed.warning, /刷新页面/);
+  const write = calls.find((call) => call.method === 'write_scene');
+  assert.equal(write.params.scene, '门店信息查询');
+  assert.deepEqual(write.params.fields, [{ key: '完成条件', text: '已确认用户没有其他问题' }]);
+  assert.equal(calls.some((call) => call.method === 'write_fields'), false, '没有写页面表单');
+  assert.equal(calls.some((call) => call.method === 'save_page'), false, '没有点页面保存');
+});
+
+test('MCP 服务器：全局快照按全局写；全局文件和场景文件不会互相写错', async (t) => {
+  const started = await startServer();
+  cleanup(t, started);
+  const { server, home, calls } = started;
+
+  const { buildDoc } = await import('../tools/lib/version-doc.mjs');
+  const globalFile = path.join(home, 'global.md');
+  fs.writeFileSync(
+    globalFile,
+    buildDoc({
+      robot: '10303',
+      scene: '全局配置',
+      sceneId: '',
+      time: 't',
+      kind: 'pull',
+      note: '',
+      fields: [{ label: '全局红线', text: '不得承诺退款。' }],
+    }),
+    'utf8',
+  );
+  const sceneFile = path.join(home, 'scene.md');
+  fs.writeFileSync(
+    sceneFile,
+    buildDoc({
+      robot: '10303',
+      scene: '门店信息查询',
+      sceneId: 99,
+      time: 't',
+      kind: 'pull',
+      note: '',
+      fields: [{ label: '处理流程', text: 'x' }],
+    }),
+    'utf8',
+  );
+
+  const asGlobal = await server.call(1, 'huru_push', { file: globalFile });
+  assert.equal(asGlobal.ok, true, JSON.stringify(asGlobal));
+  assert.equal(asGlobal.target, 'global');
+  assert.ok(calls.some((call) => call.method === 'write_global'));
+
+  const withScene = await server.call(2, 'huru_push', { scene: '门店信息查询', file: globalFile });
+  assert.equal(withScene.ok, false);
+  assert.match(withScene.error, /全局配置的快照/);
+
+  const toGlobal = await server.call(3, 'huru_push', { target: 'global', file: sceneFile });
+  assert.equal(toGlobal.ok, false);
+  assert.match(toGlobal.error, /不能写全局配置/);
+
+  const badTarget = await server.call(4, 'huru_push', { target: 'robot', fields: { 处理流程: 'x' } });
+  assert.equal(badTarget.ok, false);
+  assert.match(badTarget.error, /不认识的 target/);
 });

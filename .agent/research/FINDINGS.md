@@ -85,3 +85,36 @@
   - `count-encode-catalog.txt`：计数公式、变量 id 提取、变量目录接口的调用参数
   - `parse-serialize.txt`：值字符串与编辑器内容的互转
 - `assets/2026-12-05-write-path-tests/`：在真实页面上跑过的写入 / 还原测试脚本（通过 CDP 执行，只读 + 可还原，未点保存）
+
+## 标签 / 列表类字段（2026-12-07）
+
+目标：让 MCP 也能改「完成条件」「场景红线」「转人工条件」和全局配置「对话基线」里的「全局红线」——页面上都是「先输入、再点添加」的标签控件。
+
+页面脚本在 `https://res.qiyukf.net/web-deepvox/js/`：`23.*.chunk.js` 是 agentbot 配置页，`app.*.js` 里有接口定义，`common.*.chunk.js` 里有公共的长度规则和发布前检查。相关片段见 `assets/2026-12-07-page-source/tag-list-fields.txt`。
+
+### 结论
+
+| # | 结论 | 置信度 | 证据 |
+|---|------|--------|------|
+| 15 | 数据上都是普通数组：`completionConfig.criteria`（完成条件）、`promptConfig.redLines`（场景红线）、`roleAndStyle.globalRedLines`（全局红线）是字符串数组；`completionConfig.handoffRuleGroups` 是最多 5 组的数组，每组 `{ transferType, transferTargetId, conditions: 字符串[] }` | 高 | 页面脚本里的读取规整 `lp`、保存规整 `lg`、保存体 `ly` |
+| 16 | 列表项用的就是「处理流程」那个富文本编辑器（Quill + 变量，计数 `$M`），变量、`{{名称}}` 互转、字数规则与现有 14 个字段一致。实测完成条件一行的 id 是 `completionConfig_criteria_0`（antd 的 `name.join('_')`）；嵌套列表同理是 `completionConfig_handoffRuleGroups_0_conditions_0` | 高（完成条件实测；嵌套 id 按同一规则推得，全局表单里已有 `roleAndStyle_bridge_strategy_fixedGroups_0_phrases_0`） | `huru_scan` 实测 |
+| 17 | 红线（全局 / 场景）是同一个自定义标签组件：每条是一个**只读**编辑器 + 编辑 / 删除图标，另有一个隐藏 input 存表单值；底部是「输入框 + 添加」。值在组件本地 state 和 antd Form 之间来回：添加走 `Form.List.add(去空格后的值)`，编辑走 `form.setFieldValue(路径, [...])`，删除走 `Form.List.remove(下标)`。只读编辑器和添加输入框都**没有 id** | 高 | 页面脚本 `tr`（全局）/ `lE`（场景）；真实页面核对 |
+| 18 | 规则：红线最多 6 条、每条 ≤ 30 字（去首尾空格、不能为空）；完成条件至少 1 条、页面最多给 6 条、每条 ≤ 40 字；转人工最多 5 组、每组 1 ~ 10 条、每条 ≤ 40 字，组内 `transferType` 必须是 0 客服 / 1 客服组 / 2 默认路由 / 3 IVR / 10 默认全局，选客服 / 客服组 / IVR 时必须给 `transferTargetId`。发布前检查也按这些规则校验（完成条件不能为空等） | 高 | 页面脚本；`common.*.chunk.js` 模块 97572 |
+| 19 | 后端接口现成：场景 `scene/detail` + `scene/save`（现有跨场景读写已在用）；全局 `GET config/global/detail?robotId=` + `POST config/global/save`（整份配置 + `robotId` + `rowVersion`）。所以「跨场景 / 全局」改这些字段不需要碰 DOM | 高（接口路径来自页面脚本；全局保存未实测） | `app.*.js` 模块 88258 |
+| 20 | 当前页面（表单）写入建议走 antd Form 实例（`setFieldValue` 整组替换），而不是模拟点击「添加」：Form 实例能从 Form 组件的 fiber 上拿到（`memoizedProps.form`）。**未实测**，实现时先验证 | 中 | rc-field-form `List` 的行为；待验证 |
+| 21 | 意图调教（全局配置 → 高级配置 → 意图调教）也能加：`intentExamples.examples` 是对象数组，每条 `{ input, intent, reason }`。`input` 用户输入必填、≤ 100 字；`intent` 命中场景必填，值是场景 id（页面是下拉框，选项是现有场景，场景被删会报错）；`reason` 原因 ≤ 100 字，表单不拦必填，但发布前检查要求三条都非空。最多 10 条，可以 0 条。走 `global/detail` + `global/save`，和全局红线同一对接口 | 高（页面脚本；2026-12-07 真实页面写入验证通过） | 页面脚本 `tn` 里的意图调教页签；`common.*.chunk.js` 模块 97572 |
+| 22 | 后端保存场景时要求入口意图、场景目标、完成条件、处理流程四项都非空，否则返回 `code 1010`「场景配置不完整：入口意图(entryIntentDesc)、…」并列出缺哪几项。新建的空场景只写列表类字段会被拒 | 高（2026-12-07 在新建的空场景上实测） | 真实页面写入测试 |
+
+### 页面上的实际样子（2026-12-07，机器人 10312）
+
+- 完成条件：场景「机型推荐」1 条，`completionConfig_criteria_0`，21 字；下方是「添加完成条件」按钮。
+- 场景红线：「机型推荐」0 条；「区域商务经理电话播报」1 条（只读编辑器 + 编辑 / 删除图标）。添加行的占位文字是「填写本场景特有的禁止事项或风险边界；支持通过输入"/"方式引用变量」，计数 `0/30`。
+- 转人工条件：两个场景都是「共 0 个条件组」，只有「添加条件组」按钮。
+- 全局红线：全局配置 → 高级配置 → 对话基线，3 条（每条 16 字）。
+- 意图调教：全局配置 → 高级配置 → 意图调教，现有 1 条示例（用户输入 5 字、原因 34 字；命中场景的值在下拉框里，`huru_scan` 读不到）。
+
+### 待验证
+
+- [x] `scene/save`、`global/save` 对这些数组字段是否原样接受：2026-12-07 在真实页面上验证通过（机器人 10312 的「测试1」场景和全局配置）。列表项里的变量按页面的标记格式存（`﻿${id}﻿`），转人工条件组里的 `transferTargetId: null` 会被后端省掉。
+- [ ] ~~`form.setFieldValue` 写当前页面~~：不做了。`Form.List` 的 `add` / `remove` 外部拿不到，红线的标签是没有 id 的只读编辑器；标签类字段只走接口（见 `memory/decisions.md` 2026-12-07）。
+- [ ] ~~嵌套 id 的实测~~：不需要了，写入不依赖 DOM id。

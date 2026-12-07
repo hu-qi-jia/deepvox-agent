@@ -73,6 +73,53 @@ test('给了字段名清单时，正文里的 ## 标题不会被当成新字段'
   assert.equal(parsed.fields['处理流程话术'], undefined);
 });
 
+test('正文里的 ## 标题和字段小节重名时不会截断正文', async () => {
+  const { buildDoc, parseDoc } = await load();
+  const labels = ['场景名称', '场景知识', '处理流程', '完成条件'];
+  const knowledge = '## 完成条件\n1. 已确认用户没有其他问题\n\n## 场景知识库\n内容\n\n### [S01]\n话术1：你好';
+  const doc = buildDoc({
+    robot: '10312',
+    scene: '测试一',
+    sceneId: 1,
+    time: 't',
+    kind: 'pull',
+    note: '',
+    labels,
+    fields: [
+      { label: '场景知识', text: knowledge },
+      { label: '完成条件', text: '真正的完成条件' },
+    ],
+  });
+  const parsed = parseDoc(doc, labels);
+  assert.equal(parsed.fields['场景知识'], knowledge, '正文里的「## 完成条件」不应该把场景知识截断');
+  assert.equal(parsed.fields['完成条件'], '真正的完成条件');
+  // 只转义重名的那一行；### 和不重名的 ## 标题原样写
+  const zwsp = String.fromCharCode(0x200b);
+  assert.equal(doc.split(zwsp).length - 1, 1);
+  assert.ok(doc.includes('### [S01]'));
+  assert.ok(doc.includes('## 场景知识库'));
+  // 再生成一次不叠加转义
+  const again = buildDoc({
+    robot: '10312',
+    scene: '测试一',
+    sceneId: 1,
+    time: 't',
+    kind: 'pull',
+    note: '',
+    labels,
+    fields: [{ label: '场景知识', text: parsed.fields['场景知识'] }],
+  });
+  assert.equal(parseDoc(again, labels).fields['场景知识'], knowledge);
+});
+
+test('不传字段名清单时正文原样写，不加转义', async () => {
+  const { buildDoc } = await load();
+  const text = '## 完成条件\n1. 已确认\n\n### 步骤1';
+  const doc = buildDoc({ robot: '1', scene: 'S', sceneId: 1, time: 't', kind: 'pull', note: '', fields: [{ label: '场景知识', text }] });
+  assert.ok(doc.includes(text));
+  assert.equal(doc.includes(String.fromCharCode(0x200b)), false);
+});
+
 test('场景名里的非法文件名字符会被替换', async () => {
   const { sanitizeSegment, versionDir } = await load();
   assert.equal(sanitizeSegment('门店/信息:查询'), '门店_信息_查询');
