@@ -105,11 +105,33 @@ function sameFields(previous, next) {
   const a = previous || {};
   const b = next || {};
   const clean = (value) => String(value || '').replace(/\s+$/, '');
-  const labels = new Set([...Object.keys(a), ...Object.keys(b)]);
-  for (const label of labels) {
+  // 只比这一版里有的字段：按字段拉取的快照是完整快照的子集
+  for (const label of Object.keys(b)) {
     if (clean(a[label]) !== clean(b[label])) return false;
   }
   return true;
+}
+
+/**
+ * 按字段拉取：把用户给的字段名（中文名或 id）解析成字段标签。
+ * 不传或空数组表示全部。resolve 决定认哪些字段（场景接口 / 全局接口）。
+ * @returns {{ labels: string[] | null } | { error: string }}
+ */
+function pickLabels(wanted, resolve) {
+  if (!Array.isArray(wanted) || !wanted.length) return { labels: null };
+  const labels = [];
+  const unknown = [];
+  for (const raw of wanted) {
+    const key = String(raw === null || raw === undefined ? '' : raw).trim();
+    const field = key ? resolve(key) : null;
+    if (!field) {
+      unknown.push(key || String(raw));
+      continue;
+    }
+    if (!labels.includes(field.label)) labels.push(field.label);
+  }
+  if (unknown.length) return { error: `不认识的字段：${unknown.join('、')}` };
+  return { labels };
 }
 
 function sceneMeta(page) {
@@ -257,8 +279,23 @@ function localSnapshot(scene, robot) {
     return { error: `本地有 ${owners.length} 个机器人都存了「${scene}」：${owners.join('、')}。请传 robot 指定。` };
   }
   const dir = path.join(HOME, owners[0], sceneDir);
-  const latest = latestVersion(dir, KNOWN_LABELS);
-  if (!latest) return { error: `本地没有「${scene}」的快照（${dir}）。先切回 live 拉一版。` };
+  const docs = fs
+    .readdirSync(dir)
+    .filter((name) => name.endsWith('.md'))
+    .sort()
+    .map((name) => {
+      const file = path.join(dir, name);
+      try {
+        return { name, path: file, ...parseDoc(fs.readFileSync(file, 'utf8'), KNOWN_LABELS) };
+      } catch (error) {
+        return null;
+      }
+    })
+    .filter(Boolean);
+  if (!docs.length) return { error: `本地没有「${scene}」的快照（${dir}）。先切回 live 拉一版。` };
+  // 优先用最新的全量快照；只有按字段摘出来的小快照时退回最新的一版
+  const full = docs.filter((doc) => !doc.meta.fields);
+  const latest = full.length ? full[full.length - 1] : docs[docs.length - 1];
   return { robotId: owners[0], latest };
 }
 
@@ -281,6 +318,42 @@ async function pullLocal(args) {
   const found = localSnapshot(scene, args.robot);
   if (found.error) return { ok: false, error: found.error };
   const { latest } = found;
+  const isGlobal = scene === '全局配置' && !latest.meta.sceneId;
+  const picked = pickLabels(args.fields, isGlobal ? resolveGlobalApi : resolveSceneApi);
+  if (picked.error) return { ok: false, error: picked.error };
+
+  if (picked.labels) {
+    // 按字段拉取：从本地最新快照里摘出这些字段，另存一版小快照（不读页面）
+    const date = new Date();
+    const fields = picked.labels.map((label) => ({ label, text: latest.fields[label] || '' }));
+    const doc = buildDoc({
+      robot: found.robotId,
+      scene,
+      sceneId: latest.meta.sceneId || null,
+      time: isoLocal(date),
+      kind: 'pull',
+      note: `本地快照摘出（只含：${picked.labels.join('、')}）`,
+      fields,
+      labels: KNOWN_LABELS,
+      only: picked.labels,
+    });
+    const file = writeVersion(path.dirname(latest.path), date, doc);
+    return {
+      ok: true,
+      source: 'local',
+      readMode: 'local',
+      unchanged: false,
+      path: file,
+      ...(args.includeText ? { content: doc } : {}),
+      robotId: found.robotId,
+      scene,
+      sceneId: latest.meta.sceneId || null,
+      target: isGlobal ? 'global' : 'scene',
+      fields: summarize(fields.map((item) => ({ label: item.label, available: true, count: item.text.length, max: null, hidden: false }))),
+      note: `本地模式：从本地最新快照里摘出这些字段（${picked.labels.join('、')}），没有读页面。huru_push 传这个文件时只写这些字段。`,
+    };
+  }
+
   const fields = Object.keys(latest.fields).map((label) => ({
     label,
     available: true,
@@ -298,7 +371,7 @@ async function pullLocal(args) {
     robotId: found.robotId,
     scene,
     sceneId: latest.meta.sceneId || null,
-    target: scene === '全局配置' && !latest.meta.sceneId ? 'global' : 'scene',
+    target: isGlobal ? 'global' : 'scene',
     fields: summarize(fields),
     note: `本地模式：没有读页面，这是本地最新的一版快照（${latest.meta.time || latest.name}）。要读服务器上的最新内容，用 huru_mode 切回 live。`,
   };
@@ -355,8 +428,23 @@ async function toolPull(args) {
     note = '已存成一版。修改这个文件后，用 huru_push 传文件路径即可写回页面；文件里带完成条件 / 红线 / 转人工条件 / 意图调教时整批改走接口，写完请刷新页面。';
   }
 
+  // 按字段拉取：快照里只写指定的字段（推送时也只写这些）
+  const picked = pickLabels(args.fields, page.target === 'global' ? resolveGlobalApi : resolveSceneApi);
+  if (picked.error) return { ok: false, error: picked.error };
+  if (picked.labels) {
+    const missing = picked.labels.filter((label) => !page.fields.some((field) => field.label === label));
+    if (missing.length) return { ok: false, error: `页面上没有这些字段：${missing.join('、')}` };
+    page.fields = page.fields.filter((field) => picked.labels.includes(field.label));
+  }
+  const only = picked.labels;
+
   const date = new Date();
-  const versionNote = typeof args.note === 'string' && args.note.trim() ? args.note.trim() : '拉取页面当前内容';
+  const versionNote =
+    typeof args.note === 'string' && args.note.trim()
+      ? args.note.trim()
+      : only
+        ? `拉取页面当前内容（只含：${only.join('、')}）`
+        : '拉取页面当前内容';
   const dir = versionDir(HOME, page.robotId, page.sceneName);
   const fields = page.fields.map((field) => ({
     label: field.label,
@@ -366,7 +454,10 @@ async function toolPull(args) {
   for (const item of fields) next[item.label] = item.text;
 
   const previous = latestVersion(dir, KNOWN_LABELS);
-  if (previous && sameFields(previous.fields, next)) {
+  // 覆盖范围也要一样：全量对全量，按字段对同样的字段
+  const coverage = only ? only.join('、') : '';
+  const sameCoverage = previous ? (previous.meta.fields || '') === coverage : false;
+  if (previous && sameCoverage && sameFields(previous.fields, next)) {
     return {
       ok: true,
       unchanged: true,
@@ -387,6 +478,7 @@ async function toolPull(args) {
     note: versionNote,
     fields,
     labels: KNOWN_LABELS,
+    only,
   });
   const file = writeVersion(dir, date, doc);
 
@@ -398,7 +490,7 @@ async function toolPull(args) {
     ...extra,
     fields: summarize(page.fields),
     ...(args.includeText ? { content: doc } : {}),
-    note,
+    note: only ? `${note}本版只含：${only.join('、')}；huru_push 传这个文件时只写这些字段。` : note,
   };
 }
 
@@ -739,7 +831,7 @@ const TOOLS = [
   {
     name: 'huru_pull',
     description:
-      '读取场景配置，存成一版 Markdown 快照，返回文件路径。日常用法：先 pull 拿到文件，再用编辑工具改这个文件。读取来源由读取开关决定（看 huru_status 的 readMode）：live 读页面 / 接口上的最新配置；local 只返回本地最新快照，不读页面，用 huru_mode 切换。',
+      '读取场景配置，存成一版 Markdown 快照，返回文件路径。日常用法：先 pull 拿到文件，再用编辑工具改这个文件。传 fields 只把指定的字段写进快照（省 Token，推送时也只写这些字段）；不传则拉全部。读取来源由读取开关决定（看 huru_status 的 readMode）：live 读页面 / 接口上的最新配置；local 只返回本地最新快照，不读页面，用 huru_mode 切换。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -751,6 +843,11 @@ const TOOLS = [
           type: 'string',
           enum: ['global'],
           description: '传 "global" 读全局配置（走页面接口，不用切到「全局配置」卡片）：22 个文本字段 + 全局红线 + 意图调教。',
+        },
+        fields: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '只拉这些字段（中文名或 id），快照里只写它们。不传则拉全部字段。',
         },
         robot: {
           type: 'string',

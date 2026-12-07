@@ -104,6 +104,7 @@ v3（Claude Code 直写）：
 - [ ] AC-22：仓库同时是 Codex 插件市场：`codex plugin marketplace add <仓库>` + `codex plugin add huru@deepvox-agent` 能安装；`codex mcp list` 显示 `huru`（Cwd 为插件缓存目录）；服务器从插件缓存启动，版本快照写到 `~/.huru/`；npm test 通过。
 - [ ] AC-23：标签 / 列表类字段经 MCP 读写。`huru_pull({ scene })` 的快照里有「完成条件」「场景红线」「转人工条件」，`huru_pull({ target: "global" })` 的快照里有「全局红线」「意图调教」和 22 个全局文本字段；`huru_push` 传 `scene` 或 `target: "global"` 能增、删、改这些条目，写入前按页面规则校验（完成条件 1 ~ 6 条、每条 ≤ 40 字；红线最多 6 条、每条 ≤ 30 字；转人工最多 5 组、每组 1 ~ 10 条、每条 ≤ 40 字，选客服 / 客服组 / IVR 时必须能解析出转接对象；意图调教最多 10 条、用户输入 / 命中场景 / 原因齐全且 ≤ 100 字），不合规整批拒绝；写完回读核对，前后各存一版快照；不带 `scene` 的 `huru_push` 只要含这些字段就整批改走接口，并在返回里提示刷新页面；`npm test` 通过。
 - [ ] AC-24：新建 / 删除场景经接口。`huru_create_scene` 在当前机器人下新建只有名称的空场景（名称必填、≤ 20 字、不能和现有场景重名），写完回读场景列表确认；`huru_delete_scene` 必须传 `confirm: true` 才删除，删除前自动把该场景的完整配置存一版本地快照（返回 `backup` 路径），删除后回读场景列表确认；接口返回「结果待核对」的业务码时以回读到的场景列表为准；页面不会自动刷新；`npm test` 通过。
+- [ ] AC-26：按字段拉取。`huru_pull` 传 `fields`（中文名或 id）时，快照里只写这些字段，元信息记一行 `fields:`；不认识的字段名直接报错；同样字段再拉一次、内容没变时不新建文件；按字段的快照推回去只写文件里有的字段；本地模式下从最新全量快照里摘出指定字段；推送后的完整快照策略不变；`npm test` 通过。
 - [ ] AC-25：读取来源开关与技能拆分。`huru_status` 返回 `readMode`（`live` / `local`）和规则说明；`huru_mode` 能查看和切换，配置存在 `.huru/config.json`；`local` 时 `huru_pull` 只返回本地最新快照、不调用扩展（没有快照时报可读错误，多个机器人都存了同名场景时可用 `robot` 指定），`huru_push` 仍然写服务器并在返回里标明；插件里是 `huru-read`、`huru-write`、`huru-scene`、`huru-mode` 四个技能，合并的 `huru` 技能已移除；`npm test` 通过。
 
 ## 技术约束

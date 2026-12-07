@@ -69,8 +69,9 @@ export function versionDir(home, robotId, sceneName) {
 /**
  * @param fields [{ label, text }]，顺序就是写入顺序
  * @param labels 字段名集合（可省）。给了之后，正文里和字段小节重名的 ## 标题会被转义。
+ * @param only 只含这些字段时（按字段拉取），在元信息里记一行 `fields:`，方便辨认这一版不是全量。
  */
-export function buildDoc({ robot, scene, sceneId, time, kind, note, fields, labels }) {
+export function buildDoc({ robot, scene, sceneId, time, kind, note, fields, labels, only }) {
   const list = Array.isArray(fields) ? fields : [];
   const known = labels ? new Set(labels) : null;
   const empty = list.filter((item) => !String(item.text || '').trim()).map((item) => item.label);
@@ -82,6 +83,7 @@ export function buildDoc({ robot, scene, sceneId, time, kind, note, fields, labe
     `time: ${time || ''}`,
     `kind: ${kind || ''}`,
     `note: ${note || ''}`,
+    ...(Array.isArray(only) && only.length ? [`fields: ${only.join('、')}`] : []),
     `empty: ${empty.join('、')}`,
     '---',
     '',

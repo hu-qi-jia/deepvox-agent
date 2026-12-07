@@ -8,7 +8,7 @@
       "name": "huru",
       "source": "./plugins/huru",
       "description": "呼入机器人插件：读取 / 修改 / 建删场景 / 读取开关四个技能 + 本地 MCP 直读直写场景字段",
-      "version": "0.1.13"
+      "version": "0.1.14"
     }
   ]
 }

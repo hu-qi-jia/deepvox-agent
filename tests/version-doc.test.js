@@ -152,3 +152,24 @@ test('latestVersion：空目录返回 null', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'huru-version-empty-'));
   assert.equal(latestVersion(path.join(home, 'none')), null);
 });
+
+test('按字段拉取的快照在元信息里记一行 fields，解析后能读回来', async () => {
+  const { buildDoc, parseDoc } = await load();
+  const doc = buildDoc({
+    robot: '1',
+    scene: 'S',
+    sceneId: 1,
+    time: 't',
+    kind: 'pull',
+    note: '拉取页面当前内容（只含：处理流程）',
+    only: ['处理流程'],
+    fields: [{ label: '处理流程', text: '步骤1' }],
+  });
+  assert.match(doc, /^fields: 处理流程$/m);
+  const parsed = parseDoc(doc, ['处理流程']);
+  assert.equal(parsed.meta.fields, '处理流程');
+  assert.equal(parsed.fields['处理流程'], '步骤1');
+
+  const full = buildDoc({ robot: '1', scene: 'S', sceneId: 1, time: 't', kind: 'pull', note: '', fields: [{ label: '处理流程', text: '步骤1' }] });
+  assert.doesNotMatch(full, /^fields:/m);
+});

@@ -800,3 +800,79 @@ test('MCP 服务器：读取开关切到 local 后只读本地快照，不碰页
   const after = await server.call(10, 'huru_status');
   assert.equal(after.readMode, 'live');
 });
+
+test('MCP 服务器：huru_pull 传 fields 只把指定字段写进快照，推送时也只写这些', async (t) => {
+  const started = await startServer();
+  cleanup(t, started);
+  const { server, calls } = started;
+
+  const partial = await server.call(1, 'huru_pull', { fields: ['处理流程'] });
+  assert.equal(partial.ok, true, JSON.stringify(partial));
+  assert.equal(partial.fields.length, 1);
+  const doc = fs.readFileSync(partial.path, 'utf8');
+  assert.match(doc, /^fields: 处理流程$/m);
+  assert.match(doc, /## 处理流程/);
+  assert.doesNotMatch(doc, /## 场景名称/);
+  assert.doesNotMatch(doc, /## 完成条件/);
+
+  // 同样的字段再拉一次：内容没变，不新建
+  const again = await server.call(2, 'huru_pull', { fields: ['处理流程'] });
+  assert.equal(again.unchanged, true);
+  assert.equal(again.path, partial.path);
+
+  // 换一组字段：范围不同，要新建
+  const other = await server.call(3, 'huru_pull', { fields: ['场景名称', '完成条件'] });
+  assert.equal(other.ok, true, JSON.stringify(other));
+  assert.notEqual(other.path, partial.path);
+  const otherDoc = fs.readFileSync(other.path, 'utf8');
+  assert.match(otherDoc, /^fields: 场景名称、完成条件$/m);
+  assert.match(otherDoc, /## 场景名称/);
+  assert.match(otherDoc, /## 完成条件/);
+  assert.doesNotMatch(otherDoc, /## 处理流程/);
+
+  // 不认识的字段名直接报错
+  const unknown = await server.call(4, 'huru_pull', { fields: ['不存在的字段'] });
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.error, /不认识的字段：不存在的字段/);
+
+  // 全量拉取：和按字段的版本覆盖范围不同，要新建，而且不带 fields 行
+  const full = await server.call(5, 'huru_pull', {});
+  assert.equal(full.ok, true, JSON.stringify(full));
+  assert.equal(full.unchanged, false);
+  assert.doesNotMatch(fs.readFileSync(full.path, 'utf8'), /^fields:/m);
+
+  // 按字段的快照推回去：只写文件里有的字段
+  const pushed = await server.call(6, 'huru_push', { file: partial.path });
+  assert.equal(pushed.ok, true, JSON.stringify(pushed));
+  const write = calls.find((call) => call.method === 'write_fields');
+  assert.deepEqual(write.params.fields.map((item) => item.key), ['处理流程']);
+});
+
+test('MCP 服务器：本地模式按字段拉取，从最新全量快照里摘出指定字段', async (t) => {
+  const started = await startServer();
+  cleanup(t, started);
+  const { server, calls } = started;
+
+  const live = await server.call(1, 'huru_pull', { scene: '另一个场景' });
+  assert.equal(live.ok, true, JSON.stringify(live));
+  await server.call(2, 'huru_mode', { read: 'local' });
+
+  const callCount = calls.length;
+  const partial = await server.call(3, 'huru_pull', { scene: '另一个场景', fields: ['场景名称'] });
+  assert.equal(partial.ok, true, JSON.stringify(partial));
+  assert.equal(partial.source, 'local');
+  assert.equal(calls.length, callCount, '本地模式不应该调用扩展');
+  const doc = fs.readFileSync(partial.path, 'utf8');
+  assert.match(doc, /^fields: 场景名称$/m);
+  assert.match(doc, /## 场景名称/);
+  assert.doesNotMatch(doc, /## 完成条件/);
+
+  // 再摘一次：从全量快照里摘，不会因为上一版是小快照而丢字段
+  const other = await server.call(4, 'huru_pull', { scene: '另一个场景', fields: ['完成条件'] });
+  assert.equal(other.ok, true, JSON.stringify(other));
+  assert.match(fs.readFileSync(other.path, 'utf8'), /## 完成条件/);
+
+  const unknown = await server.call(5, 'huru_pull', { scene: '另一个场景', fields: ['不存在的字段'] });
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.error, /不认识的字段/);
+});
