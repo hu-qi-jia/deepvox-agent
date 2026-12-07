@@ -490,7 +490,26 @@ test('write_scene：超限整批拒绝，不发保存请求', async () => {
   });
   assert.equal(result.ok, false);
   assert.match(result.error, /501\/500/);
+  assert.match(result.error, /整批未写入/);
   assert.equal(api.posts.length, 0);
+});
+
+test('write_scene：正例 / 反例按 500 校验，471 / 468 字能写入', async () => {
+  const api = sceneApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const examples = '正'.repeat(471);
+  const antiExamples = '反'.repeat(468);
+  const result = await tools.call('write_scene', {
+    scene: '机型推荐',
+    fields: [
+      { key: '正例', text: examples },
+      { key: '反例', text: antiExamples },
+    ],
+  });
+  assert.equal(result.ok, true);
+  assert.equal(api.posts.length, 1);
+  assert.equal(api.posts[0].body.promptConfig.operatorExamples, examples);
+  assert.equal(api.posts[0].body.promptConfig.operatorAntiExamples, antiExamples);
 });
 
 test('write_scene：保存接口返回 code 非 0 时报错', async () => {

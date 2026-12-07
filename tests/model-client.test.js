@@ -76,23 +76,16 @@ test('拼请求：地址、方法、请求头、消息体', () => {
     messages,
     stream: false,
     temperature: 0,
-    reasoning_effort: 'low',
+    thinking: { type: 'disabled' },
+    reasoning_effort: 'none',
   });
 });
 
-test('思考强度：默认最低档，medium / high 直接发 reasoning_effort', () => {
-  const body = (effort) => JSON.parse(client.buildChatRequest({ ...MODEL, effort }, [{ role: 'user', content: 'x' }]).init.body);
-  assert.equal(body('low').reasoning_effort, 'low');
-  assert.equal(body('medium').reasoning_effort, 'medium');
-  assert.equal(body('high').reasoning_effort, 'high');
-  assert.equal(body(undefined).reasoning_effort, 'low');
-  assert.equal(body('ultra').reasoning_effort, 'low');
-});
-
-test('思考强度关闭：按 DeepSeek 的写法关掉思考', () => {
-  const parsed = JSON.parse(client.buildChatRequest({ ...MODEL, effort: 'off' }, [{ role: 'user', content: 'x' }]).init.body);
-  assert.deepEqual(parsed.thinking, { type: 'disabled' });
-  assert.equal(parsed.reasoning_effort, 'none');
+test('固定不思考：不管模型配置里带什么，都按 DeepSeek 的写法关掉思考', () => {
+  const body = (extra) => JSON.parse(client.buildChatRequest({ ...MODEL, ...extra }, [{ role: 'user', content: 'x' }]).init.body);
+  assert.deepEqual(body({ effort: 'low' }).thinking, { type: 'disabled' });
+  assert.equal(body({ effort: 'high' }).reasoning_effort, 'none');
+  assert.equal(body({}).reasoning_effort, 'none');
 });
 
 test('拼请求：API Key 两端的空白去掉', () => {

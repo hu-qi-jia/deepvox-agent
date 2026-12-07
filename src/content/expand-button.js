@@ -120,7 +120,7 @@
     const clearTimer = (env && env.clearTimeout) || clearTimeout;
 
     const hosts = new Map(); // 字段 id -> 宿主元素
-    let config = { enabled: false, fields: [] };
+    let config = { fields: [] };
     let observer = null;
     let timer = null;
 
@@ -134,7 +134,7 @@
     /** 把页面上的按钮对齐到当前配置和页面状态。 */
     function sync() {
       timer = null;
-      const wanted = config.enabled ? config.fields : [];
+      const wanted = config.fields;
 
       for (const id of [...hosts.keys()]) {
         if (!wanted.includes(id)) removeHost(id);
@@ -174,7 +174,6 @@
 
     function setConfig(next) {
       config = {
-        enabled: !!(next && next.enabled),
         fields: next && Array.isArray(next.fields) ? next.fields.slice() : [],
       };
       sync();

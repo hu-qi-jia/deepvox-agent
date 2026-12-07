@@ -14,14 +14,15 @@
   const fieldIo = PromptFieldIo.createFieldIo(document); // 弹窗用它读写字段
   let current = PromptConfig.DEFAULT_CONFIG;
 
-  const describe = (config) => `功能${config.enabled ? '开' : '关'}，字段 ${config.fields.length} 个`;
+  const describe = (config) => `字段 ${config.fields.length} 个`;
 
   // 展开按钮和弹窗初始化失败不应该连累配置读取和诊断，所以单独兜住。
   let buttons = null;
   let modal = null;
   try {
     buttons = PromptExpandButtons.createExpandButtons(document);
-    modal = PromptModal.createModal(document, { fieldIo, getUseModel: () => current.useModel });
+    // 一键结构化固定走模型（原来配置页的开关已删除）。
+    modal = PromptModal.createModal(document, { fieldIo, getUseModel: () => true });
     document.addEventListener(PromptExpandButtons.EXPAND_EVENT, (event) => {
       if (modal) modal.open(event.detail.id);
     });

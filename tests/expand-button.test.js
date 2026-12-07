@@ -51,7 +51,7 @@ function setup({ knowledgeVisible = true } = {}) {
   const flow = addField(doc, FLOW, { kind: 'rich' });
   const knowledge = addField(doc, KNOWLEDGE, { kind: 'textarea', visible: knowledgeVisible });
   const buttons = createExpandButtons(doc);
-  buttons.setConfig({ enabled: true, fields: [FLOW, KNOWLEDGE] });
+  buttons.setConfig({ fields: [FLOW, KNOWLEDGE] });
   return { doc, flow, knowledge, buttons };
 }
 
@@ -109,20 +109,20 @@ test('面板折叠后按钮移除', () => {
 test('白名单增删字段，按钮跟着增删', () => {
   const { doc, buttons } = setup();
 
-  buttons.setConfig({ enabled: true, fields: [FLOW] });
+  buttons.setConfig({ fields: [FLOW] });
   assert.deepEqual(hostsIn(doc.body).map((h) => h.getAttribute('data-prompt-kit-field')), [FLOW]);
 
-  buttons.setConfig({ enabled: true, fields: [FLOW, KNOWLEDGE] });
+  buttons.setConfig({ fields: [FLOW, KNOWLEDGE] });
   assert.equal(hostsIn(doc.body).length, 2);
 });
 
-test('关闭功能后所有按钮移除，重新打开后恢复', () => {
+test('清空字段白名单后所有按钮移除，重新加上后恢复', () => {
   const { doc, buttons } = setup();
 
-  buttons.setConfig({ enabled: false, fields: [FLOW, KNOWLEDGE] });
+  buttons.setConfig({ fields: [] });
   assert.equal(hostsIn(doc.body).length, 0);
 
-  buttons.setConfig({ enabled: true, fields: [FLOW, KNOWLEDGE] });
+  buttons.setConfig({ fields: [FLOW, KNOWLEDGE] });
   assert.equal(hostsIn(doc.body).length, 2);
 });
 
@@ -154,7 +154,7 @@ test('没有标签行的字段：按钮挂到控件区最前面', () => {
   const doc = createFakeDoc();
   const field = addField(doc, 'some_field', { kind: 'textarea', withLabel: false });
   const buttons = createExpandButtons(doc);
-  buttons.setConfig({ enabled: true, fields: ['some_field'] });
+  buttons.setConfig({ fields: ['some_field'] });
 
   assert.equal(field.content.children[0].className, HOST_CLASS);
   assert.equal(field.content.children[1], field.control);
@@ -215,7 +215,7 @@ test('start：监听页面变化，防抖后对齐；destroy：断开监听并�
   };
 
   const buttons = createExpandButtons(doc, env);
-  buttons.setConfig({ enabled: true, fields: [FLOW] });
+  buttons.setConfig({ fields: [FLOW] });
   buttons.start();
 
   assert.equal(observeArgs.target, doc.body);
@@ -272,7 +272,7 @@ test('destroy：尚未到期的对齐被取消', () => {
   };
 
   const buttons = createExpandButtons(doc, env);
-  buttons.setConfig({ enabled: true, fields: [FLOW] });
+  buttons.setConfig({ fields: [FLOW] });
   buttons.start();
 
   flow.labelCol.children[1].remove();

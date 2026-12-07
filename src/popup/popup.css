@@ -342,11 +342,6 @@ h1 {
   white-space: nowrap;
 }
 
-/* 模型配置：开关关闭时把下面的三要素收起来 */
-.model-fields[hidden] {
-  display: none;
-}
-
 /* 模型配置：标签在上、输入框在下 */
 .row-stack {
   flex-direction: column;

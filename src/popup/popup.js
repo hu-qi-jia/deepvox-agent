@@ -1,7 +1,7 @@
-// 配置页逻辑：功能开关、要展开的字段、模型配置。
+// 配置页逻辑：要展开的字段、模型配置。
 //
 // 约定：
-// - 开关和字段改动即时保存到 chrome.storage.local，没有「未保存」状态
+// - 字段改动即时保存到 chrome.storage.local，没有「未保存」状态
 // - 模型配置要点「保存并授权」才落盘：申请接口域名的主机权限必须在点击的同一个手势里发起
 // - 页面上的内容一律用 textContent 写入，不拼 HTML
 // - 模型请求一律交给后台（src/background.js），配置页不直接发请求
@@ -14,29 +14,15 @@
   const { KNOWN_FIELDS, fieldLabel } = PromptFields;
   const client = PromptModelClient;
 
-  const EFFORT_OPTIONS = [
-    ['off', '关闭（最快）'],
-    ['low', '最低（默认）'],
-    ['medium', '中'],
-    ['high', '高'],
-  ];
-
   const $ = (id) => document.getElementById(id);
   const els = {
-    enabled: $('enabled'),
     select: $('field-select'),
     selectButton: $('field-select-button'),
     selectValue: $('field-select-value'),
     selectMenu: $('field-select-menu'),
-    modelUse: $('model-use'),
-    modelFields: $('model-fields'),
     modelBaseUrl: $('model-base-url'),
     modelApiKey: $('model-api-key'),
     modelName: $('model-name'),
-    effortSelect: $('effort-select'),
-    effortButton: $('effort-select-button'),
-    effortValue: $('effort-select-value'),
-    effortMenu: $('effort-select-menu'),
     modelSave: $('model-save'),
     modelTest: $('model-test'),
     modelClear: $('model-clear'),
@@ -47,8 +33,6 @@
 
   let config = null;
   let statusTimer = null;
-  // 思考强度的当前值：选完立即保存，但不重渲染模型表单（避免覆盖还没保存的接口地址 / Key）。
-  let effortValue = 'low';
 
   function el(tagName, className, text) {
     const node = document.createElement(tagName);
@@ -67,7 +51,7 @@
     }, 1600);
   }
 
-  // ---- 通用下拉（字段白名单、思考强度共用） ----
+  // ---- 字段白名单下拉（多选） ----
 
   /**
    * 把一组「按钮 + 菜单」绑成下拉：点按钮开合，点外面或按 Esc 关闭。
@@ -126,7 +110,8 @@
     }
 
     function onDocumentMouseDown(event) {
-      if (root.contains(event.target)) return;
+      // 菜单挂到了 body 下，不在 root 里面；两处都要判，否则点选项会先被当成「点外面」关掉。
+      if (root.contains(event.target) || menu.contains(event.target)) return;
       close();
     }
 
@@ -184,53 +169,10 @@
 
   // ---- 模型配置 ----
 
-  function effortLabel(value) {
-    const found = EFFORT_OPTIONS.find(([key]) => key === value);
-    return found ? found[1] : value;
-  }
-
-  function renderEffortMenu() {
-    els.effortValue.textContent = effortLabel(effortValue);
-    els.effortMenu.textContent = '';
-    for (const [value, label] of EFFORT_OPTIONS) {
-      const option = el('button', 'select-option');
-      option.type = 'button';
-      option.setAttribute('role', 'option');
-      option.setAttribute('aria-selected', value === effortValue ? 'true' : 'false');
-      option.appendChild(el('span', 'select-check', '✓'));
-      option.appendChild(el('span', 'select-name', label));
-      option.addEventListener('click', () => chooseEffort(value));
-      els.effortMenu.appendChild(option);
-    }
-  }
-
-  async function chooseEffort(value) {
-    effortMenu.close();
-    const previous = config.model.effort;
-    effortValue = value;
-    renderEffortMenu();
-
-    // 思考强度单独即时保存；不调 render()，免得把表单里还没保存的接口地址 / Key 覆盖掉。
-    try {
-      config = await getStore().save({ model: { effort: value } });
-      flash('已保存');
-    } catch (error) {
-      effortValue = previous;
-      renderEffortMenu();
-      flash('保存失败', true);
-      console.error('[呼入机器人助手] 保存思考强度失败：', error);
-    }
-  }
-
   function renderModel() {
-    els.modelUse.checked = config.useModel;
-    els.modelFields.hidden = !config.useModel;
-    if (!config.useModel) els.modelStatus.hidden = true;
     els.modelBaseUrl.value = config.model.baseUrl;
     els.modelApiKey.value = config.model.apiKey;
     els.modelName.value = config.model.model;
-    effortValue = config.model.effort;
-    renderEffortMenu();
   }
 
   function readModelForm() {
@@ -238,7 +180,6 @@
       baseUrl: els.modelBaseUrl.value.trim(),
       apiKey: els.modelApiKey.value.trim(),
       model: els.modelName.value.trim(),
-      effort: effortValue,
     };
   }
 
@@ -246,8 +187,7 @@
     const clean = (url) => url.trim().replace(/\/+$/, '');
     return clean(a.baseUrl) === clean(b.baseUrl)
       && a.apiKey.trim() === b.apiKey.trim()
-      && a.model.trim() === b.model.trim()
-      && a.effort === b.effort;
+      && a.model.trim() === b.model.trim();
   }
 
   /** kind: 'ok' | 'bad' | 'warn'，不传就是中性的说明。 */
@@ -375,7 +315,6 @@
   // ---- 公共 ----
 
   function render() {
-    els.enabled.checked = config.enabled;
     renderFields();
     renderModel();
   }
@@ -391,8 +330,8 @@
     }
   }
 
-  const fieldMenu = createMenu({ root: els.select, button: els.selectButton, menu: els.selectMenu });
-  const effortMenu = createMenu({ root: els.effortSelect, button: els.effortButton, menu: els.effortMenu });
+  // createMenu 自己绑按钮的开合。
+  createMenu({ root: els.select, button: els.selectButton, menu: els.selectMenu });
 
   (async () => {
     config = await getStore().load();
@@ -400,10 +339,6 @@
     refreshMcp();
     setInterval(refreshMcp, 2000);
 
-    // createMenu 已经绑了按钮的开合，这里不用再绑。
-    void fieldMenu;
-    els.enabled.addEventListener('change', () => update({ enabled: els.enabled.checked }));
-    els.modelUse.addEventListener('change', () => update({ useModel: els.modelUse.checked }));
     els.modelSave.addEventListener('click', saveModel);
     els.modelTest.addEventListener('click', testModel);
     els.modelClear.addEventListener('click', clearModel);

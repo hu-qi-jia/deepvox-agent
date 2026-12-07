@@ -36,6 +36,8 @@ test('上限和页面表单规则一致', () => {
   assert.equal(max.promptConfig_systemPrompt, 20000);
   assert.equal(max.sceneName, 20);
   assert.equal(max.promptConfig_roleExtension, 50);
+  assert.equal(max.promptConfig_operatorExamples, 500);
+  assert.equal(max.promptConfig_operatorAntiExamples, 500);
   assert.equal(max.promptConfig_boundaryConditions, 500);
   assert.equal(max.promptConfig_dialoguePrinciples, 200);
   assert.equal(max.promptConfig_emotionGuide, 150);

@@ -107,7 +107,8 @@ test('配置完整且已授权：按 OpenAI 兼容格式发请求并返回文字
   assert.equal(env.calls[0].init.headers.Authorization, 'Bearer sk-secret-key-123456');
   assert.ok(env.calls[0].init.signal instanceof AbortSignal);
   assert.deepEqual(JSON.parse(env.calls[0].init.body).messages, list);
-  assert.equal(JSON.parse(env.calls[0].init.body).reasoning_effort, 'low');
+  assert.equal(JSON.parse(env.calls[0].init.body).reasoning_effort, 'none');
+  assert.deepEqual(JSON.parse(env.calls[0].init.body).thinking, { type: 'disabled' });
 });
 
 test('读取配置时用存储里的值，而不是调用方传的', async () => {

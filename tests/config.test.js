@@ -34,31 +34,27 @@ function createFakeArea() {
   };
 }
 
-test('空存储读出默认值：功能开、两个字段、模型三要素为空', async () => {
+test('空存储读出默认值：两个字段、模型三要素为空', async () => {
   const store = createConfigStore(createFakeArea());
   assert.deepEqual(await store.load(), {
-    enabled: true,
     fields: ['promptConfig_processFlow', 'promptConfig_knowledge'],
-    useModel: false,
-    model: { baseUrl: '', apiKey: '', model: '', effort: 'low' },
+    model: { baseUrl: '', apiKey: '', model: '' },
   });
 });
 
 test('save 只改传入的项，其余保持不变', async () => {
   const store = createConfigStore(createFakeArea());
-  const saved = await store.save({ enabled: false });
-  assert.equal(saved.enabled, false);
-  assert.deepEqual(saved.fields, DEFAULT_CONFIG.fields.slice());
-  assert.deepEqual(saved.model, { baseUrl: '', apiKey: '', model: '', effort: 'low' });
+  const saved = await store.save({ fields: ['promptConfig_processFlow'] });
+  assert.deepEqual(saved.fields, ['promptConfig_processFlow']);
+  assert.deepEqual(saved.model, { baseUrl: '', apiKey: '', model: '' });
   assert.deepEqual(await store.load(), saved);
 });
 
-test('一键结构化默认本地排版，useModel 可以单独打开', async () => {
-  const store = createConfigStore(createFakeArea());
-  assert.equal((await store.load()).useModel, false);
-  assert.equal((await store.save({ useModel: true })).useModel, true);
-  assert.deepEqual((await store.load()).fields, ['promptConfig_processFlow', 'promptConfig_knowledge']);
-  assert.equal(normalizeConfig({ useModel: 'yes' }).useModel, false);
+test('已删除的开关和思考强度：旧存储里读出来直接忽略', () => {
+  const config = normalizeConfig({ enabled: false, useModel: false, model: { effort: 'high' } });
+  assert.equal('enabled' in config, false);
+  assert.equal('useModel' in config, false);
+  assert.equal('effort' in config.model, false);
 });
 
 test('save 模型时保留没传入的字段', async () => {
@@ -69,7 +65,6 @@ test('save 模型时保留没传入的字段', async () => {
     baseUrl: 'https://api.deepseek.com',
     apiKey: 'sk-test',
     model: 'deepseek-chat',
-    effort: 'low',
   });
 });
 
@@ -99,33 +94,18 @@ test('模型：baseUrl 去掉尾部斜杠，非字符串按空串', () => {
   const config = normalizeConfig({
     model: { baseUrl: ' https://api.deepseek.com// ', apiKey: 123, model: ' deepseek-chat ' },
   });
-  assert.deepEqual(config.model, { baseUrl: 'https://api.deepseek.com', apiKey: '', model: 'deepseek-chat', effort: 'low' });
-});
-
-test('思考强度：默认最低，可设成关闭 / 中 / 高，不认识的回落最低', () => {
-  assert.equal(DEFAULT_CONFIG.model.effort, 'low');
-  assert.equal(normalizeConfig({}).model.effort, 'low');
-  for (const effort of ['off', 'low', 'medium', 'high']) {
-    assert.equal(normalizeConfig({ model: { effort } }).model.effort, effort);
-  }
-  assert.equal(normalizeConfig({ model: { effort: 'ultra' } }).model.effort, 'low');
-});
-
-test('开关：非布尔值回落默认值', () => {
-  assert.equal(normalizeConfig({ enabled: 'no' }).enabled, true);
-  assert.equal(normalizeConfig({ enabled: false }).enabled, false);
+  assert.deepEqual(config.model, { baseUrl: 'https://api.deepseek.com', apiKey: '', model: 'deepseek-chat' });
 });
 
 test('mergeConfig：patch 里值为 undefined 的项不算覆盖', () => {
-  const current = { enabled: false, fields: ['a'], model: { baseUrl: 'https://x', apiKey: 'k', model: 'm' } };
-  const merged = mergeConfig(current, { enabled: undefined, model: { baseUrl: undefined } });
-  assert.equal(merged.enabled, false);
+  const current = { fields: ['a'], model: { baseUrl: 'https://x', apiKey: 'k', model: 'm' } };
+  const merged = mergeConfig(current, { fields: undefined, model: { baseUrl: undefined } });
   assert.deepEqual(merged.fields, ['a']);
   assert.equal(merged.model.baseUrl, 'https://x');
 });
 
 test('mergeConfig：不修改传入的对象', () => {
-  const current = { enabled: true, fields: ['a'], model: { baseUrl: '', apiKey: '', model: '' } };
+  const current = { fields: ['a'], model: { baseUrl: '', apiKey: '', model: '' } };
   const patch = { fields: ['b'] };
   mergeConfig(current, patch);
   assert.deepEqual(current.fields, ['a']);
@@ -143,7 +123,7 @@ test('onChange：保存后收到规整后的新配置，取消订阅后不再收
   assert.deepEqual(seen[0].fields, ['promptConfig_knowledge']);
 
   unsubscribe();
-  await store.save({ enabled: false });
+  await store.save({ model: { apiKey: 'k' } });
   assert.equal(seen.length, 1);
 });
 
@@ -158,7 +138,7 @@ test('onChange：别的键变化不触发回调', async () => {
 
 test('写入的存储键是 promptKit.config', async () => {
   const area = createFakeArea();
-  await createConfigStore(area).save({ enabled: false });
+  await createConfigStore(area).save({ fields: [] });
   assert.deepEqual(Object.keys(area.data), [STORAGE_KEY]);
 });
 

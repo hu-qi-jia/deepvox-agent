@@ -59,14 +59,9 @@
     return [{ role: 'user', content: '请只回复 OK，不要输出别的内容。' }];
   }
 
-  /**
-   * 思考强度：low / medium / high 用 reasoning_effort；off 按 DeepSeek 的写法关掉思考。
-   * 不认识的写法按最低档走。
-   */
-  function thinkingFields(effort) {
-    if (effort === 'off') return { thinking: { type: 'disabled' }, reasoning_effort: 'none' };
-    if (effort === 'medium' || effort === 'high') return { reasoning_effort: effort };
-    return { reasoning_effort: 'low' };
+  /** 固定不开启思考：按 DeepSeek 的写法关掉（reasoning_effort none + thinking disabled）。 */
+  function noThinkingFields() {
+    return { thinking: { type: 'disabled' }, reasoning_effort: 'none' };
   }
 
   /**
@@ -91,7 +86,7 @@
           messages,
           stream: false,
           temperature: 0,
-          ...thinkingFields(model.effort),
+          ...noThinkingFields(),
         }),
       },
     };
@@ -158,7 +153,6 @@
     CHAT_PATH,
     DEFAULT_TIMEOUT_MS,
     chatEndpoint,
-    thinkingFields,
     originPattern,
     hostOf,
     validateModel,

@@ -114,14 +114,15 @@ test('MAIN 世界的 page-bridge.js 抄的协议常量与 messages.js 一致', (
   assert.equal(pick('ACTION_WRITE_RICH'), messages.ACTION_WRITE_RICH);
 });
 
-test('配置页：字段用下拉框选择，不再有诊断模块和多余的说明文字', () => {
+test('配置页：字段用下拉框选择，模型配置常显，已删除的开关不再出现', () => {
   const html = fs.readFileSync(path.join(root, 'src/popup/popup.html'), 'utf8');
   assert.match(html, /id="field-select"/);
-  assert.match(html, /id="model-use"/);
-  assert.match(html, /id="model-fields"/);
-  assert.match(html, /id="effort-select"/);
-  assert.match(html, /id="effort-select-menu"/);
+  assert.match(html, /id="model-base-url"/);
+  assert.match(html, /id="model-api-key"/);
+  assert.match(html, /id="model-name"/);
   assert.match(html, /aria-multiselectable="true"/);
+  assert.doesNotMatch(html, /id="enabled"|id="model-use"|id="model-fields"|id="effort-select"/);
+  assert.doesNotMatch(html, /思考强度|一键结构化用模型|启用「展开」按钮/);
   assert.doesNotMatch(html, /id="diagnostics"|id="recheck"|id="new-field"|id="known-fields"/);
   assert.doesNotMatch(html, /class="footnote/);
 
@@ -129,6 +130,9 @@ test('配置页：字段用下拉框选择，不再有诊断模块和多余的�
   assert.doesNotMatch(code, /runDiagnosis|DIAGNOSE|diagnostics/);
   assert.match(code, /KNOWN_FIELDS/);
   assert.match(code, /fieldLabel/);
+  assert.doesNotMatch(code, /EFFORT_OPTIONS|effort-select/);
+  // 菜单挂到 body 后不在 root 里，点选项时不能再被当成「点外面」关掉。
+  assert.match(code, /menu\.contains\(event\.target\)/);
 });
 
 test('图标齐全，尺寸和声明一致', () => {

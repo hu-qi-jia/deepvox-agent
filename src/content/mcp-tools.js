@@ -327,7 +327,7 @@
         prepared.push({ field, path, value, count });
       }
 
-      if (problems.length) return { ok: false, error: problems.join('；'), problems };
+      if (problems.length) return { ok: false, error: `整批未写入：${problems.join('；')}`, problems };
 
       const payload = cloneJson(detail);
       delete payload.dbCreateTime;
@@ -600,7 +600,7 @@
         prepared.push({ field, value, count });
       }
 
-      if (problems.length) return { ok: false, error: problems.join('；'), problems, target };
+      if (problems.length) return { ok: false, error: `整批未写入：${problems.join('；')}`, problems, target };
 
       const results = [];
       const failures = [];

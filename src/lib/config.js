@@ -1,10 +1,8 @@
 // 配置：默认值 + chrome.storage.local 读写封装。只在隔离世界和扩展页面里用。
 //
 // 存储位置：chrome.storage.local 的 promptKit.config 键，值形如
-//   { enabled: true,
-//     fields: ['promptConfig_processFlow', 'promptConfig_knowledge'],
-//     useModel: false,
-//     model: { baseUrl: '', apiKey: '', model: '' } }   // model 三个字段打开 useModel 才用到
+//   { fields: ['promptConfig_processFlow', 'promptConfig_knowledge'],
+//     model: { baseUrl: '', apiKey: '', model: '' } }
 //
 // 分两层：
 // - 纯函数 normalizeConfig / mergeConfig：不碰 chrome，node 测试直接用
@@ -21,15 +19,9 @@
 
   const DEFAULT_FIELDS = Object.freeze(['promptConfig_processFlow', 'promptConfig_knowledge']);
 
-  /** 模型的思考强度：off 关掉思考，low 是最低档。 */
-  const MODEL_EFFORTS = Object.freeze(['off', 'low', 'medium', 'high']);
-
   const DEFAULT_CONFIG = Object.freeze({
-    enabled: true,
     fields: DEFAULT_FIELDS,
-    // 一键结构化默认在本地排版（瞬间完成）；打开才走模型（较慢）。
-    useModel: false,
-    model: Object.freeze({ baseUrl: '', apiKey: '', model: '', effort: 'low' }),
+    model: Object.freeze({ baseUrl: '', apiKey: '', model: '' }),
   });
 
   const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -52,8 +44,6 @@
       baseUrl: text('baseUrl').replace(/\/+$/, ''),
       apiKey: text('apiKey'),
       model: text('model'),
-      // 默认最低档；不认识的写法回落到 low。
-      effort: MODEL_EFFORTS.includes(src.effort) ? src.effort : 'low',
     };
   }
 
@@ -61,9 +51,7 @@
   function normalizeConfig(raw) {
     const src = isPlainObject(raw) ? raw : {};
     return {
-      enabled: typeof src.enabled === 'boolean' ? src.enabled : DEFAULT_CONFIG.enabled,
       fields: normalizeFields(src.fields),
-      useModel: typeof src.useModel === 'boolean' ? src.useModel : DEFAULT_CONFIG.useModel,
       model: normalizeModel(src.model),
     };
   }
@@ -79,9 +67,7 @@
       }
     }
     return normalizeConfig({
-      enabled: p.enabled !== undefined ? p.enabled : base.enabled,
       fields: p.fields !== undefined ? p.fields : base.fields,
-      useModel: p.useModel !== undefined ? p.useModel : base.useModel,
       model,
     });
   }
@@ -135,7 +121,6 @@
 
   const api = {
     STORAGE_KEY,
-    MODEL_EFFORTS,
     DEFAULT_CONFIG,
     normalizeConfig,
     mergeConfig,

@@ -9,7 +9,9 @@
 // 场景字段的上限来自页面自己的表单规则（2026-12-05 从页面脚本确认）：
 // knowledge / systemPrompt 20000，processFlow 4000，boundaryConditions 500，
 // entryIntentDesc / completionGoalDesc 500，dialoguePrinciples / expressionConstraints 200，
-// emotionGuide 150，completeTextPolicy 120，sceneName 20，roleExtension / 正例 / 反例 50。
+// emotionGuide 150，completeTextPolicy 120，sceneName 20，roleExtension 50。
+// 正例 / 反例是长文本，平台现存门店正例 466 字、反例 432 字，接口接受 471 / 468 字，
+// 按 500 校验（页面表单本身不拦这两个字段）。
 //
 // 全局字段的上限同样来自页面脚本和 DOM 的 maxlength（2026-12-05 实测）：
 // roleAndStyle.name 30，styleDesc 60，greeting 500，firstTokenTimeoutText 200，
@@ -37,8 +39,8 @@
       { id: 'promptConfig_expressionConstraints', label: '表达约束', kind: 'rich', max: 200 },
       { id: 'promptConfig_emotionGuide', label: '情绪安抚', kind: 'rich', max: 150 },
       { id: 'completionConfig_completeTextPolicy', label: '完成话术策略', kind: 'rich', max: 120 },
-      { id: 'promptConfig_operatorExamples', label: '正例', kind: 'textarea', max: 50 },
-      { id: 'promptConfig_operatorAntiExamples', label: '反例', kind: 'textarea', max: 50 },
+      { id: 'promptConfig_operatorExamples', label: '正例', kind: 'textarea', max: 500 },
+      { id: 'promptConfig_operatorAntiExamples', label: '反例', kind: 'textarea', max: 500 },
     ].map((item) => Object.freeze(item)),
   );
 
