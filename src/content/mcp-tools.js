@@ -25,6 +25,12 @@
   const STAFF_API = '/api/deepvox/console/qiyu/staffList';
   const STAFF_GROUP_API = '/api/deepvox/console/qiyu/staffGroupList';
   const IVR_API = '/api/deepvox/console/qiyu/ivrList';
+  const TEST_CLEAN_API = '/api/deepvox/console/test/call/text/cleanOnGoingSession';
+  const TEST_START_API = '/api/deepvox/console/test/call/text/startCall';
+  const TEST_SPEAK_API = '/api/deepvox/console/test/call/text/userSpeak';
+  const TEST_HANGUP_API = '/api/deepvox/console/test/call/text/userHangup';
+  const TEST_DIALOGUE_API = '/api/deepvox/console/dialogue/getDialogueAndDetails';
+  const TEST_TENANT_API = '/api/deepvox/console/tenant/info';
   const GLOBAL_SCENE_NAME = '全局配置';
   const CATALOG_TIMEOUT_MS = 3000;
   const API_TIMEOUT_MS = 15000;
@@ -135,6 +141,274 @@
       } finally {
         clearTimeout(timer);
       }
+    }
+
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    function newClientInputId() {
+      try {
+        if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') return globalThis.crypto.randomUUID();
+      } catch (error) {
+        // 老环境退回时间戳。
+      }
+      return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    }
+
+    function callIdOf(value) {
+      if (value && typeof value === 'object') {
+        const id = value.callId !== undefined ? value.callId : value.id;
+        return id === undefined || id === null ? '' : String(id);
+      }
+      return value === undefined || value === null ? '' : String(value);
+    }
+
+    function dialogueOf(payload) {
+      const data = payload && typeof payload === 'object' ? payload : {};
+      return {
+        details: Array.isArray(data.details) ? data.details : Array.isArray(data.messages) ? data.messages : [],
+        dialogue: data.dialogue && typeof data.dialogue === 'object' ? data.dialogue : {},
+      };
+    }
+
+    function isBotMessage(message) {
+      return !!message && String(message.speaker || '').toLowerCase() === 'bot';
+    }
+
+    /** 正式回复 / 转人工 / 完成才算本轮答案；沉默提醒和开场白不算。 */
+    function isFormalBotMessage(message) {
+      if (!isBotMessage(message)) return false;
+      const type = String(message.type || '').toLowerCase();
+      const sub = String(message.subContext || '');
+      if (type === 'reminder' || type === 'greeting') return false;
+      if (type.indexOf('ack') >= 0 || sub.indexOf('类型：承接语') >= 0) return false;
+      if (sub.indexOf('类型：正式回复') >= 0 || sub.indexOf('类型：转人工') >= 0 || sub.indexOf('类型：完成') >= 0) return true;
+      return type === 'response_stream' || type === 'handoff' || type === 'response' || type === 'answer';
+    }
+
+    function messageKey(message, index) {
+      if (message) {
+        if (message.id !== undefined && message.id !== null) return `id:${message.id}`;
+        if (message.uniqueId !== undefined && message.uniqueId !== null) return `uid:${message.uniqueId}`;
+      }
+      return `at:${index}`;
+    }
+
+    function listKey(list) {
+      return list.map((message, index) => messageKey(message, index)).join('|');
+    }
+
+    function postJson(value) {
+      return { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) };
+    }
+
+    async function testClean(robotIdValue) {
+      return apiFetch(TEST_CLEAN_API, postJson({ robotId: Number(robotIdValue) }));
+    }
+
+    async function testStart(robotIdValue, presetVariable) {
+      const data = await apiFetch(TEST_START_API, postJson({ robotId: Number(robotIdValue), presetVariable: presetVariable || [] }));
+      const callId = callIdOf(data);
+      if (!callId) throw new Error('startCall 没有返回 callId');
+      return callId;
+    }
+
+    async function testSpeak(callId, content) {
+      return apiFetch(TEST_SPEAK_API, postJson({ callId, content: String(content), clientInputId: newClientInputId() }));
+    }
+
+    async function testHangup(callId) {
+      return apiFetch(TEST_HANGUP_API, postJson({ callId }));
+    }
+
+    async function testDialogue(callId) {
+      return apiFetch(`${TEST_DIALOGUE_API}?callId=${encodeURIComponent(callId)}`);
+    }
+
+    async function testProbe(options) {
+      const args = options || {};
+      const id = String(args.robotId || robotId() || '');
+      let auth = 'unknown';
+      let authError = '';
+      try {
+        await apiFetch(TEST_TENANT_API, { timeoutMs: 5000 });
+        auth = 'ok';
+      } catch (error) {
+        auth = /HTTP 40[13]/.test(errorText(error)) ? 'unauthorized' : 'error';
+        authError = errorText(error);
+      }
+      return { ok: auth === 'ok', robotId: id, auth, authError, page: pageInfo() };
+    }
+
+    /**
+     * 跑一个用例的指定轮次：clean → startCall → 逐轮 userSpeak + 轮询 → userHangup。
+     * 每轮要等新机器人气泡出现后连续 quietPolls 次轮询无变化，才认为本轮回复完整。
+     */
+    async function testRunCase(options) {
+      const args = options || {};
+      const id = String(args.robotId || robotId() || '');
+      if (!id) return { ok: false, error: '页面上没有机器人 id，请打开配置页或传 robotId。' };
+      const inputTurns = Array.isArray(args.turns) ? args.turns : [];
+      if (!inputTurns.length) return { ok: false, error: 'turns 不能为空。' };
+      for (let i = 0; i < inputTurns.length; i += 1) {
+        const turn = inputTurns[i];
+        if (!turn || typeof turn.userInput !== 'string' || !turn.userInput.trim()) {
+          return { ok: false, error: `第 ${i + 1} 轮缺少 userInput。` };
+        }
+      }
+
+      const timeoutMs = Math.max(1000, Math.min(Number(args.timeoutMs) || 30000, 120000));
+      const pollIntervalMs = Math.max(300, Math.min(Number(args.pollIntervalMs) || 1000, 5000));
+      const quietPolls = Math.max(1, Math.min(Number(args.quietPolls) || 3, 8));
+      const presetVariable = Array.isArray(args.presetVariable) ? args.presetVariable : [];
+      const warnings = [];
+      const results = [];
+      let callId = '';
+
+      try {
+        try {
+          await testClean(id);
+        } catch (error) {
+          warnings.push(`清理旧会话失败：${errorText(error)}`);
+        }
+        callId = await testStart(id, presetVariable);
+
+        const known = new Set();
+        let beforeCount = 0;
+        const readyTimeoutMs = Math.max(500, Math.min(Number(args.readyTimeoutMs) || 3000, 10000));
+        const readyStarted = Date.now();
+        while (Date.now() - readyStarted < readyTimeoutMs) {
+          try {
+            const initial = dialogueOf(await testDialogue(callId));
+            initial.details.forEach((message, index) => known.add(messageKey(message, index)));
+            beforeCount = initial.details.length;
+            if (beforeCount > 0) break;
+          } catch (error) {
+            warnings.push(`读取初始会话失败：${errorText(error)}`);
+            break;
+          }
+          await sleep(200);
+        }
+        // 平台返回 callId 不代表会话已经可输入；开场白之后稍等一下再发第一轮。
+        await sleep(Math.max(0, Math.min(Number(args.readyDelayMs) || 500, 3000)));
+
+        for (let i = 0; i < inputTurns.length; i += 1) {
+          const turn = inputTurns[i];
+          const turnId = turn.turnId || `T${i + 1}`;
+          const sentAt = Date.now();
+          try {
+            await testSpeak(callId, turn.userInput);
+          } catch (error) {
+            results.push({ turnId, userInput: turn.userInput, status: 'send_failed', messages: [], error: errorText(error), waitedMs: Date.now() - sentAt });
+            break;
+          }
+
+          const deadline = Date.now() + timeoutMs;
+          let lastKey = '';
+          let stable = 0;
+          let lastDetails = [];
+          let lastDialogue = {};
+          let fresh = [];
+          let status = 'timeout';
+          let pollError = '';
+          let sawReminder = false;
+
+          while (Date.now() < deadline) {
+            try {
+              const payload = await testDialogue(callId);
+              const parsed = dialogueOf(payload);
+              lastDetails = parsed.details;
+              lastDialogue = parsed.dialogue;
+              fresh = lastDetails.filter((message, index) => !known.has(messageKey(message, index)) && index >= beforeCount);
+              const hasFormal = fresh.some(isFormalBotMessage);
+              if (fresh.some((message) => String(message.type || '').toLowerCase() === 'reminder' || String(message.subContext || '').indexOf('类型：沉默提醒') >= 0)) {
+                sawReminder = true;
+              }
+              const key = listKey(lastDetails);
+              if (hasFormal) {
+                if (key === lastKey) stable += 1;
+                else {
+                  stable = 0;
+                  lastKey = key;
+                }
+                if (stable >= quietPolls) {
+                  status = 'replied';
+                  break;
+                }
+              }
+              if (Number(lastDialogue.callEndTime) > 0) {
+                status = 'ended';
+                break;
+              }
+            } catch (error) {
+              status = 'poll_failed';
+              pollError = errorText(error);
+              break;
+            }
+            await sleep(pollIntervalMs);
+          }
+
+          const ended = Number(lastDialogue.callEndTime) > 0;
+          const finalStatus = status === 'timeout' && ended ? 'ended' : status;
+          results.push({
+            turnId,
+            userInput: turn.userInput,
+            status: finalStatus,
+            messages: fresh,
+            allMessages: lastDetails,
+            dialogue: lastDialogue,
+            ended,
+            reminderOnly: sawReminder && !fresh.some(isFormalBotMessage),
+            error: pollError || undefined,
+            waitedMs: Date.now() - sentAt,
+          });
+          fresh.forEach((message, index) => known.add(messageKey(message, beforeCount + index)));
+          beforeCount = lastDetails.length;
+          if (finalStatus !== 'replied' && finalStatus !== 'ended') {
+            for (let j = i + 1; j < inputTurns.length; j += 1) {
+              results.push({ turnId: inputTurns[j].turnId || `T${j + 1}`, userInput: inputTurns[j].userInput, status: 'not_run', messages: [] });
+            }
+            break;
+          }
+          if (ended) {
+            for (let j = i + 1; j < inputTurns.length; j += 1) {
+              results.push({ turnId: inputTurns[j].turnId || `T${j + 1}`, userInput: inputTurns[j].userInput, status: 'not_run', messages: [] });
+            }
+            break;
+          }
+        }
+      } catch (error) {
+        return { ok: false, error: errorText(error), robotId: id, callId, turns: results, warnings };
+      } finally {
+        if (callId) {
+          try {
+            await testHangup(callId);
+          } catch (error) {
+            warnings.push(`结束会话失败：${errorText(error)}`);
+          }
+        }
+      }
+
+      return {
+        ok: results.every((item) => item.status === 'replied' || item.status === 'ended' || item.status === 'not_run'),
+        robotId: id,
+        callId,
+        turns: results,
+        warnings,
+      };
+    }
+
+    async function testTool(options) {
+      const args = options || {};
+      const action = String(args.action || '').trim();
+      if (action === 'probe') return testProbe(args);
+      if (action === 'clean') {
+        const id = String(args.robotId || robotId() || '');
+        if (!id) return { ok: false, error: '页面上没有机器人 id。' };
+        await testClean(id);
+        return { ok: true, robotId: id };
+      }
+      if (action === 'run_case') return testRunCase(args);
+      return { ok: false, error: `不认识的 action：${action || '(空)'}` };
     }
 
     /** 字段 id → 配置对象里的路径（promptConfig_x → ['promptConfig','x']，其余是顶层）。 */
@@ -1169,6 +1443,8 @@
           return writeFields(args.fields);
         case 'save_page':
           return savePage(args);
+        case 'huru_test':
+          return testTool(args);
         case 'list_scenes': {
           const info = await sceneInfo();
           return { ok: true, ...info };

@@ -815,6 +815,22 @@ async function toolDeleteScene(args) {
   };
 }
 
+/**
+ * 文本测试：probe / clean / run_case。
+ * run_case 可能跑多轮，按轮数估算桥接超时，避免 25 秒默认值把长用例截断。
+ */
+async function toolTest(args) {
+  const action = String(args.action || '').trim();
+  if (action !== 'probe' && action !== 'clean' && action !== 'run_case') {
+    return { ok: false, error: 'action 只能是 probe、clean 或 run_case。' };
+  }
+  const turns = Array.isArray(args.turns) ? args.turns : [];
+  const perTurn = Number(args.timeoutMs) || 30000;
+  const estimated = action === 'run_case' ? Math.max(60000, turns.length * perTurn + 60000) : 30000;
+  const totalTimeoutMs = Math.max(30000, Math.min(Number(args.totalTimeoutMs) || estimated, 10 * 60 * 1000));
+  return bridge.call('huru_test', { ...args, action, totalTimeoutMs }, { timeoutMs: totalTimeoutMs + 90000 });
+}
+
 const TOOLS = [
   {
     name: 'huru_status',
@@ -930,6 +946,44 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'huru_test',
+    description:
+      '呼入机器人文本测试接口：probe 检查页面/登录态；clean 清理进行中的测试会话；run_case 跑一个用例的指定轮次（内部 clean → startCall → 逐轮 userSpeak 并等待正式回复 → userHangup）。只调用测试接口，不改机器人配置。run_case 的 turns 按顺序发送，每一轮等机器人正式回复完整后才发下一轮。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['probe', 'clean', 'run_case'], description: '要执行的动作' },
+        robotId: { type: 'string', description: '机器人 id；不传则用当前配置页 URL 里的 id' },
+        turns: {
+          type: 'array',
+          description: 'run_case 要发送的用户输入，按顺序；每项 { turnId, userInput }',
+          items: {
+            type: 'object',
+            properties: {
+              turnId: { type: 'string' },
+              userInput: { type: 'string' },
+            },
+            required: ['userInput'],
+            additionalProperties: false,
+          },
+        },
+        presetVariable: {
+          type: 'array',
+          description: '开始测试时传入的预设变量，默认空数组',
+          items: { type: 'object' },
+        },
+        timeoutMs: { type: 'number', description: '每轮等待正式回复的超时，默认 30000' },
+        pollIntervalMs: { type: 'number', description: '轮询间隔，默认 1000' },
+        quietPolls: { type: 'number', description: '连续多少次轮询无变化视为回复完成，默认 3' },
+        readyDelayMs: { type: 'number', description: 'startCall 后、发第一轮前的等待，默认 500' },
+        readyTimeoutMs: { type: 'number', description: '等待开场白的最长时间，默认 3000' },
+        totalTimeoutMs: { type: 'number', description: '整个 run_case 的超时，默认按轮数估算' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const rpc = createRpc({
@@ -944,6 +998,7 @@ const rpc = createRpc({
     if (name === 'huru_create_scene') return toolCreateScene(args || {});
     if (name === 'huru_delete_scene') return toolDeleteScene(args || {});
     if (name === 'huru_mode') return toolMode(args || {});
+    if (name === 'huru_test') return toolTest(args || {});
     throw new Error(`Unknown tool: ${name}`);
   },
 });

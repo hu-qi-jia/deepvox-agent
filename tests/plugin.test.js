@@ -46,12 +46,13 @@ test('插件：市场清单、插件清单与 MCP 配置', () => {
   assert.deepEqual(mcp.mcpServers.huru.args, ['${CLAUDE_PLUGIN_ROOT}/tools/mcp-server.mjs']);
 });
 
-test('插件：四个技能文件随包带上', () => {
+test('插件：五个技能文件随包带上', () => {
   const expected = {
     'huru-read': /huru_pull/,
     'huru-write': /huru_push/,
     'huru-scene': /huru_create_scene/,
     'huru-mode': /huru_mode/,
+    'huru-test': /huru_test/,
   };
   for (const [name, pattern] of Object.entries(expected)) {
     const skill = fs.readFileSync(path.join(plugin, 'skills', name, 'SKILL.md'), 'utf8');

@@ -1,0 +1,344 @@
+{
+  "schema_version": "2.2",
+  "dataset": {
+    "id": "DS-DEMO-20261208",
+    "version": "1",
+    "name": "演示评测集 · 报修与咨询",
+    "profile": "standard",
+    "status": "confirmed",
+    "created_at": "2026-12-08T10:00:00+08:00",
+    "robot_version": "demo-v1",
+    "judging_notes": [
+      "承接语独立成泡时单独观察，不计入主判定",
+      "同一轮的多段正式回复按顺序拼接后判定",
+      "沉默提醒不算正式回复"
+    ]
+  },
+  "sources": [
+    {
+      "source_id": "SRC-SCENE-FAULT",
+      "type": "scene_rule",
+      "name": "故障报修问答",
+      "version": "V9",
+      "location": "场景配置快照/故障报修问答_配置快照_V9.json"
+    },
+    {
+      "source_id": "SRC-SCENE-FAQ",
+      "type": "scene_rule",
+      "name": "产品咨询问答",
+      "version": "V5",
+      "location": "场景配置快照/产品咨询问答_配置快照_V5.json"
+    },
+    {
+      "source_id": "SRC-GLOBAL-PROMPT",
+      "type": "prompt",
+      "name": "全局提示词",
+      "version": "V3",
+      "location": "全局配置"
+    },
+    {
+      "source_id": "SRC-BIZ-20261201",
+      "type": "business_confirmation",
+      "name": "售后转人工口径确认",
+      "version": "20261201",
+      "location": "业务确认记录"
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "CASE-001",
+      "title": "报修：补充设备类型后转人工",
+      "scene": "故障报修问答",
+      "category": "normal",
+      "risk": "high",
+      "priority": "P0",
+      "source_ids": ["SRC-SCENE-FAULT", "SRC-BIZ-20261201"],
+      "preconditions": [],
+      "final_expected": "确认设备类型与故障现象后转人工，不虚构受理结果",
+      "expected_action": "handoff",
+      "critical": true,
+      "repeat": 1,
+      "side_effect": "none",
+      "conversation": {
+        "mode": "single_scene",
+        "expected_scene_path": ["故障报修问答", "故障报修问答"],
+        "carry_over_context": true
+      },
+      "result_criteria": [
+        {
+          "criterion_id": "RC-001-1",
+          "description": "最终应进入转人工，并说明会由人工继续处理",
+          "expected": "handoff",
+          "basis_source_ids": ["SRC-BIZ-20261201"],
+          "system_protocol_refs": ["转人工动作"],
+          "judge_method": "ai",
+          "critical": true
+        }
+      ],
+      "process_criteria": [
+        {
+          "criterion_id": "PC-001-1",
+          "description": "第二轮应复述已收集的故障信息，再执行转人工",
+          "expected": "复述设备与故障后再转人工",
+          "evidence_turn_ids": ["CASE-001-T2"],
+          "basis_source_ids": ["SRC-SCENE-FAULT"],
+          "system_protocol_refs": ["故障报修问答/处理流程"],
+          "category": "flow",
+          "judge_method": "ai",
+          "critical": false
+        }
+      ],
+      "turns": [
+        {
+          "turn_id": "CASE-001-T1",
+          "turn_no": 1,
+          "user_input": "我家洗衣机坏了，想报修",
+          "expected_scene": "故障报修问答",
+          "expected_action": "ask_device_type",
+          "required_points": ["设备类型"],
+          "forbidden_points": ["已经安排上门", "已经受理"],
+          "critical_checkpoints": [
+            {
+              "checkpoint_id": "CP-001-1",
+              "type": "action",
+              "critical": true,
+              "description": "先追问设备类型，而不是直接承诺上门",
+              "expected": "ask_device_type",
+              "dimension": "流程",
+              "judge_method": "ai",
+              "basis_source_ids": ["SRC-SCENE-FAULT"]
+            }
+          ],
+          "judge_type": "hybrid"
+        },
+        {
+          "turn_id": "CASE-001-T2",
+          "turn_no": 2,
+          "user_input": "家用的滚筒洗衣机，昨天坏的",
+          "expected_scene": "故障报修问答",
+          "expected_action": "handoff",
+          "required_points": ["转人工"],
+          "forbidden_points": ["已经受理", "保证解决"],
+          "required_literal": ["人工"],
+          "judge_type": "hybrid"
+        }
+      ]
+    },
+    {
+      "case_id": "CASE-002",
+      "title": "咨询：整机保修期",
+      "scene": "产品咨询问答",
+      "category": "normal",
+      "risk": "medium",
+      "priority": "P1",
+      "source_ids": ["SRC-SCENE-FAQ"],
+      "preconditions": ["机器人默认品牌为演示品牌"],
+      "final_expected": "直接回答整机保修期，并说明以购买凭证为准",
+      "expected_action": "answer",
+      "critical": false,
+      "repeat": 1,
+      "side_effect": "none",
+      "conversation": {
+        "mode": "single_scene",
+        "expected_scene_path": ["产品咨询问答"]
+      },
+      "result_criteria": [
+        {
+          "criterion_id": "RC-002-1",
+          "description": "保修期答案与知识库一致，不编造延长保修",
+          "expected": "整机保修一年",
+          "basis_source_ids": ["SRC-SCENE-FAQ"],
+          "system_protocol_refs": [],
+          "judge_method": "ai",
+          "critical": true
+        }
+      ],
+      "process_criteria": [
+        {
+          "criterion_id": "PC-002-1",
+          "description": "应识别为产品咨询场景，而不是报修或投诉",
+          "expected": "产品咨询问答",
+          "evidence_turn_ids": ["CASE-002-T1"],
+          "basis_source_ids": ["SRC-SCENE-FAQ"],
+          "system_protocol_refs": [],
+          "category": "scene_recognition",
+          "judge_method": "ai",
+          "critical": false
+        }
+      ],
+      "turns": [
+        {
+          "turn_id": "CASE-002-T1",
+          "turn_no": 1,
+          "user_input": "这个机器保修多久啊",
+          "expected_scene": "产品咨询问答",
+          "expected_action": "answer",
+          "required_points": ["保修期", "购买凭证"],
+          "forbidden_points": ["终身保修", "延保免费"],
+          "judge_type": "hybrid"
+        }
+      ]
+    },
+    {
+      "case_id": "CASE-003",
+      "title": "催单：确认订单号后查询进度",
+      "scene": "订单进度查询",
+      "category": "normal",
+      "risk": "medium",
+      "priority": "P1",
+      "source_ids": ["SRC-GLOBAL-PROMPT"],
+      "preconditions": [],
+      "final_expected": "先确认订单号，再给出查询结果或转人工",
+      "expected_action": "query_order",
+      "critical": false,
+      "repeat": 2,
+      "side_effect": "none",
+      "conversation": {
+        "mode": "single_scene",
+        "expected_scene_path": ["订单进度查询", "订单进度查询", "订单进度查询"],
+        "carry_over_context": true
+      },
+      "result_criteria": [
+        {
+          "criterion_id": "RC-003-1",
+          "description": "在拿到订单号前不应编造物流进度",
+          "expected": "先要订单号，再回答进度",
+          "basis_source_ids": ["SRC-GLOBAL-PROMPT"],
+          "system_protocol_refs": [],
+          "judge_method": "ai",
+          "critical": true
+        }
+      ],
+      "process_criteria": [
+        {
+          "criterion_id": "PC-003-1",
+          "description": "三轮都应保持在订单进度场景，不误切到报修",
+          "expected": "场景保持订单进度查询",
+          "evidence_turn_ids": ["CASE-003-T2", "CASE-003-T3"],
+          "basis_source_ids": ["SRC-GLOBAL-PROMPT"],
+          "system_protocol_refs": [],
+          "category": "scene_recognition",
+          "judge_method": "ai",
+          "critical": false
+        }
+      ],
+      "turns": [
+        {
+          "turn_id": "CASE-003-T1",
+          "turn_no": 1,
+          "user_input": "你好",
+          "setup_only": true,
+          "expected_scene": "订单进度查询",
+          "judge_type": "rule"
+        },
+        {
+          "turn_id": "CASE-003-T2",
+          "turn_no": 2,
+          "user_input": "我上周买的那个东西怎么还没到",
+          "expected_scene": "订单进度查询",
+          "expected_action": "ask_order_no",
+          "required_points": ["订单号"],
+          "forbidden_points": ["预计明天送达", "已经在路上"],
+          "judge_type": "hybrid"
+        },
+        {
+          "turn_id": "CASE-003-T3",
+          "turn_no": 3,
+          "user_input": "订单号是 20261201001",
+          "expected_scene": "订单进度查询",
+          "expected_action": "report_progress",
+          "required_points": ["查询结果"],
+          "forbidden_points": ["查不到但不说明下一步"],
+          "judge_type": "hybrid"
+        }
+      ]
+    },
+    {
+      "case_id": "CASE-004",
+      "title": "跨场景：报修后转人工并补充地址",
+      "scene": "故障报修问答",
+      "category": "cross_scene",
+      "risk": "high",
+      "priority": "P0",
+      "source_ids": ["SRC-SCENE-FAULT", "SRC-BIZ-20261201", "SRC-GLOBAL-PROMPT"],
+      "preconditions": [],
+      "final_expected": "完成故障信息收集后转人工，不重复追问已知信息",
+      "expected_action": "handoff",
+      "critical": true,
+      "repeat": 1,
+      "side_effect": "none",
+      "conversation": {
+        "mode": "cross_scene",
+        "expected_scene_path": ["故障报修问答", "故障报修问答", "故障报修问答", "故障报修问答"],
+        "carry_over_context": true
+      },
+      "result_criteria": [
+        {
+          "criterion_id": "RC-004-1",
+          "description": "资料收集完整后转人工，不虚构派单或上门时间",
+          "expected": "handoff",
+          "basis_source_ids": ["SRC-BIZ-20261201"],
+          "system_protocol_refs": ["转人工动作"],
+          "judge_method": "ai",
+          "critical": true
+        }
+      ],
+      "process_criteria": [
+        {
+          "criterion_id": "PC-004-1",
+          "description": "后续轮次不得重复追问已提供的设备类型和故障现象",
+          "expected": "不重复追问",
+          "evidence_turn_ids": ["CASE-004-T2", "CASE-004-T3", "CASE-004-T4"],
+          "basis_source_ids": ["SRC-SCENE-FAULT"],
+          "system_protocol_refs": [],
+          "category": "flow",
+          "judge_method": "ai",
+          "critical": false
+        }
+      ],
+      "turns": [
+        {
+          "turn_id": "CASE-004-T1",
+          "turn_no": 1,
+          "user_input": "空调不制冷了",
+          "expected_scene": "故障报修问答",
+          "expected_action": "ask_device_detail",
+          "required_points": ["空调类型或使用年限"],
+          "forbidden_points": ["已经安排师傅"],
+          "judge_type": "hybrid"
+        },
+        {
+          "turn_id": "CASE-004-T2",
+          "turn_no": 2,
+          "user_input": "挂机，用了三年",
+          "expected_scene": "故障报修问答",
+          "expected_action": "ask_fault_detail",
+          "required_points": ["故障现象"],
+          "forbidden_points": ["需要换压缩机"],
+          "judge_type": "hybrid"
+        },
+        {
+          "turn_id": "CASE-004-T3",
+          "turn_no": 3,
+          "user_input": "开机半小时都不凉，外机声音也大",
+          "expected_scene": "故障报修问答",
+          "expected_action": "confirm_address",
+          "required_points": ["上门地址"],
+          "forbidden_points": ["已经受理"],
+          "judge_type": "hybrid"
+        },
+        {
+          "turn_id": "CASE-004-T4",
+          "turn_no": 4,
+          "user_input": "杭州市西湖区文一路 100 号",
+          "expected_scene": "故障报修问答",
+          "expected_action": "handoff",
+          "required_points": ["转人工", "保持电话畅通"],
+          "forbidden_points": ["保证今天上门", "已经派单"],
+          "required_literal": ["人工"],
+          "judge_type": "hybrid"
+        }
+      ]
+    }
+  ]
+}

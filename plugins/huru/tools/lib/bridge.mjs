@@ -43,29 +43,31 @@ export function createBridge(options = {}) {
     return null;
   }
 
-  async function callLocal(method, params = {}) {
+  async function callLocal(method, params = {}, options = {}) {
     const ws = pickClient();
     if (!ws) throw new Error('扩展没有连上。请确认扩展已加载，并打开着 b.163.com 的配置页。');
     seq += 1;
     const id = `m${seq}`;
+    const timeoutMs = Number(options.timeoutMs) || callTimeoutMs;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(id);
         reject(new Error('扩展没有响应，请刷新配置页后重试。'));
-      }, callTimeoutMs);
+      }, timeoutMs);
       pending.set(id, { resolve, reject, timer });
       safeSend(ws, { type: 'call', id, method, params });
     });
   }
 
-  async function callProxy(method, params = {}) {
+  async function callProxy(method, params = {}, options = {}) {
+    const timeoutMs = Number(options.timeoutMs) || callTimeoutMs;
     let response;
     try {
       response = await fetch(`http://127.0.0.1:${port}${RPC_PATH}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ method, params }),
-        signal: AbortSignal.timeout(callTimeoutMs),
+        body: JSON.stringify({ method, params, timeoutMs }),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
       throw new Error(`代理到已有服务器失败：${error && error.message ? error.message : String(error)}`);
@@ -76,8 +78,8 @@ export function createBridge(options = {}) {
     return json.result;
   }
 
-  function call(method, params = {}) {
-    return mode === 'proxy' ? callProxy(method, params) : callLocal(method, params);
+  function call(method, params = {}, options = {}) {
+    return mode === 'proxy' ? callProxy(method, params, options) : callLocal(method, params, options);
   }
 
   function readBody(req) {
@@ -127,7 +129,8 @@ export function createBridge(options = {}) {
       return;
     }
     try {
-      const result = await callLocal(message.method, message.params || {});
+      const timeoutMs = Number(message.timeoutMs) || callTimeoutMs;
+      const result = await callLocal(message.method, message.params || {}, { timeoutMs });
       reply(res, 200, { ok: true, result });
     } catch (error) {
       reply(res, 200, { ok: false, error: error && error.message ? error.message : String(error) });

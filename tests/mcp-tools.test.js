@@ -1004,3 +1004,197 @@ test('write_global：意图调教缺项、场景不存在、承接语三段不�
 
   assert.equal(api.posts.length, 0);
 });
+
+function jsonResponse(payload) {
+  return {
+    ok: true,
+    json: async () => payload,
+  };
+}
+
+function fakeTestApi() {
+  const calls = [];
+  const messages = [{ id: 'welcome', speaker: 'BOT', type: 'greeting', context: '您好' }];
+  let botSeq = 0;
+  let userSeq = 0;
+
+  async function fetchImpl(url, init) {
+    calls.push({ url, init });
+    if (url.indexOf('cleanOnGoingSession') >= 0) return jsonResponse({ code: 200, data: {} });
+    if (url.indexOf('startCall') >= 0) return jsonResponse({ code: 200, data: 'call-1' });
+    if (url.indexOf('userSpeak') >= 0) {
+      userSeq += 1;
+      const body = JSON.parse(init.body);
+      messages.push({ id: `user-${userSeq}`, speaker: 'USER', type: 'user', context: body.content });
+      return jsonResponse({ code: 200, data: {} });
+    }
+    if (url.indexOf('userHangup') >= 0) return jsonResponse({ code: 200, data: {} });
+    if (url.indexOf('getDialogueAndDetails') >= 0) {
+      if (userSeq > botSeq) {
+        botSeq += 1;
+        messages.push({
+          id: `bot-${botSeq}`,
+          speaker: 'BOT',
+          type: 'response_stream',
+          context: `回复 ${botSeq}`,
+          subContext: '场景：故障报修问答 | 类型：正式回复',
+          diagnosis: { thinkingTiming: { totalMs: 120 } },
+        });
+      }
+      return jsonResponse({ code: 200, data: { details: messages.slice(), dialogue: { callEndTime: 0 } } });
+    }
+    if (url.indexOf('tenant/info') >= 0) return jsonResponse({ code: 200, data: {} });
+    return jsonResponse({ code: 200, data: {} });
+  }
+
+  return { fetchImpl, calls, messages };
+}
+
+test('huru_test run_case：两轮按顺序发送，返回每轮消息和 callId', async () => {
+  const api = fakeTestApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl, scene: '故障报修问答' });
+
+  const result = await tools.call('huru_test', {
+    action: 'run_case',
+    robotId: '10312',
+    turns: [
+      { turnId: 'T1', userInput: '你好' },
+      { turnId: 'T2', userInput: '设备坏了' },
+    ],
+    timeoutMs: 5000,
+    pollIntervalMs: 300,
+    quietPolls: 1,
+  });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.callId, 'call-1');
+  assert.equal(result.turns.length, 2);
+  assert.equal(result.turns[0].status, 'replied');
+  assert.equal(result.turns[1].status, 'replied');
+  assert.equal(result.turns[0].messages.some((item) => item.speaker === 'USER' && item.context === '你好'), true);
+  assert.equal(result.turns[0].messages.some((item) => item.speaker === 'BOT'), true);
+  assert.equal(result.turns[1].messages.some((item) => item.speaker === 'BOT'), true);
+  assert.equal(result.turns[1].messages.some((item) => item.context === '你好'), false, '第二轮不重复返回第一轮消息');
+
+  const urls = api.calls.map((item) => item.url);
+  assert.ok(urls[0].indexOf('cleanOnGoingSession') >= 0);
+  assert.ok(urls[1].indexOf('startCall') >= 0);
+  assert.ok(urls[2].indexOf('getDialogueAndDetails') >= 0);
+  assert.ok(urls[3].indexOf('userSpeak') >= 0);
+  assert.ok(urls[urls.length - 1].indexOf('userHangup') >= 0);
+});
+
+test('huru_test probe：登录态失效时返回 unauthorized，不把问题算成机器人失败', async () => {
+  const { tools } = setup({
+    fetchImpl: async (url) => {
+      if (url.indexOf('tenant/info') >= 0) return { ok: false, status: 401, json: async () => ({}) };
+      return jsonResponse({ code: 200, data: {} });
+    },
+  });
+
+  const result = await tools.call('huru_test', { action: 'probe', robotId: '10312' });
+  assert.equal(result.ok, false);
+  assert.equal(result.auth, 'unauthorized');
+  assert.equal(result.robotId, '10312');
+});
+
+test('huru_test probe：网络错误时返回 auth=error，不当成可用', async () => {
+  const { tools } = setup({
+    fetchImpl: async (url) => {
+      if (url.indexOf('tenant/info') >= 0) throw new Error('network down');
+      return jsonResponse({ code: 200, data: {} });
+    },
+  });
+
+  const result = await tools.call('huru_test', { action: 'probe', robotId: '10312' });
+  assert.equal(result.ok, false);
+  assert.equal(result.auth, 'error');
+  assert.match(result.authError, /network down/);
+});
+
+test('huru_test run_case：只有沉默提醒不算正式回复，后续轮不发送', async () => {
+  const calls = [];
+  let spoke = false;
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    if (url.indexOf('cleanOnGoingSession') >= 0) return jsonResponse({ code: 200, data: {} });
+    if (url.indexOf('startCall') >= 0) return jsonResponse({ code: 200, data: 'call-2' });
+    if (url.indexOf('userSpeak') >= 0) {
+      spoke = true;
+      return jsonResponse({ code: 200, data: {} });
+    }
+    if (url.indexOf('userHangup') >= 0) return jsonResponse({ code: 200, data: {} });
+    if (url.indexOf('getDialogueAndDetails') >= 0) {
+      const details = [{ id: 1, speaker: 'BOT', type: 'greeting', context: '您好' }];
+      if (spoke) details.push({ id: 2, speaker: 'BOT', type: 'reminder', context: '还在吗', subContext: '场景：通用对话 | 类型：沉默提醒' });
+      return jsonResponse({ code: 200, data: { details, dialogue: { callEndTime: 0 } } });
+    }
+    return jsonResponse({ code: 200, data: {} });
+  };
+
+  const { tools } = setup({ fetchImpl });
+  const result = await tools.call('huru_test', {
+    action: 'run_case',
+    robotId: '10312',
+    turns: [
+      { turnId: 'T1', userInput: '你好' },
+      { turnId: 'T2', userInput: '还在吗' },
+    ],
+    timeoutMs: 1000,
+    pollIntervalMs: 300,
+    quietPolls: 1,
+    readyTimeoutMs: 500,
+    readyDelayMs: 0,
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.turns[0].status, 'timeout');
+  assert.equal(result.turns[0].reminderOnly, true);
+  assert.equal(result.turns[1].status, 'not_run');
+  assert.equal(calls.filter((url) => url.indexOf('userSpeak') >= 0).length, 1, '第二轮不再发送');
+});
+
+test('huru_test run_case：只有承接语气泡不算正式回复', async () => {
+  const calls = [];
+  let spoke = false;
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    if (url.indexOf('cleanOnGoingSession') >= 0) return jsonResponse({ code: 200, data: {} });
+    if (url.indexOf('startCall') >= 0) return jsonResponse({ code: 200, data: 'call-3' });
+    if (url.indexOf('userSpeak') >= 0) {
+      spoke = true;
+      return jsonResponse({ code: 200, data: {} });
+    }
+    if (url.indexOf('userHangup') >= 0) return jsonResponse({ code: 200, data: {} });
+    if (url.indexOf('getDialogueAndDetails') >= 0) {
+      const details = [{ id: 1, speaker: 'BOT', type: 'greeting', context: '您好' }];
+      if (spoke) {
+        details.push({ id: 2, speaker: 'BOT', type: 'ack', context: '好的' });
+        details.push({ id: 3, speaker: 'BOT', type: 'response_stream', context: '马上为您处理', subContext: '场景：通用对话 | 类型：承接语' });
+      }
+      return jsonResponse({ code: 200, data: { details, dialogue: { callEndTime: 0 } } });
+    }
+    return jsonResponse({ code: 200, data: {} });
+  };
+
+  const { tools } = setup({ fetchImpl });
+  const result = await tools.call('huru_test', {
+    action: 'run_case',
+    robotId: '10312',
+    turns: [
+      { turnId: 'T1', userInput: '你好' },
+      { turnId: 'T2', userInput: '还在吗' },
+    ],
+    timeoutMs: 1000,
+    pollIntervalMs: 300,
+    quietPolls: 1,
+    readyTimeoutMs: 500,
+    readyDelayMs: 0,
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.turns[0].status, 'timeout');
+  assert.equal(result.turns[0].reminderOnly, false);
+  assert.equal(result.turns[1].status, 'not_run');
+  assert.equal(calls.filter((url) => url.indexOf('userSpeak') >= 0).length, 1, '承接语之后不能提前发送第二轮');
+});

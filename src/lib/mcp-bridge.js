@@ -16,6 +16,7 @@
 
   const ALARM_NAME = 'promptKit:mcp-bridge';
   const CALL_TIMEOUT_MS = 20000;
+  const LONG_CALL_TIMEOUT_MS = 10 * 60 * 1000;
   const RECONNECT_MS = 3000;
   const READY_TIMEOUT_MS = 5000;
   const PORT_NAME = 'huru-tab';
@@ -103,7 +104,7 @@
       return { tabId: pool[0][0], ...pool[0][1] };
     }
 
-    function callPort(tabId, method, params) {
+    function callPort(tabId, method, params, timeoutMs) {
       const entry = tabs.get(tabId);
       if (!entry) return Promise.resolve({ ok: false, error: '页面连接已断开，请刷新配置页后重试。' });
       seq += 1;
@@ -112,7 +113,7 @@
         const timer = setTimer(() => {
           pending.delete(id);
           resolve({ ok: false, error: '页面没有响应，请刷新配置页后重试。' });
-        }, CALL_TIMEOUT_MS);
+        }, timeoutMs || CALL_TIMEOUT_MS);
         pending.set(id, { resolve, timer });
         try {
           entry.port.postMessage({ type: 'call', id, method, params });
@@ -124,12 +125,19 @@
       });
     }
 
+    /** 测试用例可能跑多轮、每轮要等回复；按调用方给的 totalTimeoutMs 放宽等待。 */
+    function callTimeoutFor(method, params) {
+      if (method !== 'huru_test') return CALL_TIMEOUT_MS;
+      const requested = Number((params && params.totalTimeoutMs) || 0);
+      return Math.max(CALL_TIMEOUT_MS, Math.min(requested + 60000, LONG_CALL_TIMEOUT_MS));
+    }
+
     async function route(method, params) {
       const tab = pickTab();
       if (!tab) {
         return { ok: false, error: '没有打开的配置页。请先在 Chrome 里打开 b.163.com/deepvox/agentbot 页面。' };
       }
-      return callPort(tab.tabId, method, params);
+      return callPort(tab.tabId, method, params, callTimeoutFor(method, params));
     }
 
     // ---- WebSocket ----
