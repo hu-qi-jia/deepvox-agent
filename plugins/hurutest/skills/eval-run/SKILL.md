@@ -1,6 +1,6 @@
 ---
 name: eval-run
-description: 对呼入机器人执行按轮文本评测。用户说“跑评测 / 执行评测 / 回归测试 / 复测失败用例 / 继续上次评测”时使用。先弹表单确认 repeat、目标轮次、范围和通知方式，再逐遍逐轮重放用例，调用 huru_test 采集平台回复，由独立 judge 子 agent 判定并淘汰，结果写入 run.json 并生成 Markdown 报告。
+description: 对呼入机器人执行按轮文本评测。用户说“跑评测 / 执行评测 / 回归测试 / 复测失败用例 / 继续上次评测”时使用。先弹表单确认 repeat、目标轮次、范围和通知方式，再逐遍逐轮重放用例，调用 huru_test 采集平台回复，由独立 judge 子 agent 判定并淘汰，结果写入 run.json 并生成 Markdown 报告和气泡版 HTML 报告。
 ---
 
 # eval-run：按轮执行评测
@@ -196,6 +196,7 @@ for pass in 1..repeat:
   "ok": true,
   "robotId": "10312",
   "callId": "DEEPVOX_...",
+  "recordId": 14355939,
   "turns": [
     {
       "turnId": "CASE-001-T1",
@@ -233,6 +234,7 @@ for pass in 1..repeat:
 - `message_type`：从 `subContext` 截取 `类型：` 后的值。
 - `thinking_ms`：优先 `message.diagnosis.thinkingTiming.totalMs`，否则从 `subContext` 的 `思考耗时：(\d+)ms` 提取，没有就留空。
 - `reply_part_role`：`message.diagnosis.replyPartRole`，没有就留空。
+- `record_id`：取 `run_case` 返回的 `recordId`，写进每条轮次记录。它是平台「测试记录」里的测试编号（测试记录列表的「通话id」列展示的就是它），`call_id` 则是 `DEEPVOX_...` 的通话 ID，两者都保留。
 - 用户消息也保留（`speaker: "USER"`），供 judge 对齐轮次。
 - 同一轮的 `FIRST` + `CONTINUATION` 是多段正式回复，不要当成两个不同轮次。
 
@@ -270,6 +272,7 @@ for pass in 1..repeat:
       "turn_no": 1,
       "user_input": "...",
       "call_id": "DEEPVOX_...",
+      "record_id": 14355939,
       "status": "replied",
       "waited_ms": 4200,
       "reminder_only": false,
@@ -403,13 +406,13 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/update-run.mjs" append-round "<run.json>" "<ro
 node "$CLAUDE_PLUGIN_ROOT/scripts/build-report.mjs" "<run.json>"
 ```
 
-默认写到 `run.json` 同目录的 `report.md`。
+默认写到 `run.json` 同目录的 `report.md` 和 `report.html`：前者是 Markdown 文本报告，后者是气泡对话视图（用户 / 机器人消息分列，带测试编号、场景、类型和思考耗时）。
 
 3. 用简短中文向用户汇报：
    - `run_id`、机器人、评测集、repeat、目标轮次。
    - 每遍每轮的通过/失败数量。
    - 失败、待人工、阻塞、重放不稳定的用例清单和原因。
-   - 报告路径。
+   - 报告路径（`report.md` 和气泡对话版 `report.html`）。
    - 如需复测，告诉用户可以用“复测失败用例”开一次新运行（`scope.mode = "failed"`，基线为本次 `run_id`）。
 
 不要逐条粘贴完整对话；细节留在报告里。

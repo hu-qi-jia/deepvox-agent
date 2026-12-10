@@ -54,14 +54,15 @@ description: 呼入机器人文本测试：检查登录态、清理测试会话�
 - 沉默提醒、开场白、承接语不算正式回复，不会触发下一轮。
 - 会话提前结束（`callEndTime > 0`）时该轮 `status=ended`，后续轮 `not_run`。
 - 任一轮超时、发送失败或轮询失败会停止，后续轮 `not_run`，错误写在该轮 `error`。
-- 返回 `{ ok, robotId, callId, turns, warnings }`。`turns[].messages` 是平台原始消息，含 `name`（场景名）、`subContext`（类型 / 思考耗时）、`diagnosis.thinkingTiming.totalMs`。
+- 返回 `{ ok, robotId, callId, recordId, turns, warnings }`。`recordId` 是平台「测试记录」里的测试编号，`callId` 是 `DEEPVOX_...` 的通话 ID，两者不是同一个值。
+- `turns[].messages` 是平台原始消息，含 `name`（场景名）、`subContext`（类型 / 思考耗时）、`diagnosis.thinkingTiming.totalMs`。
 
 ## 使用约束
 
 - 同一机器人同一时间只能有一个文本测试会话，用例必须串行，不要并行调用 `run_case`。
 - 只调用测试接口，不改场景或全局配置。
 - 完整的多轮评测（表单、逐轮重放、独立判分、报告）用 `hurutest` 插件的 `eval-run`，不要在本技能里手工拼流程。
-- 工具不存在时，把 Huru 插件升级到 0.1.15 以上并重启会话。
+- 工具不存在时，把 Huru 插件升级到 0.1.17 以上并重启会话；要拿到 `recordId` 还需要 Chrome 扩展 0.2.10 以上。
 
 ## 常见问题
 

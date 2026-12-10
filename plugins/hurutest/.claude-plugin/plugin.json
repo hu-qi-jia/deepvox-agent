@@ -1,6 +1,6 @@
 {
   "name": "hurutest",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "呼入机器人文本评测：评测集生成、逐轮预期规划、按轮执行与 Markdown 报告。",
   "author": {
     "name": "hu-qi-jia"

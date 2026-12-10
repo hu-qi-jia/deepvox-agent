@@ -170,6 +170,14 @@
       };
     }
 
+    /** 平台「测试记录」里的测试编号（dialogue.recordId），和 callId 不是同一个值。 */
+    function recordIdOf(dialogue) {
+      if (!dialogue || typeof dialogue !== 'object') return null;
+      const value = dialogue.recordId !== undefined ? dialogue.recordId : dialogue.record_id;
+      if (value === undefined || value === null || value === '') return null;
+      return typeof value === 'number' ? value : String(value);
+    }
+
     function isBotMessage(message) {
       return !!message && String(message.speaker || '').toLowerCase() === 'bot';
     }
@@ -263,6 +271,7 @@
       const warnings = [];
       const results = [];
       let callId = '';
+      let recordId = null;
 
       try {
         try {
@@ -279,6 +288,8 @@
         while (Date.now() - readyStarted < readyTimeoutMs) {
           try {
             const initial = dialogueOf(await testDialogue(callId));
+            const initialRecordId = recordIdOf(initial.dialogue);
+            if (initialRecordId !== null) recordId = initialRecordId;
             initial.details.forEach((message, index) => known.add(messageKey(message, index)));
             beforeCount = initial.details.length;
             if (beforeCount > 0) break;
@@ -298,7 +309,7 @@
           try {
             await testSpeak(callId, turn.userInput);
           } catch (error) {
-            results.push({ turnId, userInput: turn.userInput, status: 'send_failed', messages: [], error: errorText(error), waitedMs: Date.now() - sentAt });
+            results.push({ turnId, userInput: turn.userInput, status: 'send_failed', messages: [], recordId, error: errorText(error), waitedMs: Date.now() - sentAt });
             break;
           }
 
@@ -318,6 +329,8 @@
               const parsed = dialogueOf(payload);
               lastDetails = parsed.details;
               lastDialogue = parsed.dialogue;
+              const parsedRecordId = recordIdOf(lastDialogue);
+              if (parsedRecordId !== null) recordId = parsedRecordId;
               fresh = lastDetails.filter((message, index) => !known.has(messageKey(message, index)) && index >= beforeCount);
               const hasFormal = fresh.some(isFormalBotMessage);
               if (fresh.some((message) => String(message.type || '').toLowerCase() === 'reminder' || String(message.subContext || '').indexOf('类型：沉默提醒') >= 0)) {
@@ -353,6 +366,7 @@
             turnId,
             userInput: turn.userInput,
             status: finalStatus,
+            recordId,
             messages: fresh,
             allMessages: lastDetails,
             dialogue: lastDialogue,
@@ -365,19 +379,19 @@
           beforeCount = lastDetails.length;
           if (finalStatus !== 'replied' && finalStatus !== 'ended') {
             for (let j = i + 1; j < inputTurns.length; j += 1) {
-              results.push({ turnId: inputTurns[j].turnId || `T${j + 1}`, userInput: inputTurns[j].userInput, status: 'not_run', messages: [] });
+              results.push({ turnId: inputTurns[j].turnId || `T${j + 1}`, userInput: inputTurns[j].userInput, status: 'not_run', messages: [], recordId });
             }
             break;
           }
           if (ended) {
             for (let j = i + 1; j < inputTurns.length; j += 1) {
-              results.push({ turnId: inputTurns[j].turnId || `T${j + 1}`, userInput: inputTurns[j].userInput, status: 'not_run', messages: [] });
+              results.push({ turnId: inputTurns[j].turnId || `T${j + 1}`, userInput: inputTurns[j].userInput, status: 'not_run', messages: [], recordId });
             }
             break;
           }
         }
       } catch (error) {
-        return { ok: false, error: errorText(error), robotId: id, callId, turns: results, warnings };
+        return { ok: false, error: errorText(error), robotId: id, callId, recordId, turns: results, warnings };
       } finally {
         if (callId) {
           try {
@@ -392,6 +406,7 @@
         ok: results.every((item) => item.status === 'replied' || item.status === 'ended' || item.status === 'not_run'),
         robotId: id,
         callId,
+        recordId,
         turns: results,
         warnings,
       };

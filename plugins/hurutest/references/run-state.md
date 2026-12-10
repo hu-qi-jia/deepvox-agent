@@ -63,6 +63,7 @@
               "turn_id": "CASE-001-T1",
               "user_input": "我家洗衣机坏了，想报修",
               "call_id": "DEEPVOX_...",
+              "record_id": 14355939,
               "messages": [
                 {
                   "speaker": "BOT",
@@ -105,6 +106,8 @@
 ```
 
 用例 `status`：`通过` / `失败` / `待人工` / `阻塞` / `未执行` / `重放不稳定`。
+
+`record_id`：平台「测试记录」里的测试编号（列表的「通话id」列展示的就是它）；`call_id` 是 `DEEPVOX_...` 的通话 ID。两者都从 `run_case` 返回，写进每条轮次记录。
 
 `replay_divergence`：非空时写 `{ "turn_id": "...", "expected": "...", "actual": "...", "reason": "..." }`。
 

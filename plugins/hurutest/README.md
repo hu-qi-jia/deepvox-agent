@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `eval-set` | 读场景配置快照，生成多轮评测剧本 | `03-测试记录/评测集/DS-*.json` 草稿 |
 | `eval-expect` | 补逐轮预期、关键检查点和用例级 criteria，确认评测集 | 同一份 JSON，`status=confirmed` |
-| `eval-run` | 弹表单、逐遍逐轮重放、独立 judge 判分、淘汰、落盘、出报告 | `03-测试记录/评测运行/<run_id>/run.json` + `report.md` |
+| `eval-run` | 弹表单、逐遍逐轮重放、独立 judge 判分、淘汰、落盘、出报告 | `03-测试记录/评测运行/<run_id>/run.json` + `report.md` + `report.html` |
 
 推荐顺序：`eval-set` → `eval-expect` → `eval-run`。
 
@@ -23,13 +23,13 @@
 
 ## 依赖
 
-1. Huru 插件 `>= 0.1.15`，提供 `huru_test` MCP 工具：
+1. Huru 插件 `>= 0.1.17`，提供 `huru_test` MCP 工具：
 
    - `probe`：检查登录态。
    - `clean`：清理当前机器人的文本测试会话。
-   - `run_case`：按顺序发送多轮、等待正式回复、返回每轮消息和 `callId`。
+   - `run_case`：按顺序发送多轮、等待正式回复、返回每轮消息、`callId` 和测试编号 `recordId`。
 
-2. Chrome 扩展 `>= 0.2.9`：已加载并连接，页面已登录并打开目标机器人配置页。更新扩展文件后要在 `chrome://extensions` 点一次“重新加载”，再刷新配置页。
+2. Chrome 扩展 `>= 0.2.10`：已加载并连接，页面已登录并打开目标机器人配置页。更新扩展文件后要在 `chrome://extensions` 点一次“重新加载”，再刷新配置页。
 3. 平台同一时间只允许一个文本测试会话，评测用例必须串行执行。
 
 ## 安装
@@ -80,4 +80,4 @@ node scripts/fingerprint.mjs --check <run.json> <配置目录>
 - 失败轮次的原因、证据、本轮预期和实际回复。
 - 承接语五项观察结果。
 - 平台思考耗时（`thinkingTiming.totalMs`），不含网络与轮询开销。
-- 运行警告和未捕获的配置指纹。
+- 测试编号（`recordId`）和通话 ID（`callId`）；`report.html` 里按用例做对话气泡回放，带场景、消息类型和思考耗时。

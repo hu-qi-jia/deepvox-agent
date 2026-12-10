@@ -140,8 +140,15 @@ test('build-report 输出轮次统计、失败详情和思考耗时', () => {
             turn_id: 'CASE-001-T1',
             turn_no: 1,
             status: 'replied',
+            call_id: 'DEEPVOX_test',
+            record_id: 14355939,
             waited_ms: 4200,
             messages: [
+              {
+                speaker: 'USER',
+                type: 'user',
+                context: '我家洗衣机坏了，想报修',
+              },
               {
                 speaker: 'BOT',
                 type: 'response_stream',
@@ -174,6 +181,16 @@ test('build-report 输出轮次统计、失败详情和思考耗时', () => {
   assert.match(text, /第1遍 · 第1轮 · CASE-001/);
   assert.match(text, /未追问设备类型就承诺上门/);
   assert.match(text, /1653ms/);
+  assert.match(text, /测试编号 14355939/);
+  assert.match(text, /DEEPVOX_test/);
+
+  assert.ok(fs.existsSync(output.report_html));
+  const html = fs.readFileSync(output.report_html, 'utf8');
+  assert.match(html, /class="msg user"/);
+  assert.match(html, /class="msg bot"/);
+  assert.match(html, /我家洗衣机坏了，想报修/);
+  assert.match(html, /已经帮您安排上门。/);
+  assert.match(html, /14355939/);
 });
 
 test('fingerprint 对同一份文件给出稳定摘要，并能校验 run.json', () => {

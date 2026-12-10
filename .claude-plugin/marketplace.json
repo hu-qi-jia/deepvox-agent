@@ -8,13 +8,13 @@
       "name": "huru",
       "source": "./plugins/huru",
       "description": "呼入机器人插件：读取 / 修改 / 建删场景 / 读取开关 / 文本测试五个技能 + 本地 MCP 直读直写场景字段",
-      "version": "0.1.16"
+      "version": "0.1.17"
     },
     {
       "name": "hurutest",
       "source": "./plugins/hurutest",
-      "description": "呼入机器人文本评测：评测集生成、逐轮预期规划、按轮执行与 Markdown 报告",
-      "version": "0.1.2"
+      "description": "呼入机器人文本评测：评测集生成、逐轮预期规划、按轮执行与 Markdown / 气泡 HTML 报告",
+      "version": "0.1.3"
     }
   ]
 }

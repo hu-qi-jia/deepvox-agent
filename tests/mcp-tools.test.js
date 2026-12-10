@@ -1041,7 +1041,7 @@ function fakeTestApi() {
           diagnosis: { thinkingTiming: { totalMs: 120 } },
         });
       }
-      return jsonResponse({ code: 200, data: { details: messages.slice(), dialogue: { callEndTime: 0 } } });
+      return jsonResponse({ code: 200, data: { details: messages.slice(), dialogue: { recordId: 14355939, callEndTime: 0 } } });
     }
     if (url.indexOf('tenant/info') >= 0) return jsonResponse({ code: 200, data: {} });
     return jsonResponse({ code: 200, data: {} });
@@ -1050,7 +1050,7 @@ function fakeTestApi() {
   return { fetchImpl, calls, messages };
 }
 
-test('huru_test run_case：两轮按顺序发送，返回每轮消息和 callId', async () => {
+test('huru_test run_case：两轮按顺序发送，返回每轮消息、测试编号和 callId', async () => {
   const api = fakeTestApi();
   const { tools } = setup({ fetchImpl: api.fetchImpl, scene: '故障报修问答' });
 
@@ -1068,6 +1068,8 @@ test('huru_test run_case：两轮按顺序发送，返回每轮消息和 callId'
 
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.callId, 'call-1');
+  assert.equal(result.recordId, 14355939);
+  assert.equal(result.turns[0].recordId, 14355939, '每轮带上平台测试编号');
   assert.equal(result.turns.length, 2);
   assert.equal(result.turns[0].status, 'replied');
   assert.equal(result.turns[1].status, 'replied');
