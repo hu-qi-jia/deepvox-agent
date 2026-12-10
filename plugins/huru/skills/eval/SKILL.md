@@ -1,0 +1,38 @@
+---
+name: eval
+description: 生成评测集并执行按轮评测。
+---
+
+# eval：呼入机器人评测
+
+三个阶段按顺序推进。每个阶段的详细规则在对应的 reference 里，开始前先读那一份。
+
+| 阶段 | 做什么 | 详细规则 | 产物 |
+| --- | --- | --- | --- |
+| 一、生成骨架 | 读场景配置，生成多轮剧本草稿 | `${CLAUDE_PLUGIN_ROOT}/references/eval-set.md` | `03-测试记录/评测集/DS-<日期>-<序号>.json`，`status=draft` |
+| 二、补预期并确认 | 逐轮补预期和用例级判据，校验后确认 | `${CLAUDE_PLUGIN_ROOT}/references/eval-expect.md` | 同一份 JSON，`status=confirmed` |
+| 三、执行评测 | 弹表单、逐遍逐轮重放、独立 judge 判分、出报告 | `${CLAUDE_PLUGIN_ROOT}/references/eval-run.md` | `03-测试记录/评测运行/<run_id>/run.json`、`report.md`、`report.html` |
+
+## 进哪个阶段
+
+- “生成评测集 / 建评测集 / 补测试用例 / 按场景出题” → 阶段一。
+- “补评测预期 / 规划评测结果 / 把评测集确认下来” → 阶段二。
+- “跑评测 / 执行评测 / 回归测试 / 复测失败用例 / 继续上次评测” → 阶段三。
+- 用户要跑评测但没有 `confirmed` 的评测集：先走阶段一、阶段二，再进阶段三；不要拿草稿直接跑。
+- 用户一句话里要连续做几件事（例如“生成评测集然后跑一下”）：按阶段顺序推进，每个阶段结束时按该阶段的交付要求汇报。
+
+## 共享硬规则
+
+1. 只读机器人配置，不修改任何场景或全局配置。
+2. 场景配置以本地定稿快照为准；没有快照时用 `huru_pull` 只读拉取。
+3. 用户输入按原话保存和发送，不做书面化改写。
+4. 每个阶段开始前先读该阶段的 reference。`eval-rules.md` 是评测 SOP 的同步副本：执行流程以 `eval-run.md` 为准（轮优先重放、每轮一个独立 judge 子 agent、`repeat` 是整遍重复），覆盖要求、判定维度和报告要求以 `eval-rules.md` 为准；思考耗时只记录平台返回的 `thinkingTiming.totalMs`，不采集达芬奇响应时长。
+5. 文本测试只走 `huru_test` 工具（见 `text-test.md`），不做 UI 自动化、不走 SIP。
+6. 配套文档：`dataset-schema.md`（评测集结构）、`run-state.md`（运行状态）、`judge-prompt.md`（judge 子 agent 提示词）。
+7. 脚本在 `${CLAUDE_PLUGIN_ROOT}/scripts/`：`validate-dataset.mjs`、`init-run.mjs`、`update-run.mjs`、`fingerprint.mjs`、`build-report.mjs`。
+8. 展示轮次：阶段一交付时列出全部用例的轮次表；阶段三结束时逐轮展示非通过用例的对话。格式见各自的 reference，必做。
+
+## 产物路径
+
+- 评测集：`03-测试记录/评测集/DS-<YYYYMMDD>-<序号>.json`；项目里没有 `03-测试记录/` 时用 `.eval/`。
+- 运行：`03-测试记录/评测运行/<run_id>/`；没有 `03-测试记录/` 时用 `.eval/<run_id>/`。

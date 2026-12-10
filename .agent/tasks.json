@@ -1,6 +1,6 @@
 {
   "project": "呼入机器人插件",
-  "updated": "2026-12-05",
+  "updated": "2026-12-10",
   "_schema": {
     "id": "T1，递增",
     "title": "一句话",
@@ -392,6 +392,18 @@
         "T29"
       ],
       "note": "2026-12-07 完成，并在真实页面上验证通过（机器人 10312）：新建「测试3」→ 列表里有它；不传 confirm 删除只提示；删除「测试3」和「测试2」都回读确认，删除前各存了一版本地快照；读取开关切到 local 后 huru_pull 返回本地快照、不碰页面，验证完切回 live；之后又新建了「测试3」「测试4」留在机器人上。技能从 huru-create 改名为 huru-scene。扩展 0.2.6，插件 0.1.12。npm test 419 条通过。"
+    },
+    {
+      "id": "T32",
+      "title": "统一成一个 huru 插件（并入 WTF 与 hurutest）",
+      "status": "doing",
+      "size": "L",
+      "spec_ref": "AC-27、AC-28、AC-29",
+      "acceptance": "插件只有 init / build / eval / kb 四个技能；plugins/hurutest、huru-* 包装技能、.claude/skills 副本移除；规则文档在 plugins/huru/references；npm test 通过。",
+      "deps": [
+        "T31"
+      ],
+      "note": "2026-12-10 开始。WTF 的 init / build / search / capture 并入，test 技能删除；hurutest 三个技能合成 /huru:eval；MCP 中台不动。"
     }
   ]
 }

@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-（2026-12-07）v1、v2、v3 都已完成：两个字段的「展开」按钮、全屏编辑弹窗、实时同步、字数与超限提示、配置页、模型配置、「一键结构化」、格式检查、弹窗里插入变量，以及 Claude Code / Codex 通过 MCP 直读直写 14 个文本字段和 5 个标签类字段（完成条件、场景红线、转人工条件、全局红线、意图调教），新建 / 删除场景，读取来源开关（实时 / 只读本地快照）。技能拆成五个：`/huru:huru-read`、`/huru:huru-write`、`/huru:huru-scene`、`/huru:huru-mode`、`/huru:huru-test`。v3 也已打包成 Claude Code / Codex 插件。任务队列见 [`.agent/tasks.json`](.agent/tasks.json)。
+（2026-12-07）v1、v2、v3 都已完成：两个字段的「展开」按钮、全屏编辑弹窗、实时同步、字数与超限提示、配置页、模型配置、「一键结构化」、格式检查、弹窗里插入变量，以及 Claude Code / Codex 通过 MCP 直读直写 14 个文本字段和 5 个标签类字段（完成条件、场景红线、转人工条件、全局红线、意图调教），新建 / 删除场景，读取来源开关（实时 / 只读本地快照）。（2026-12-10）仓库只发布一个 Claude Code 插件 `huru`：脚手架、配置、评测、知识库四个技能（`/huru:init`、`/huru:build`、`/huru:eval`、`/huru:kb`）加本地 MCP 中台；原来的 hurutest 插件和五个 `huru-*` 包装技能已并入，Codex 侧只保留 MCP。任务队列见 [`.agent/tasks.json`](.agent/tasks.json)。
 
 ## 安装
 
@@ -25,7 +25,7 @@ claude plugin marketplace add hu-qi-jia/deepvox-agent
 claude plugin install huru@huru-marketplace --scope user
 ```
 
-装好后重启会话，用 `/huru:huru-read`（读）、`/huru:huru-write`（改）、`/huru:huru-scene`（建 / 删场景）、`/huru:huru-mode`（读取来源开关）、`/huru:huru-test`（文本测试）；MCP 工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push` / `__huru_create_scene` / `__huru_delete_scene` / `__huru_mode` / `__huru_test`。
+装好后重启会话，四个命令：`/huru:init`（建项目脚手架）、`/huru:build`（配置场景并写回平台）、`/huru:eval`（生成评测集并按轮评测）、`/huru:kb`（检索或沉淀经验）。MCP 工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push` / `__huru_create_scene` / `__huru_delete_scene` / `__huru_mode` / `__huru_test`。
 
 ### 3. Codex 插件（可选）
 
@@ -34,7 +34,7 @@ codex plugin marketplace add hu-qi-jia/deepvox-agent --ref main
 codex plugin add huru@deepvox-agent
 ```
 
-装好后重启 Codex；`codex mcp list` 里能看到 `huru`，`/skills` 里是 `huru:huru-read`、`huru:huru-write`、`huru:huru-scene`、`huru:huru-mode`、`huru:huru-test`。
+装好后重启 Codex；`codex mcp list` 里能看到 `huru`。Codex 侧只提供 MCP 工具，技能都在 Claude Code 插件里。
 
 > 仓库是私有的；换设备时先 `gh auth login`（或配好 git 凭据）。GitHub 直连不通时，先设置 `HTTPS_PROXY`（或给 git 配 `http.proxy`）再执行上面的命令。
 > 两个插件都依赖第 1 步的 Chrome 扩展；不装扩展时 MCP 服务器能启动，但 `huru_status` 会提示未连接。
@@ -112,7 +112,7 @@ claude plugin marketplace add hu-qi-jia/deepvox-agent
 claude plugin install huru@huru-marketplace --scope user
 ```
 
-装好后在新会话里用 `/huru:huru`，工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push`。插件说明见 [`plugins/huru/README.md`](plugins/huru/README.md)。
+装好后在新会话里用四个命令（见上面「安装」）；MCP 工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push` / `__huru_create_scene` / `__huru_delete_scene` / `__huru_mode` / `__huru_test`。插件说明见 [`plugins/huru/README.md`](plugins/huru/README.md)。
 
 插件按「本地目录」安装，直接从本仓库的 `plugins/huru/` 读取；仓库搬家后重新执行上面两行。本地开发时把第一条换成仓库路径即可。
 
@@ -127,6 +127,7 @@ claude plugin install huru@huru-marketplace --scope user
 | `huru_create_scene` | 新建一个只有名称的空场景（走页面接口，写完回读场景列表确认） |
 | `huru_delete_scene` | 删除一个场景及其全部配置（走页面接口）。不可撤销；必须传 `confirm: true`；删除前自动存一版本地快照 |
 | `huru_mode` | 查看 / 切换读取来源：`live` 读页面上的最新配置，`local` 只读本地最新快照、不读页面（写入照常写服务器）。开关存在 `.huru/config.json` |
+| `huru_test` | 文本测试：`probe` 查登录态、`clean` 清会话、`run_case` 按轮发送并等正式回复，返回每轮消息、通话 ID 和测试编号 |
 
 字段范围是 14 个单值文本字段（场景名称、场景意图、场景目标、处理流程、专家 Prompt、场景职责、边界条件、场景知识、对话原则、表达约束、情绪安抚、完成话术策略、正例、反例）。「高级配置」要先在页面上展开，里面的 9 个字段才会挂载。
 
@@ -140,7 +141,7 @@ claude plugin install huru@huru-marketplace --scope user
 | 全局红线 | 全局配置 → 高级配置 → 对话基线 | 最多 6 条 | ≤ 30 字 |
 | 意图调教 | 全局配置 → 高级配置 → 意图调教 | 最多 10 条 | 用户输入、原因各 ≤ 100 字 |
 
-红线、完成条件一行一条；转人工按「`### 条件组 N：方式` + `条件：内容`」写；意图调教按「`### 示例 N` + 用户输入 / 命中场景 / 原因」写。格式见 [`plugins/huru/skills/huru/SKILL.md`](plugins/huru/skills/huru/SKILL.md)。写的是当前打开的页面时，页面表单不会自动更新，要先刷新页面再继续编辑。
+红线、完成条件一行一条；转人工按「`### 条件组 N：方式` + `条件：内容`」写；意图调教按「`### 示例 N` + 用户输入 / 命中场景 / 原因」写。格式见 [`plugins/huru/references/mcp-tools.md`](plugins/huru/references/mcp-tools.md)。写的是当前打开的页面时，页面表单不会自动更新，要先刷新页面再继续编辑。
 
 选中右侧的「全局配置」卡片时，同样四个工具自动改用全局字段（22 个单值文本：角色名称、话术风格、开场白话术、各类兜底与沉默提醒话术、对话原则、表达约束、情绪基线、完成话术策略等），版本快照存到 `.huru/<机器人id>/全局配置/`。数字、下拉和其余列表类控件不做。
 
@@ -160,7 +161,7 @@ codex plugin marketplace add <本仓库路径>
 codex plugin add huru@deepvox-agent
 ```
 
-装好后重启 Codex：`codex mcp list` 里能看到 `huru`，`/skills` 里是 `huru:huru`。Codex 用 `plugins/huru/.mcp.codex.json`（`cwd: "."`，从插件缓存根目录启动服务器）；它不会展开 Claude 的 `${CLAUDE_PLUGIN_ROOT}`，所以两份 MCP 配置分开。
+装好后重启 Codex：`codex mcp list` 里能看到 `huru`。Codex 用 `plugins/huru/.mcp.codex.json`（`cwd: "."`，从插件缓存根目录启动服务器）；它不会展开 Claude 的 `${CLAUDE_PLUGIN_ROOT}`，所以两份 MCP 配置分开。
 
 Codex 运行在插件缓存里，版本快照写到 `~/.huru/`（Claude Code 仍写项目下的 `.huru/`）。扩展仍然要按上面的「加载」装好并打开配置页。
 
@@ -197,9 +198,8 @@ tools/lib/                 MCP 协议、WebSocket 桥、版本文档
 tools/build.mjs            打包：生成 dist/ 和 release/*.zip
 tools/sync-plugin.mjs      把共享源码同步进 plugins/huru/
 .claude-plugin/marketplace.json  插件市场清单
-.claude/skills/huru-read/   项目内的读取技能（huru-write、huru-scene、huru-mode 同理）
 .agents/plugins/marketplace.json  Codex 插件市场清单
-plugins/huru/              Claude Code / Codex 插件（五个技能 + 服务器 + ws 依赖）
+plugins/huru/              Claude Code 插件（四个技能 + references + 脚本 + 模板 + MCP 服务器 + ws 依赖）；Codex 侧只用它的 MCP
 icons/                     扩展图标（16 / 32 / 48 / 128）
 assets/icon-source.jpg     图标源图
 tests/                     node 单元测试

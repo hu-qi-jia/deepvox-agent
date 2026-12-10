@@ -1,0 +1,6 @@
+{
+  "schema_version": "wtf-tasks/v1",
+  "project": "{{CLIENT}}",
+  "updated_at": "{{UPDATED_AT}}",
+  "tasks": []
+}

@@ -1,7 +1,7 @@
 {
   "name": "huru",
-  "version": "0.1.17",
-  "description": "读写网易云商呼入机器人配置页的场景字段：MCP 服务器 + 读取 / 修改 / 建删场景 / 读取开关四个技能",
+  "version": "0.2.2",
+  "description": "呼入机器人 MCP 中台：读写网易云商呼入机器人配置页的场景字段。",
   "author": {
     "name": "hu-qi-jia"
   },
@@ -13,12 +13,11 @@
     "mcp",
     "chrome-extension"
   ],
-  "skills": "./skills/",
   "mcpServers": "./.mcp.codex.json",
   "interface": {
     "displayName": "呼入机器人助手",
     "shortDescription": "读写网易云商呼入机器人场景字段",
-    "longDescription": "通过浏览器扩展桥，直接读写 b.163.com 呼入机器人配置页的场景字段：查看、改写、填充处理流程、场景知识等，支持跨场景写入和本地快照。",
+    "longDescription": "通过浏览器扩展桥，直接读写 b.163.com 呼入机器人配置页的场景字段：查看、改写、填充处理流程、场景知识等，支持跨场景写入和本地快照。Codex 侧只提供 MCP 工具，技能在 Claude Code 插件里。",
     "developerName": "hu-qi-jia",
     "category": "Productivity",
     "capabilities": [

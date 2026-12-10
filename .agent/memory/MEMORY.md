@@ -24,13 +24,13 @@
 
 （每次收尾都更新这一节。）
 
-- 当前里程碑：v1、v2、v3 代码全部完成；v3 已在真实页面验收通过（14 个字段读写、隐藏页签、超限拒绝）；已打包成 Claude Code / Codex 插件（T22、T28）；MCP 支持「全局配置」22 个文本字段（T23）、跨场景只读（T24）和跨场景写入（T25）；当前页面写入后自动点「保存」（T26）；2026-12-07 标签 / 列表类字段经接口读写（T29），已在真实页面上端到端验证通过
-- 进行中：无
-- 下一步：重开会话让插件 0.1.10 生效（四个技能和新工具）；T29、T30 都已在真实页面上验证通过，改动尚未 commit
+- 当前里程碑：v1、v2、v3 完成；2026-12-08 加了文本测试工具 `huru_test` 和 hurutest 评测插件（已提交 92b27b8）；2026-12-10 把 WTF、hurutest 和五个 `huru-*` 技能合并成一个 `huru` 插件 0.2.0（`/huru:init`、`/huru:build`、`/huru:eval`、`/huru:kb` + MCP 中台）
+- 进行中：T32 合并（本机旧插件待清理，改动尚未 commit）
+- 下一步：用户确认后卸载 hurutest 和 WTF、归档 Codex 的 `inbound-agent-eval`、更新 huru 插件并重开会话；然后提交推送
 - 备注：标签 / 列表类字段（完成条件、场景红线、转人工条件、全局红线、意图调教）只走接口：场景 `scene/detail` + `scene/save`，全局 `config/global/detail` + `config/global/save`；条数和每条字数由插件按页面规则校验，不依赖后端。写当前打开的页面时整批走接口并提示刷新页面。格式与规则见 `research/FINDINGS.md`「标签 / 列表类字段」和 `src/lib/mcp-list.js`。
 - 备注：后端保存场景时要求场景意图、场景目标、完成条件、处理流程四项都非空（code 1010「场景配置不完整」）；新建的空场景只写列表类字段会被拒。
 - 备注：版本文件里，正文里和字段小节重名的 `##` 标题会加一个零宽空格转义（`tools/lib/version-doc.mjs`），读文件时还原；`###` 和不重名的标题原样写。
-- 备注：技能是四个：`huru-read`（读）、`huru-write`（改）、`huru-scene`（新建 / 删除场景）、`huru-mode`（查看 / 切换读取来源）；新建走 `scene/create`，删除走 `scene/delete`（要 `confirm: true`，删除前自动存一版本地快照）。读取来源开关在 `.huru/config.json` 的 `readMode`（`live` / `local`），用 `huru_mode` 切换，`huru_status` 会报当前模式。
+- 备注：MCP 工具 8 个（status / scan / pull / push / create_scene / delete_scene / mode / test），定位是中台，不含业务逻辑；技能只有 `init`、`build`、`eval`、`kb` 四个，参数和字段上限见 `plugins/huru/references/mcp-tools.md`，文本测试见 `text-test.md`。规则文档以 `plugins/huru/references/` 为准（配置手册、框架模板、系统提示词、评测 SOP 从知识库复制），知识库四份文档标了 `plugin_mirror`。新建走 `scene/create`，删除走 `scene/delete`（要 `confirm: true`，删除前自动存一版本地快照）。读取来源开关在 `.huru/config.json` 的 `readMode`（`live` / `local`），用 `huru_mode` 切换，`huru_status` 会报当前模式。
 - 备注：端口 47820 被旧版本服务器占着时，新会话的服务器会自动改成代理转发给旧实例，工具行为就像旧版；`claude plugin update` 之后如果行为没变，先看是不是还有旧的 `mcp-server.mjs` 进程占着端口。
 - 备注：跨场景写入走 `scene/detail` → 只替换指定字段 → `scene/save`（带 `rowVersion`）→ 回读核对；空场景保存要求场景目标 / 完成条件 / 处理流程齐全，「完成条件」是 `completionConfig.criteria` 字符串数组，按行读写（`SCENE_API_FIELDS`，只走接口不走页面表单）。接口成功码实测 0/200 都算成功。
 - 备注：当前页面写入默认自动点页面自己的「保存」按钮；`save: false` 只改表单。自动保存实测页面上只有一个可见可用的「保存」按钮。

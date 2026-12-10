@@ -46,20 +46,21 @@ test('插件：市场清单、插件清单与 MCP 配置', () => {
   assert.deepEqual(mcp.mcpServers.huru.args, ['${CLAUDE_PLUGIN_ROOT}/tools/mcp-server.mjs']);
 });
 
-test('插件：五个技能文件随包带上', () => {
+test('插件：四个技能文件随包带上，没有旧的包装技能', () => {
   const expected = {
-    'huru-read': /huru_pull/,
-    'huru-write': /huru_push/,
-    'huru-scene': /huru_create_scene/,
-    'huru-mode': /huru_mode/,
-    'huru-test': /huru_test/,
+    init: /scaffold\.mjs/,
+    build: /huru_push/,
+    eval: /huru_test/,
+    kb: /索引\.md/,
   };
   for (const [name, pattern] of Object.entries(expected)) {
     const skill = fs.readFileSync(path.join(plugin, 'skills', name, 'SKILL.md'), 'utf8');
     assert.match(skill, new RegExp(`^---\\nname: ${name}\\n`));
     assert.match(skill, pattern);
   }
-  assert.equal(fs.existsSync(path.join(plugin, 'skills', 'huru')), false, '合并的 huru 技能应该已经拆掉');
+  const skills = fs.readdirSync(path.join(plugin, 'skills')).sort();
+  assert.deepEqual(skills, ['build', 'eval', 'init', 'kb']);
+  assert.equal(fs.existsSync(path.join(root, 'plugins', 'hurutest')), false, 'hurutest 应该已经并入 huru');
 });
 
 test('插件：ws 依赖已随包带上，版本与安装的一致', () => {

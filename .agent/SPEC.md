@@ -107,6 +107,13 @@ v3（Claude Code 直写）：
 - [ ] AC-26：按字段拉取。`huru_pull` 传 `fields`（中文名或 id）时，快照里只写这些字段，元信息记一行 `fields:`；不认识的字段名直接报错；同样字段再拉一次、内容没变时不新建文件；按字段的快照推回去只写文件里有的字段；本地模式下从最新全量快照里摘出指定字段；推送后的完整快照策略不变；`npm test` 通过。
 - [ ] AC-25：读取来源开关与技能拆分。`huru_status` 返回 `readMode`（`live` / `local`）和规则说明；`huru_mode` 能查看和切换，配置存在 `.huru/config.json`；`local` 时 `huru_pull` 只返回本地最新快照、不调用扩展（没有快照时报可读错误，多个机器人都存了同名场景时可用 `robot` 指定），`huru_push` 仍然写服务器并在返回里标明；插件里是 `huru-read`、`huru-write`、`huru-scene`、`huru-mode` 四个技能，合并的 `huru` 技能已移除；`npm test` 通过。
 
+v4（统一插件，2026-12-10）：
+
+- [ ] AC-27：仓库只发布一个 Claude Code 插件 `huru`，命令是 `/huru:init`、`/huru:build`、`/huru:eval`、`/huru:kb` 四个，描述各一句话；`plugins/hurutest/`、五个 `huru-*` 包装技能、仓库根 `.claude/skills/` 副本都已移除；MCP 服务器和 8 个 `huru_*` 工具不变；`npm test` 通过。
+- [ ] AC-28：`/huru:eval` 一个技能覆盖评测集生成、补预期、按轮执行三段；每次执行前必弹表单（含续跑）；生成后展示对话轮次表，结束时展示非通过用例的轮次；`npm test` 通过。
+- [ ] AC-29：规则文档以插件 references 为准：配置手册、框架模板、系统提示词参考标准、评测 SOP 四份在 `plugins/huru/references/`；WTF 技能里抄写的规则正文和 Codex 派活模板已删除；知识库四份文档的 frontmatter 标明 `plugin_mirror`。
+- [ ] AC-30：四份规则文档以知识库为源，`npm run kb:sync` 后插件副本与知识库一致（`npm test` 检查，知识库不在本机时跳过）；脚手架生成 `台账.md` 和 `99-归档/`，`/huru:build`、`/huru:eval` 收尾时更新台账；`npm test` 通过。
+
 ## 技术约束
 
 - 技术栈：Chrome MV3 扩展（原生 JS / HTML / CSS，无构建工具）

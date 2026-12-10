@@ -1,7 +1,7 @@
 {
   "name": "huru",
-  "version": "0.1.17",
-  "description": "通过浏览器扩展桥读写网易云商呼入机器人的场景字段：读取 / 修改 / 建删场景 / 读取开关四个技能 + 本地 MCP 服务器",
+  "version": "0.2.2",
+  "description": "呼入机器人：脚手架、配置、评测、知识库四个技能 + 本地 MCP 中台。",
   "author": {
     "name": "hu-qi-jia"
   }
