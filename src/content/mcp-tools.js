@@ -590,7 +590,7 @@
       return fields;
     }
 
-    /** 接口返回的 detail → 全局字段的展示形态（22 个文本 + 全局红线 / 意图调教）。 */
+    /** 接口返回的 detail → 全局字段的展示形态（22 个文本 + 全局红线 / 意图调教 + 数字 / 选择）。 */
     function globalFieldsFromDetail(detail, vars, sceneNameOf) {
       const fields = PromptMcpFields.GLOBAL_FIELDS.map((field) => {
         const raw = readNode(detail, fieldPath(field.id));
@@ -609,8 +609,24 @@
       });
       const table = PromptMcpFields.GLOBAL_API_FIELDS;
       for (const field of table) {
-        if (field.kind !== 'number') continue;
+        if (field.kind !== 'number' && field.kind !== 'select') continue;
         const raw = readNode(detail, fieldPath(field.id));
+        if (field.kind === 'select') {
+          const available = typeof raw === 'string';
+          const option = available ? field.options.find((item) => item.value === raw) : null;
+          fields.push({
+            id: field.id,
+            label: field.label,
+            kind: 'select',
+            available,
+            hidden: false,
+            // 快照里写中文名（转接人工 / 挂断通话），推回去时中文名和英文值都认。
+            text: !available ? '' : option ? option.label : raw,
+            count: null,
+            max: null,
+          });
+          continue;
+        }
         const available = typeof raw === 'number';
         fields.push({
           id: field.id,
@@ -971,6 +987,16 @@
           return { problem: `${field.label}：要在 ${field.min} 到 ${field.max} 之间，现在是 ${number}` };
         }
         return { item: { field, path, value: number, count: number } };
+      }
+
+      if (field.kind === 'select') {
+        const text = String(entry.text === null || entry.text === undefined ? '' : entry.text).trim();
+        const option = field.options.find((item) => item.value === text || item.label === text);
+        if (!option) {
+          const choices = field.options.map((item) => `${item.value}（${item.label}）`).join(' 或 ');
+          return { problem: `${field.label}：只能填 ${choices}，现在是「${entry.text}」` };
+        }
+        return { item: { field, path, value: option.value, count: null } };
       }
 
       let value = entry.text;

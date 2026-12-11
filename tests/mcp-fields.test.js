@@ -151,7 +151,7 @@ test('跨场景接口字段：三个列表类字段只走接口不走页面表�
   assert.equal(resolve('场景红线'), null);
 });
 
-test('全局接口字段：全局红线、意图调教和三个数字字段', () => {
+test('全局接口字段：全局红线、意图调教、三个数字字段和两个选择型字段', () => {
   assert.deepEqual(
     GLOBAL_API_FIELDS.map((field) => [field.id, field.label, field.kind, field.max]),
     [
@@ -160,6 +160,8 @@ test('全局接口字段：全局红线、意图调教和三个数字字段', ()
       ['fallback_maxRounds', '兜底触发轮数', 'number', 10],
       ['silenceReminder_intervalSec', '沉默触发间隔（秒）', 'number', 60],
       ['silenceReminder_maxCount', '沉默最大提醒次数', 'number', 5],
+      ['fallback_action', '兜底动作', 'select', undefined],
+      ['silenceReminder_exceedAction', '沉默超限动作', 'select', undefined],
     ],
   );
   assert.equal(resolveGlobalApi('全局红线').id, 'roleAndStyle_globalRedLines');
@@ -175,6 +177,23 @@ test('全局接口字段：全局红线、意图调教和三个数字字段', ()
   assert.equal(resolveAny('转人工条件').id, 'completionConfig_handoffRuleGroups');
   assert.deepEqual(pathOf('fallback_maxRounds'), ['fallback', 'maxRounds']);
   assert.deepEqual(pathOf('silenceReminder_intervalSec'), ['silenceReminder', 'intervalSec']);
+});
+
+test('全局选择型字段：兜底动作和沉默超限动作只有两个选项', () => {
+  const options = [
+    { value: 'HANDOFF', label: '转接人工' },
+    { value: 'HANGUP', label: '挂断通话' },
+  ];
+  assert.equal(resolveGlobalApi('兜底动作').id, 'fallback_action');
+  assert.equal(resolveGlobalApi('fallback_action').kind, 'select');
+  assert.equal(resolveGlobalApi('沉默超限动作').id, 'silenceReminder_exceedAction');
+  assert.deepEqual(resolveGlobalApi('兜底动作').options, options);
+  assert.deepEqual(resolveGlobalApi('沉默超限动作').options, options);
+  assert.equal(resolveGlobalApi('兜底动作').options, resolveGlobalApi('沉默超限动作').options, '两个字段共用同一组选项');
+  assert.deepEqual(pathOf('fallback_action'), ['fallback', 'action']);
+  assert.deepEqual(pathOf('silenceReminder_exceedAction'), ['silenceReminder', 'exceedAction']);
+  assert.equal(resolve('兜底动作', 'global'), null, '页面上是两张卡片，没有 id，不进页面表单表');
+  assert.equal(resolveAny('兜底动作').id, 'fallback_action');
 });
 
 test('字段 id → 配置路径：按 _ 切开，纯数字的段是数组下标', () => {

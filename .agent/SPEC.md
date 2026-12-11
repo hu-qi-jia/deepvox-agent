@@ -116,6 +116,7 @@ v4（统一插件，2026-12-10）：
 - [ ] AC-31：达芬奇排查。`/huru:davinci` 按测试编号（`recordId` = 达芬奇会话 SessionId）查模型链路：`huru_davinci` 的 `whoami` / `list` / `detail` 从机器人配置页带登录态调 `gate.netease.com/davinci/api/v2`，未登录时给可读提示；`/huru:eval` 出完报告后每次都问是否排查；`npm test` 通过。
 - [ ] AC-32：知识库四份文档和出题指南是外挂。默认内容随插件分发在 `plugins/huru/defaults/`，`references/` 里没有；装上后的第一次会话由 SessionStart 钩子提示设置，`addons.mjs` 的 `init`（采用默认 / `--empty` 自建 / `--kb-dir` 引用）/ `set` / `reset` / `show` 可用，已存在的文件不覆盖；找不到外挂时 `build` 和 `eval` 出题阶段按 `references/addons.md` 降级，按轮次执行和判定标准不受影响；`npm test` 通过。
 - [ ] AC-33：全局配置写入不依赖页面表单。`huru_push` 传 `target: "global"` 或当前页面停在「全局配置」时一律走 `write_global`，不调 `write_fields` / `save_page`，返回里提示刷新页面；`setPath` 遇到数字下标建数组；`read_global` / `write_global` 支持兜底触发轮数（1 ~ 10）、沉默触发间隔（秒）（1 ~ 60）、沉默最大提醒次数（1 ~ 5）三个数字字段，非整数或越界整批拒绝；`npm test` 通过。
+- [ ] AC-34：全局配置的两个选择型字段经接口读写。`read_global` / `write_global` 支持兜底动作（`fallback.action`）和沉默超限动作（`silenceReminder.exceedAction`），取值 `HANDOFF`（转接人工）或 `HANGUP`（挂断通话），中文名也认，其他值整批拒绝；读取时显示中文名；`npm test` 通过。
 
 ## 技术约束
 

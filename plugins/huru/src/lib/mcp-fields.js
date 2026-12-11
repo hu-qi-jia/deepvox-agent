@@ -3,9 +3,9 @@
 // - 场景字段（scene）：选中某个场景时表单里的字段
 // - 全局字段（global）：选中「全局配置」卡片时表单里的字段
 //
-// 都不含列表类控件（完成条件、场景红线、转人工条件、全局红线、意图调教）和下拉框——
+// 都不含列表类控件（完成条件、场景红线、转人工条件、全局红线、意图调教）和选择型控件——
 // 那些不是「整段文本」。列表类字段只走接口，定义在下面的 SCENE_API_FIELDS /
-// GLOBAL_API_FIELDS 里；全局另有三个数字输入框也只走接口。
+// GLOBAL_API_FIELDS 里；全局另有三个数字输入框和两个卡片选择也只走接口。
 //
 // 场景字段的上限来自页面自己的表单规则（2026-12-05 从页面脚本确认）：
 // knowledge / systemPrompt 20000，processFlow 4000，boundaryConditions 500，
@@ -60,6 +60,13 @@
     ].map((item) => Object.freeze(item)),
   );
 
+  // 页面上的两张卡片选择（不是下拉框，也没有 id）：HANDOFF 转接人工 / HANGUP 挂断通话。
+  // 选项来自页面脚本 js/23.*.chunk.js（2026-12-11 确认）。
+  const ACTION_OPTIONS = Object.freeze([
+    Object.freeze({ value: 'HANDOFF', label: '转接人工' }),
+    Object.freeze({ value: 'HANGUP', label: '挂断通话' }),
+  ]);
+
   const GLOBAL_API_FIELDS = Object.freeze(
     [
       { id: 'roleAndStyle_globalRedLines', label: '全局红线', kind: 'list', max: 30, minItems: 0, maxItems: 6 },
@@ -68,6 +75,8 @@
       { id: 'fallback_maxRounds', label: '兜底触发轮数', kind: 'number', min: 1, max: 10 },
       { id: 'silenceReminder_intervalSec', label: '沉默触发间隔（秒）', kind: 'number', min: 1, max: 60 },
       { id: 'silenceReminder_maxCount', label: '沉默最大提醒次数', kind: 'number', min: 1, max: 5 },
+      { id: 'fallback_action', label: '兜底动作', kind: 'select', options: ACTION_OPTIONS },
+      { id: 'silenceReminder_exceedAction', label: '沉默超限动作', kind: 'select', options: ACTION_OPTIONS },
     ].map((item) => Object.freeze(item)),
   );
 
@@ -153,7 +162,7 @@
     return INDEXES.scene.byId.get(key) || INDEXES.scene.byLabel.get(normalize(key)) || INDEXES.sceneApi.byId.get(key) || INDEXES.sceneApi.byLabel.get(normalize(key)) || null;
   }
 
-  /** 全局配置接口用的字段：22 个文本字段 + 列表类（全局红线、意图调教）。 */
+  /** 全局配置接口用的字段：22 个文本字段 + 列表类（全局红线、意图调教）+ 三个数字 + 两个选择。 */
   function resolveGlobalApi(input) {
     const key = String(input === null || input === undefined ? '' : input).trim();
     if (!key) return null;

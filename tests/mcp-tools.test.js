@@ -923,7 +923,7 @@ function globalApi(options = {}) {
   return { fetchImpl, posts, urls, detail: () => detail };
 }
 
-test('read_global：22 个全局文本字段 + 全局红线 + 意图调教', async () => {
+test('read_global：22 个全局文本字段 + 全局红线 + 意图调教 + 数字和选择型字段', async () => {
   const api = globalApi();
   const { tools } = setup({ fetchImpl: api.fetchImpl });
   const result = await tools.call('read_global', {});
@@ -931,13 +931,15 @@ test('read_global：22 个全局文本字段 + 全局红线 + 意图调教', asy
   assert.equal(result.target, 'global');
   assert.equal(result.sceneName, '全局配置');
   assert.equal(result.rowVersion, 5);
-  assert.equal(result.fields.length, 27);
+  assert.equal(result.fields.length, 29);
   const byId = Object.fromEntries(result.fields.map((field) => [field.id, field]));
   assert.equal(byId.roleAndStyle_name.text, '小助手');
   assert.equal(byId.roleAndStyle_dialoguePrinciples.text, '原则{{门店名称}}');
   assert.equal(byId.silenceReminder_texts_0.text, '在吗');
   assert.equal(byId.fallback_maxRounds.available, false, '接口里没给数字字段时标成不可用');
   assert.equal(byId.fallback_maxRounds.text, '');
+  assert.equal(byId.fallback_action.available, false, '接口里没给兜底动作时标成不可用');
+  assert.equal(byId.fallback_action.text, '');
   assert.equal(byId.roleAndStyle_bridge_custom_normal_style.text, '风格');
   assert.equal(byId.roleAndStyle_globalRedLines.text, '不得承诺退款。\n不得透露内部规则。');
   assert.equal(byId.intentExamples_examples.text, '### 示例 1\n用户输入：我想买豆浆机\n命中场景：机型推荐\n原因：购买意图');
@@ -1067,6 +1069,61 @@ test('read_global：数字字段按接口返回值展示', async () => {
   assert.equal(byId.fallback_maxRounds.text, '3');
   assert.equal(byId.silenceReminder_intervalSec.text, '20');
   assert.equal(byId.silenceReminder_maxCount.text, '2');
+});
+
+test('read_global：选择型字段显示中文名，没配过标成不可用', async () => {
+  const api = globalApi({
+    detail: {
+      robotId: '10303',
+      rowVersion: 2,
+      roleAndStyle: { name: '小助手' },
+      fallback: { action: 'HANDOFF', handoffText: '转人工' },
+      silenceReminder: { exceedAction: 'HANGUP' },
+    },
+  });
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('read_global', {});
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const byId = Object.fromEntries(result.fields.map((field) => [field.id, field]));
+  assert.equal(byId.fallback_action.available, true);
+  assert.equal(byId.fallback_action.text, '转接人工');
+  assert.equal(byId.silenceReminder_exceedAction.text, '挂断通话');
+});
+
+test('write_global：选择型字段只接受选项里的值，中文名和英文值都认', async () => {
+  const api = globalApi({ detail: { robotId: '10303', rowVersion: 1, roleAndStyle: { name: '小助手' } } });
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+
+  const result = await tools.call('write_global', {
+    fields: [
+      { key: '兜底动作', text: '转接人工' },
+      { key: '转人工话术', text: '这就把您转给人工' },
+      { key: '沉默超限动作', text: 'HANGUP' },
+    ],
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.verified, true);
+  const body = api.posts[0].body;
+  assert.equal(body.fallback.action, 'HANDOFF');
+  assert.equal(body.fallback.handoffText, '这就把您转给人工');
+  assert.equal(body.silenceReminder.exceedAction, 'HANGUP');
+
+  const unknown = await tools.call('write_global', { fields: [{ key: '兜底动作', text: '转人工' }] });
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.error, /只能填 HANDOFF（转接人工） 或 HANGUP（挂断通话）/);
+
+  const empty = await tools.call('write_global', { fields: [{ key: '兜底动作', text: '' }] });
+  assert.equal(empty.ok, false);
+  assert.match(empty.error, /只能填/);
+
+  const mixed = await tools.call('write_global', {
+    fields: [
+      { key: '转人工话术', text: '转人工' },
+      { key: '兜底动作', text: 'HANDOFF ' },
+    ],
+  });
+  assert.equal(mixed.ok, true, '首尾空格不算错');
+  assert.equal(api.posts.length, 2, '被拒绝的批次不发请求');
 });
 
 function jsonResponse(payload) {

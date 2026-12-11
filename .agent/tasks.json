@@ -1,6 +1,6 @@
 {
   "project": "呼入机器人插件",
-  "updated": "2026-12-10",
+  "updated": "2026-12-11",
   "_schema": {
     "id": "T1，递增",
     "title": "一句话",
@@ -396,14 +396,26 @@
     {
       "id": "T32",
       "title": "统一成一个 huru 插件（并入 WTF 与 hurutest）",
-      "status": "doing",
+      "status": "done",
       "size": "L",
       "spec_ref": "AC-27、AC-28、AC-29",
       "acceptance": "插件只有 init / build / eval / kb 四个技能；plugins/hurutest、huru-* 包装技能、.claude/skills 副本移除；规则文档在 plugins/huru/references；npm test 通过。",
       "deps": [
         "T31"
       ],
-      "note": "2026-12-10 开始。WTF 的 init / build / search / capture 并入，test 技能删除；hurutest 三个技能合成 /huru:eval；MCP 中台不动。"
+      "note": "2026-12-10 开始。WTF 的 init / build / search / capture 并入，test 技能删除；hurutest 三个技能合成 /huru:eval；MCP 中台不动。2026-12-11 完成并推送（bd22ea1）；之后加了 /huru:davinci 第五个技能，规则文档移到 plugins/huru/defaults/。"
+    },
+    {
+      "id": "T33",
+      "title": "全局配置的选择型字段经接口读写",
+      "status": "done",
+      "size": "S",
+      "spec_ref": "AC-34",
+      "acceptance": "read_global / write_global 支持兜底动作和沉默超限动作（HANDOFF / HANGUP，中文名也认），其他值整批拒绝；npm test 通过。",
+      "deps": [
+        "T32"
+      ],
+      "note": "2026-12-11 完成。页面脚本确认两个字段是同一组卡片选择（没有 id）；扩展 0.2.13，插件 0.3.2；未推送，未在真实机器人上写入验证。"
     }
   ]
 }

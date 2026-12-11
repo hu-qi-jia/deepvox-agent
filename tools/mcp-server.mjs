@@ -873,7 +873,7 @@ const TOOLS = [
         target: {
           type: 'string',
           enum: ['global'],
-          description: '传 "global" 读全局配置（走页面接口，不用切到「全局配置」卡片）：22 个文本字段 + 全局红线 + 意图调教。',
+          description: '传 "global" 读全局配置（走页面接口，不用切到「全局配置」卡片）：22 个文本字段 + 全局红线 + 意图调教 + 3 个数字字段 + 2 个选择型字段（兜底动作、沉默超限动作）。',
         },
         fields: {
           type: 'array',
