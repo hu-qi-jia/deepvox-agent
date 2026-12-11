@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-（2026-12-07）v1、v2、v3 都已完成：两个字段的「展开」按钮、全屏编辑弹窗、实时同步、字数与超限提示、配置页、模型配置、「一键结构化」、格式检查、弹窗里插入变量，以及 Claude Code / Codex 通过 MCP 直读直写 14 个文本字段和 5 个标签类字段（完成条件、场景红线、转人工条件、全局红线、意图调教），新建 / 删除场景，读取来源开关（实时 / 只读本地快照）。（2026-12-10）仓库只发布一个 Claude Code 插件 `huru`：脚手架、配置、评测、知识库、达芬奇排查五个技能（`/huru:init`、`/huru:build`、`/huru:eval`、`/huru:kb`、`/huru:davinci`）加本地 MCP 中台；原来的 hurutest 插件和五个 `huru-*` 包装技能已并入，Codex 侧只保留 MCP。任务队列见 [`.agent/tasks.json`](.agent/tasks.json)。
+（2026-12-07）v1、v2、v3 都已完成：两个字段的「展开」按钮、全屏编辑弹窗、实时同步、字数与超限提示、配置页、模型配置、「一键结构化」、格式检查、弹窗里插入变量，以及 Claude Code / Codex 通过 MCP 直读直写 14 个文本字段和 5 个标签类字段（完成条件、场景红线、转人工条件、全局红线、意图调教），新建 / 删除场景，读取来源开关（实时 / 只读本地快照）。（2026-12-10）仓库只发布一个 Claude Code 插件 `huru`：脚手架、配置、评测、知识库、达芬奇排查五个技能（`/huru:init`、`/huru:build`、`/huru:eval`、`/huru:kb`、`/huru:davinci`）加本地 MCP 中台；原来的 hurutest 插件和五个 `huru-*` 包装技能已并入，Codex 侧只保留 MCP。（2026-12-11）新增 `/huru:davinci`：按测试编号查达芬奇模型链路；知识库四份文档和出题指南改成外挂，默认内容随插件分发，首次会话询问采用、自建还是引用自己的文件夹。任务队列见 [`.agent/tasks.json`](.agent/tasks.json)。
 
 ## 安装
 
@@ -194,19 +194,21 @@ src/
   popup/                   配置页（点插件图标打开）
   background.js            后台服务线程：调用模型接口
   content/variable-catalog.js  隔离世界：从页面接口读变量清单
-  content/mcp-tools.js     隔离世界：MCP 的场景识别、读全部、整批写、扫描
+  content/mcp-tools.js     隔离世界：MCP 的场景识别、读全部、整批写、扫描、文本测试、达芬奇日志
 tools/check-format.mjs     命令行：结构化格式检查
 tools/mcp-server.mjs       本地 MCP 服务器（stdio + 127.0.0.1 WebSocket）
 tools/lib/                 MCP 协议、WebSocket 桥、版本文档
 tools/build.mjs            打包：生成 dist/ 和 release/*.zip
 tools/sync-plugin.mjs      把共享源码同步进 plugins/huru/
+tools/kb-sync.mjs          把知识库五份文档同步成插件的默认外挂内容
 .claude-plugin/marketplace.json  插件市场清单
 .agents/plugins/marketplace.json  Codex 插件市场清单
-plugins/huru/              Claude Code 插件（五个技能 + references + 脚本 + 模板 + MCP 服务器 + ws 依赖）；Codex 侧只用它的 MCP
+plugins/huru/              Claude Code 插件（五个技能 + 默认外挂内容 defaults + 钩子 + references + 脚本 + 模板 + MCP 服务器 + ws 依赖）；Codex 侧只用它的 MCP
 icons/                     扩展图标（16 / 32 / 48 / 128）
 assets/icon-source.jpg     图标源图
 tests/                     node 单元测试
 .agent/                    需求、调研、决策、任务、会话记录
+参考/知识库/               个人知识沉淀库快照，只作参考
 ```
 
 ## 参考资料
