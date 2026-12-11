@@ -27,6 +27,8 @@ claude plugin install huru@huru-marketplace --scope user
 
 装好后重启会话，五个命令：`/huru:init`（建项目脚手架）、`/huru:build`（配置场景并写回平台）、`/huru:eval`（生成评测集并按轮评测）、`/huru:kb`（检索或沉淀经验）、`/huru:davinci`（按测试编号查达芬奇模型链路）。MCP 工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push` / `__huru_create_scene` / `__huru_delete_scene` / `__huru_mode` / `__huru_test` / `__huru_davinci`。
 
+知识库四份文档（配置手册、框架模板、系统提示词、评测 SOP）和出题指南是外挂：默认内容随插件分发，装上后的第一次会话会问你采用默认内容、自己建文件夹来写，还是引用自己的文件夹；不采用时 `build` 只做读写和归档，`eval` 的出题阶段只按评测集结构生成骨架。说明见 [`plugins/huru/README.md`](plugins/huru/README.md) 的「外挂（可选）」。
+
 ### 3. Codex 插件（可选）
 
 ```bash
@@ -206,6 +208,10 @@ assets/icon-source.jpg     图标源图
 tests/                     node 单元测试
 .agent/                    需求、调研、决策、任务、会话记录
 ```
+
+## 参考资料
+
+`参考/知识库/` 是个人知识沉淀库的快照（`索引.md`、需求调研、实施、测试经验，含评测集出题指南），只作参考，不是插件的一部分；知识库更新后重新复制即可。插件随包分发的默认外挂内容在 `plugins/huru/defaults/`，由 `npm run kb:sync` 从知识库同步。
 
 ## 开发约定
 

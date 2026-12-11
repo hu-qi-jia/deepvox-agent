@@ -64,6 +64,18 @@ test('插件：五个技能文件随包带上，没有旧的包装技能', () =>
   assert.equal(fs.existsSync(path.join(root, 'plugins', 'hurutest')), false, 'hurutest 应该已经并入 huru');
 });
 
+test('插件：默认外挂内容和首次会话钩子随包带上，references 里不再有外挂文档', () => {
+  for (const name of ['kb/config-manual.md', 'kb/framework-template.md', 'kb/system-prompt.md', 'kb/eval-rules.md', 'eval-set/eval-set.md']) {
+    assert.ok(fs.existsSync(path.join(plugin, 'defaults', name)), `缺少 defaults/${name}`);
+  }
+  for (const name of ['config-manual.md', 'framework-template.md', 'system-prompt.md', 'eval-rules.md', 'eval-set.md']) {
+    assert.equal(fs.existsSync(path.join(plugin, 'references', name)), false, `references/${name} 应该已经移到 defaults`);
+  }
+  const hooks = JSON.parse(fs.readFileSync(path.join(plugin, 'hooks', 'hooks.json'), 'utf8'));
+  const commands = hooks.hooks.SessionStart.flatMap((entry) => entry.hooks.map((hook) => hook.command));
+  assert.ok(commands.some((command) => command.includes('scripts/addons.mjs') && command.includes('session-start')));
+});
+
 test('插件：ws 依赖已随包带上，版本与安装的一致', () => {
   const vendored = JSON.parse(fs.readFileSync(path.join(plugin, 'node_modules', 'ws', 'package.json'), 'utf8'));
   const installed = JSON.parse(fs.readFileSync(path.join(root, 'node_modules', 'ws', 'package.json'), 'utf8'));

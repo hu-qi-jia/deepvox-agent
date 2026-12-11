@@ -114,6 +114,7 @@ v4（统一插件，2026-12-10）：
 - [ ] AC-29：规则文档以插件 references 为准：配置手册、框架模板、系统提示词参考标准、评测 SOP 四份在 `plugins/huru/references/`；WTF 技能里抄写的规则正文和 Codex 派活模板已删除；知识库四份文档的 frontmatter 标明 `plugin_mirror`。
 - [ ] AC-30：四份规则文档以知识库为源，`npm run kb:sync` 后插件副本与知识库一致（`npm test` 检查，知识库不在本机时跳过）；脚手架生成 `台账.md` 和 `99-归档/`，`/huru:build`、`/huru:eval` 收尾时更新台账；`npm test` 通过。
 - [ ] AC-31：达芬奇排查。`/huru:davinci` 按测试编号（`recordId` = 达芬奇会话 SessionId）查模型链路：`huru_davinci` 的 `whoami` / `list` / `detail` 从机器人配置页带登录态调 `gate.netease.com/davinci/api/v2`，未登录时给可读提示；`/huru:eval` 出完报告后每次都问是否排查；`npm test` 通过。
+- [ ] AC-32：知识库四份文档和出题指南是外挂。默认内容随插件分发在 `plugins/huru/defaults/`，`references/` 里没有；装上后的第一次会话由 SessionStart 钩子提示设置，`addons.mjs` 的 `init`（采用默认 / `--empty` 自建 / `--kb-dir` 引用）/ `set` / `reset` / `show` 可用，已存在的文件不覆盖；找不到外挂时 `build` 和 `eval` 出题阶段按 `references/addons.md` 降级，按轮次执行和判定标准不受影响；`npm test` 通过。
 
 ## 技术约束
 

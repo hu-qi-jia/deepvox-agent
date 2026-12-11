@@ -30,9 +30,13 @@ function reference(name) {
   return fs.readFileSync(path.join(plugin, 'references', name), 'utf8');
 }
 
+function defaultDoc(name) {
+  return fs.readFileSync(path.join(plugin, 'defaults', name), 'utf8');
+}
+
 test('eval 的表单规则写明每次必弹', () => {
   const run = reference('eval-run.md');
-  const set = reference('eval-set.md');
+  const set = defaultDoc('eval-set/eval-set.md');
   assert.match(run, /每次都弹表单/);
   assert.match(run, /这一步不能跳过/);
   assert.match(run, /续跑同样不跳过表单/);
@@ -41,7 +45,7 @@ test('eval 的表单规则写明每次必弹', () => {
 
 test('eval 要求在对话里展示轮次', () => {
   const run = reference('eval-run.md');
-  const set = reference('eval-set.md');
+  const set = defaultDoc('eval-set/eval-set.md');
   assert.match(set, /展示对话轮次表（必做）/);
   assert.match(set, /用户原话/);
   assert.match(run, /展示非通过用例的对话轮次（必做）/);
@@ -49,7 +53,7 @@ test('eval 要求在对话里展示轮次', () => {
 });
 
 test('eval 生成规则包含知识命中和人类表达方式', () => {
-  const set = reference('eval-set.md');
+  const set = defaultDoc('eval-set/eval-set.md');
   assert.match(set, /retrieval/);
   assert.match(set, /负样本/);
   for (const pattern of ['reduplication', 'filler', 'inversion', 'verbosity', 'homophone', 'self_correction', 'multi_question']) {
@@ -62,6 +66,18 @@ test('build 和 eval 收尾时更新台账', () => {
   assert.match(build, /台账\.md/);
   assert.match(reference('eval-run.md'), /更新台账（必做）/);
   assert.match(reference('eval-expect.md'), /台账\.md/);
+});
+
+test('eval 和 build 按外挂配置读文档，找不到就降级', () => {
+  const router = fs.readFileSync(path.join(plugin, 'skills', 'eval', 'SKILL.md'), 'utf8');
+  const build = fs.readFileSync(path.join(plugin, 'skills', 'build', 'SKILL.md'), 'utf8');
+  const addons = reference('addons.md');
+  assert.match(router, /addons\.mjs/);
+  assert.match(router, /没有出题指南时/);
+  assert.match(build, /addons\.mjs/);
+  assert.match(build, /不存在时不套用任何规范/);
+  assert.match(addons, /evalSetGuide/);
+  assert.match(addons, /configManual/);
 });
 
 test('eval 出报告后每次都问是否走达芬奇排查', () => {

@@ -391,3 +391,16 @@
   - `/huru:eval` 出完报告后每次都用 AskUserQuestion 问是否走达芬奇排查。
 - **为什么**：认证只能在使用者自己的浏览器会话里完成，不碰 Cookie；复用现有扩展桥接，不新增主机权限。
 - **代价 / 影响**：跨域请求会不会带上 Cookie 取决于 gate 会话 Cookie 的 SameSite；带不上时内容脚本会收到 `code: 302` 并提示登录，那时需要改成在 gate.netease.com 上注入内容脚本。扩展 0.2.11，插件 0.2.3。
+
+## 2026-12-11 — 知识库文档和出题指南改成外挂：随插件发默认内容，用户可选
+
+- **背景**：使用者要把插件和 MCP 分享给其他用户。知识库四份文档（配置手册、框架模板、系统提示词、评测 SOP）和出题指南不想强制给别人用；出题阶段可以采用默认规则，也可以由用户自己规定。按轮次执行和判定标准保持内置。
+- **决定**：
+  - 五份文档移到 `plugins/huru/defaults/`（`kb/` 四份、`eval-set/eval-set.md`）随插件分发，`references/` 里不再有它们。
+  - 新增 `plugins/huru/scripts/addons.mjs`：公共文件夹默认在系统公共目录（Windows `%PUBLIC%\huru-addons`、macOS `/Users/Shared/huru-addons`，可用 `HURU_ADDONS_DIR` 覆盖），配置固定在 `~/.huru/addons.json`（`HURU_ADDONS_CONFIG` 可覆盖）。`init` 支持三种用法：采用默认内容（复制到公共文件夹）、`--empty`（自建空文件夹）、`--kb-dir` / `--eval-set-file` / `set`（引用自己的文件）；已存在的文件不覆盖。
+  - `plugins/huru/hooks/hooks.json` 的 SessionStart 钩子：没设置过时提示先问用户三件事再运行 `init`，设置过后静默。
+  - 技能用 `addons.mjs show` 的路径读文档，找不到就降级：`build` 只做读写和归档、不按规范改写；`eval` 出题阶段只按 `dataset-schema.md` 的结构生成骨架。
+  - 知识库新增 `测试经验/通用SOP/呼入机器人评测集出题指南.md`；`npm run kb:sync` 改为把知识库五份文档复制到 `plugins/huru/defaults/`（去掉 `plugin_mirror` 行）。
+  - 插件 0.3.0。
+- **为什么**：默认内容随插件走，别人装上就能用；用户可以采用、自建或引用自己的文件夹。业务规则（按轮次执行、判定标准、报告、评测集结构）不受影响。
+- **代价 / 影响**：多了一个用户级配置文件和公共文件夹；没有外挂时 build 的写法和 eval 的出题质量会下降（只做读写和结构骨架）。框架模板在知识库里是只读文件，它的 `plugin_mirror` 行还写着旧路径。

@@ -5,7 +5,7 @@ status: reference
 scope: 通用SOP
 created: 2026-10-30
 updated: 2026-12-07
-plugin_mirror: huru 插件 references/config-manual.md 是同步副本；在本文件修改后到插件仓库跑 npm run kb:sync
+plugin_mirror: huru 插件 defaults/kb/config-manual.md 是随插件分发的默认副本；改完跑 npm run kb:sync
 source: 达芬奇模型链路观测全量导出（appKey=incall_real_deepvox，4125 条，13 类任务，12 个租户）+ Agent 架构配置页实测 + 部门 POPO《POC搭建与实施建议》《呼入机器人实施手册 V1.0》《实施工具使用说明》 + 2026-11-23 用户确认的处理流程与场景知识话术关联规则 + 2026-11-23 用户提供的运行态 SYSTEM Prompt 快照核对 + 2026-12-01 用户要求处理流程结构化书写 + 2026-12-03 用户确认处理流程与场景知识的分行及空行规则 + 2026-12-05 用户确认一步一流程、五字段逐条换行模板 + 2026-12-04 家乐园真实测试用例 JLY-STORE2-021、JLY-STORE2-029、M1（脱敏后作为 Few-shot 示例） + 2026-12-07 用户确认配置改由 Claude + Huru 写入、Codex 仅测试
 tags:
   - 呼入机器人

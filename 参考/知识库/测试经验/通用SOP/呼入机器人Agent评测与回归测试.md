@@ -5,7 +5,7 @@ status: active
 scope: 通用SOP
 created: 2026-11-05
 updated: 2026-12-10
-plugin_mirror: huru 插件 references/eval-rules.md 是同步副本；在本文件修改后到插件仓库跑 npm run kb:sync（执行流程以插件的 eval-run.md 为准）
+plugin_mirror: huru 插件 defaults/kb/eval-rules.md 是随插件分发的默认副本；改完跑 npm run kb:sync（执行流程以插件的 eval-run.md 为准）
 version: "2.2"
 source: 用户确认的评测设计共识（2026-11-05）+ 2026-11-30 三维评测更新 + POC_MEMORY G7/G8 + 达芬奇链路观测 + 2026-12-10 用户确认不采集达芬奇响应时长，只记录平台思考耗时
 validation: 结果正确性、过程正确性、平台思考耗时、同会话多轮、跨场景与真实口语输入口径已确认

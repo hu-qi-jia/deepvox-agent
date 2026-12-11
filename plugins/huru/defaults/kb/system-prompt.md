@@ -6,7 +6,6 @@ priority: high
 scope: 通用SOP
 created: 2026-11-18
 updated: 2026-11-18
-plugin_mirror: huru 插件 references/system-prompt.md 是同步副本；在本文件修改后到插件仓库跑 npm run kb:sync
 source: 用户提供的呼入机器人运行时 SYSTEM Prompt 原文
 source_chars: 7715
 source_utf8_bytes: 16803

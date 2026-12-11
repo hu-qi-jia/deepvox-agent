@@ -129,9 +129,9 @@
 ### 6.2 规则文档引用门禁
 
 - `/huru:init` 只创建客户项目，不是机器人初始化，不要求读取机器人配置手册。
-- 机器人配置以插件 `references/config-manual.md` 为业务主依据；`/huru:build` 负责在 Claude 中定稿，并通过 MCP 工具写入。
-- 第一次在平台新建机器人时，必须同时读取 `references/framework-template.md`，先建立完整骨架；材料不足标“待补”，不得编造。
-- 涉及 USER Prompt、ACTION、输出协议、转人工条件组、工具或知识白名单时，必须核对 `references/system-prompt.md`。SYSTEM Prompt 逐字原文在该文档第 5 章，只读，不得修改。
+- 机器人配置以外挂的配置手册为业务主依据（路径见插件 `references/addons.md`）；`/huru:build` 负责在 Claude 中定稿，并通过 MCP 工具写入。
+- 第一次在平台新建机器人时，有外挂的框架模板就同时读取，先建立完整骨架；材料不足标“待补”，不得编造。
+- 涉及 USER Prompt、ACTION、输出协议、转人工条件组、工具或知识白名单时，有外挂的系统提示词参考标准就核对。SYSTEM Prompt 逐字原文在该文档第 5 章，只读，不得修改。
 - 评测按 `/huru:eval` 执行，规则在插件的 `references/` 里，项目文档不复制其流程。
 
 ## 7. 项目配置
@@ -368,7 +368,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/huru-snapshot.mjs" \
 2. `active_bot` 指向存在的机器人；`sessions.local.json` 有 `knowledge_base`。
 3. 所有 `spec_ref`、任务依赖和相对链接能解析到实际对象。
 4. `done` 任务有证据，`blocked` 任务有原因。
-5. 权威规则使用插件 `references/config-manual.md`；项目文档不再引用已删除的 `实施情况` 或 `交付` 目录。
+5. 权威规则使用外挂的配置手册（没有外挂时只做读写和归档）；项目文档不再引用已删除的 `实施情况` 或 `交付` 目录。
 6. 配置、日志、报告和索引中没有凭据或未脱敏敏感信息。
 7. 初始化与升级均不覆盖已有材料、配置和历史记录。
 8. 场景快照的 `fields_sha256` 与 `.sha256` 文件一致。

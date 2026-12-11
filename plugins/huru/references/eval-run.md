@@ -10,7 +10,7 @@
 - `repeat=N` 表示 N 遍完整序列：`1-2-3-4 / 1-2-3-4`，每遍都从第 1 轮重新开始，互不继承淘汰结果。
 - 每轮落盘，可中断续跑；结束后生成 Markdown 报告。
 
-评测集结构见 `${CLAUDE_PLUGIN_ROOT}/references/dataset-schema.md`，`run.json` 结构见 `${CLAUDE_PLUGIN_ROOT}/references/run-state.md`，文本测试接口见 `${CLAUDE_PLUGIN_ROOT}/references/text-test.md`，覆盖与判定口径见 `${CLAUDE_PLUGIN_ROOT}/references/eval-rules.md`。
+评测集结构见 `${CLAUDE_PLUGIN_ROOT}/references/dataset-schema.md`，`run.json` 结构见 `${CLAUDE_PLUGIN_ROOT}/references/run-state.md`，文本测试接口见 `${CLAUDE_PLUGIN_ROOT}/references/text-test.md`；外挂的评测 SOP（`docs.evalRules.path`，见 `addons.md`）存在时作为覆盖与判定口径的补充。
 
 ## 前置条件
 

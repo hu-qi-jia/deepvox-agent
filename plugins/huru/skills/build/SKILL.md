@@ -9,7 +9,7 @@ user-invocable: true
 
 在本地定稿场景内容，用 MCP 工具写回平台，再按版本归档。
 
-内容怎么写以 `${CLAUDE_PLUGIN_ROOT}/references/config-manual.md` 为准：5.3 处理流程与场景知识的写法规范、5.5 场景意图、5.6 高级配置、第 6 章确认清单。本技能只管项目流程、写入和归档，不重复手册里的格式规则。
+内容怎么写以外挂的配置手册为准。先运行 `node "${CLAUDE_PLUGIN_ROOT}/scripts/addons.mjs" show`，`docs.configManual.path` 就是手册路径，机制见 `${CLAUDE_PLUGIN_ROOT}/references/addons.md`。手册存在时按它的 5.3 写法规范、5.5 场景意图、5.6 高级配置和第 6 章确认清单执行；不存在时本技能只做读取、写入、归档和字数 / 变量校验，不按任何规范改写或补全内容，并告诉用户可以先设置外挂。
 
 下文的 `huru_status`、`huru_scan`、`huru_pull`、`huru_push`、`huru_create_scene`、`huru_delete_scene`、`huru_mode` 都是 MCP 工具，Claude Code 里的全名是 `mcp__plugin_huru_huru__<工具名>`。参数、字段上限、标签类字段写法和失败排查见 `${CLAUDE_PLUGIN_ROOT}/references/mcp-tools.md`。工具只做接口转发，不做业务判断。
 
@@ -18,9 +18,9 @@ user-invocable: true
 - 配置由 Claude 直接在本地定稿，再用 MCP 工具写回平台。
 - `01-原始材料/` 只读，绝不修改；只放客户提供的材料，不建子文件夹。
 - 输入只取 `02-整合后材料/知识库/`；需要流程图时取 `02-整合后材料/流程图/`。`会议纪要/` 只作背景。
-- 配置内容以 `references/config-manual.md` 为业务主依据。处理流程五字段、场景知识四模块、话术三字段、ACTION 指令写法等逐字按 5.3 执行，不自行发挥。
-- **新建机器人时**（不是 `/huru:init` 项目初始化），必须同时读 `references/framework-template.md`，按完整空白结构建立骨架；材料不足标“待补”，不得编造。
-- 涉及 USER Prompt、ACTION、输出协议、转人工条件组、工具或知识白名单时，必须读 `references/system-prompt.md`；SYSTEM Prompt 原文在该文档第 5 章，只读，不得修改。
+- 配置内容以外挂的配置手册为业务主依据。手册存在时，处理流程五字段、场景知识四模块、话术三字段、ACTION 指令写法等逐字按 5.3 执行，不自行发挥；不存在时不套用任何规范。
+- **新建机器人时**（不是 `/huru:init` 项目初始化），有外挂的框架模板（`docs.frameworkTemplate.path`）就同时读它，按完整空白结构建立骨架；没有模板时按配置页的字段逐项填。材料不足标“待补”，不得编造。
+- 涉及 USER Prompt、ACTION、输出协议、转人工条件组、工具或知识白名单时，读外挂的系统提示词参考标准（`docs.systemPrompt.path`）；SYSTEM Prompt 原文在该文档第 5 章，只读，不得修改。没有这份文档时只按平台现有协议写，不臆造协议字段。
 - **每次保存后必须发布，并归档发布后的当前版本快照。** 发布是本流程的默认收尾动作；未确认发布状态、未归档新版本视为任务未完成。
 - **`huru_push` 返回 `saved: true` 只代表页面保存成功，不等于平台已发布。** 平台有独立「发布」动作时，必须让用户在页面上完成发布并确认；只有用户确认后才把版本标为 `published`。未确认只能标 `saved`，评测前必须说明。
 - **同一机器人同一时间只允许一个配置写入。** 写之前确认没有其他会话在改同一机器人；`huru_push` 报版本冲突或回读不一致时，重新 `huru_pull` 后再改，不得拿旧文件覆盖。
@@ -40,7 +40,7 @@ user-invocable: true
 3. 定机器人：用户指定就用指定项，否则用 `active_bot`。对应项必须存在于 `bots` 且有真实 URL；否则停止。临时指定不改配置。
 4. 调 `huru_status`：确认已连接、当前机器人就是目标机器人、场景列表里存在目标场景，并查看 `readMode`。未连接时让用户打开机器人页面并确认 Chrome 扩展已加载；场景为空时让用户切到「流程」页签选中场景；高级字段缺失时让用户展开「高级配置」。`readMode` 为 `local` 时，先问用户是否要基于本地备份操作；要读平台现状就用 `huru_mode({ read: "live" })` 切回实时。
 5. 确认 `.agent/SPEC.md` 有可用验收标准，并读取 `.agent/tasks.json` 中 `kind=build`、`status=todo` 的任务。没有验收标准不得改配置。
-6. 判断本次是否为**新建机器人**：如果是，必须先按 `references/framework-template.md` 建立完整骨架，再填已确认内容；不得把 `/huru:init` 当成机器人初始化。单个新场景用 `huru_create_scene` 创建，再写场景意图、场景目标、完成条件、处理流程四项；删除场景只在用户明确要求时用 `huru_delete_scene` 并传 `confirm: true`。
+6. 判断本次是否为**新建机器人**：如果是，有外挂的框架模板就先按它建立完整骨架（`docs.frameworkTemplate.path`），再填已确认内容；不得把 `/huru:init` 当成机器人初始化。单个新场景用 `huru_create_scene` 创建，再写场景意图、场景目标、完成条件、处理流程四项；删除场景只在用户明确要求时用 `huru_delete_scene` 并传 `confirm: true`。
 
 ## 版本与基线
 
@@ -52,8 +52,8 @@ user-invocable: true
 
 ## 定稿与写入
 
-1. 先按 `references/config-manual.md` 和 `references/framework-template.md` 写出最终文本；处理流程、场景知识分别落在版本文件对应的 `##` 小节下。
-2. 写入前逐项自检：
+1. 有外挂的配置手册 / 框架模板就按它们写出最终文本（路径见 `addons.md`）；没有就按用户给的材料和平台现有字段写，不自行套用规范。处理流程、场景知识分别落在版本文件对应的 `##` 小节下。
+2. 写入前逐项自检（有配置手册时前两项按手册 5.3.3、5.3.4 查；没有手册就只查后四项）：
    - 处理流程满足手册 5.3.3 的格式红线，流程块之间只有一个空行，流程内部无空行。
    - 场景知识满足手册 5.3.4 的四模块要求，条目之间空一行，模块之间不混写。
    - 每个字段字数不超过页面上限，见 `references/mcp-tools.md` 的字段表。
