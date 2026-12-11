@@ -10,7 +10,7 @@
 | `/huru:kb` | 检索或沉淀实施经验 |
 | `/huru:davinci` | 按测试编号查达芬奇模型链路日志，排查未通过用例 |
 
-MCP 中台提供 9 个工具：`huru_status`、`huru_scan`、`huru_pull`、`huru_push`、`huru_create_scene`、`huru_delete_scene`、`huru_mode`、`huru_test`、`huru_davinci`。它们只做接口转发和参数校验，不含业务逻辑；业务规则都在 `references/` 里。链路是 Claude Code → 本地 MCP 服务器（`127.0.0.1:47820`）→ Chrome 扩展后台 → 内容脚本 → 页面接口。
+MCP 中台提供 10 个工具：`huru_status`、`huru_scan`、`huru_pull`、`huru_push`、`huru_create_scene`、`huru_delete_scene`、`huru_mode`、`huru_test`、`huru_davinci`、`huru_variable`。它们只做接口转发和参数校验，不含业务逻辑；业务规则都在 `references/` 里。链路是 Claude Code → 本地 MCP 服务器（`127.0.0.1:47820`）→ Chrome 扩展后台 → 内容脚本 → 页面接口。
 
 ## 前置：安装 Chrome 扩展
 
@@ -45,7 +45,7 @@ huru/
 ├── hooks/hooks.json             装上后的第一次会话提示设置外挂
 ├── references/
 │   ├── addons.md                外挂机制、查路径、降级规则
-│   ├── mcp-tools.md             9 个 MCP 工具的参数、字段上限、排查
+│   ├── mcp-tools.md             10 个 MCP 工具的参数、字段上限、排查
 │   ├── text-test.md             huru_test 用法与「正式回复」判定
 │   ├── project-format.md        脚手架格式规范
 │   ├── eval-expect.md / eval-run.md   评测阶段二、三规则

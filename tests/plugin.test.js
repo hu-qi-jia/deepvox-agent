@@ -17,6 +17,7 @@ const PAIRS = [
   ['tools/lib/version-doc.mjs', 'plugins/huru/tools/lib/version-doc.mjs'],
   ['src/lib/mcp-fields.js', 'plugins/huru/src/lib/mcp-fields.js'],
   ['src/lib/mcp-list.js', 'plugins/huru/src/lib/mcp-list.js'],
+  ['src/lib/mcp-variable.js', 'plugins/huru/src/lib/mcp-variable.js'],
   ['src/lib/messages.js', 'plugins/huru/src/lib/messages.js'],
 ];
 
@@ -56,7 +57,8 @@ test('插件：五个技能文件随包带上，没有旧的包装技能', () =>
   };
   for (const [name, pattern] of Object.entries(expected)) {
     const skill = fs.readFileSync(path.join(plugin, 'skills', name, 'SKILL.md'), 'utf8');
-    assert.match(skill, new RegExp(`^---\\nname: ${name}\\n`));
+    // 工作区可能是 CRLF 换行（core.autocrlf = true），两种都认。
+    assert.match(skill, new RegExp(`^---\\r?\\nname: ${name}\\r?\\n`));
     assert.match(skill, pattern);
   }
   const skills = fs.readdirSync(path.join(plugin, 'skills')).sort();

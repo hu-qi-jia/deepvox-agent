@@ -77,7 +77,15 @@
       hello(next, document.hasFocus());
 
       next.onMessage.addListener((message) => {
-        if (!message || message.type !== 'call' || typeof message.id !== 'string') return;
+        if (!message) return;
+        // 页面刚被后台刷新过：重新选中刷新前的那张卡片（场景或「全局配置」）。
+        if (message.type === 'restore') {
+          Promise.resolve()
+            .then(() => mcpTools.call('restore', message))
+            .catch(() => {});
+          return;
+        }
+        if (message.type !== 'call' || typeof message.id !== 'string') return;
         Promise.resolve()
           .then(() => mcpTools.call(message.method, message.params || {}))
           .then(

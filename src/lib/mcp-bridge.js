@@ -36,6 +36,7 @@
 
     const tabs = new Map(); // tabId -> { port, focused, url, at }
     const pending = new Map(); // 内容脚本请求 id -> { resolve, timer }
+    const restores = new Map(); // tabId -> 刷新后要重新选中的卡片（场景名或「全局配置」）
 
     let socket = null;
     let retryTimer = null;
@@ -73,6 +74,16 @@
           if (entry) {
             entry.focused = message.focused === true;
             entry.at = Date.now();
+          }
+          // 刚刷新过的页面：告诉它刷新前停在哪个卡片上，由它自己重新选中。
+          if (message.type === 'hello' && restores.has(tabId)) {
+            const restore = restores.get(tabId);
+            restores.delete(tabId);
+            try {
+              port.postMessage({ type: 'restore', ...(restore || {}) });
+            } catch (error) {
+              // 页面已断开，下一次连接再说。
+            }
           }
           return;
         }
@@ -132,12 +143,30 @@
       return Math.max(CALL_TIMEOUT_MS, Math.min(requested + 60000, LONG_CALL_TIMEOUT_MS));
     }
 
+    /** 刷新配置页，并记下刷新后要重新选中的卡片。返回是否真的发起了刷新。 */
+    function reloadTab(tabId, restore) {
+      if (!chrome.tabs || typeof chrome.tabs.reload !== 'function') return false;
+      try {
+        chrome.tabs.reload(tabId);
+      } catch (error) {
+        return false;
+      }
+      restores.set(tabId, restore || null);
+      return true;
+    }
+
     async function route(method, params) {
       const tab = pickTab();
       if (!tab) {
         return { ok: false, error: '没有打开的配置页。请先在 Chrome 里打开 b.163.com/deepvox/agentbot 页面。' };
       }
-      return callPort(tab.tabId, method, params, callTimeoutFor(method, params));
+      const result = await callPort(tab.tabId, method, params, callTimeoutFor(method, params));
+      // 内容脚本要求刷新：先把结果送回服务端，再刷新页面，调用方不会因为页面重载拿不到结果。
+      if (result && result.ok && result.reload === true) {
+        const { reload, restore, ...rest } = result;
+        return { ...rest, reloaded: reloadTab(tab.tabId, restore) };
+      }
+      return result;
     }
 
     // ---- WebSocket ----

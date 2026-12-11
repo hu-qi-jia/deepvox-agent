@@ -212,3 +212,112 @@ test('sameGroups：接口省掉 null 键、键顺序不同也算一致', () => {
   assert.equal(list.sameGroups(a, [{ conditions: ['y'], transferType: 10 }]), false);
   assert.equal(list.sameGroups(undefined, []), true);
 });
+
+// ---- 固定承接组、开关 ----
+
+const fixed = [
+  { groupId: 'general', name: '通用对话承接', purpose: '用户补充或说明情况时使用。', phrases: ['您说的情况我了解了。', '请稍等一下。'] },
+  { groupId: 'after-sales', name: '售后承接', purpose: '用户提到售后时使用。', phrases: ['售后问题我帮您记下。'] },
+];
+
+test('固定承接组：接口形态 → 正文 → 接口形态，往返一致', () => {
+  const text = list.fixedGroupsToText(fixed);
+  assert.equal(
+    text,
+    '### 承接组 1：general 通用对话承接\n用途：用户补充或说明情况时使用。\n话术：您说的情况我了解了。\n话术：请稍等一下。\n\n### 承接组 2：after-sales 售后承接\n用途：用户提到售后时使用。\n话术：售后问题我帮您记下。',
+  );
+  const parsed = list.textToFixedGroups(text);
+  assert.equal(parsed.error, '');
+  assert.deepEqual(parsed.groups, fixed);
+  assert.equal(list.checkFixedGroups({ label: '固定承接组' }, parsed.groups), '');
+  assert.equal(list.sameFixedGroups(fixed, parsed.groups), true);
+});
+
+test('固定承接组：解析是严格的，看不懂的行直接报错', () => {
+  assert.match(list.textToFixedGroups('用途：没有组头').error, /第 1 行前面没有/);
+  assert.match(list.textToFixedGroups('### 承接组 1：general 通用\n随便一行').error, /第 2 行看不懂/);
+  assert.match(list.textToFixedGroups('### 承接组 1：').error, /要写成「### 承接组 N：组ID 组名称」/);
+  assert.deepEqual(list.textToFixedGroups('').groups, []);
+  assert.deepEqual(list.normalizeFixedGroups(null), []);
+});
+
+test('固定承接组：按页面规则校验', () => {
+  const check = (groups) => list.checkFixedGroups({ label: '固定承接组' }, groups);
+  const general = (over = {}) => ({ groupId: 'general', name: '通用对话承接', purpose: '通用', phrases: ['好的。'], ...over });
+  const other = (id, name) => ({ groupId: id, name, purpose: 'x', phrases: ['y'] });
+  assert.equal(check([]), '固定承接组：至少保留一个固定承接组');
+  assert.equal(check([general(), other('g2', '第二组'), other('g3', '第三组'), other('g4', '第四组')]), '');
+  assert.match(check([general({ groupId: 'g1' })]), /必须保留唯一一个组 ID 为 general/);
+  assert.match(check([general(), general({ groupId: 'g2' })]), /组名称「通用对话承接」重复了/);
+  assert.match(check([general(), { groupId: 'general', name: '另一个', purpose: 'x', phrases: ['y'] }]), /组 ID「general」重复了/);
+  assert.match(check([general({ name: '' })]), /缺少组名称/);
+  assert.match(check([general({ name: '名'.repeat(21) })]), /组名称最多 20 个字符/);
+  assert.match(check([general({ purpose: ' ' })]), /缺少用途说明/);
+  assert.match(check([general({ phrases: [] })]), /至少保留一条固定话术/);
+  assert.match(check([general({ phrases: ['  '] })]), /第 1 条固定话术是空的/);
+  assert.match(check([general({ phrases: ['话'.repeat(21)] })]), /第 1 条固定话术最多 20 个字符/);
+  const many = [general()];
+  for (let i = 1; i < 256; i += 1) many.push(other(`g${i}`, `组${i}`));
+  assert.match(check(many), /最多 255 个固定承接组/);
+});
+
+test('开关：开 / 关、是 / 否、true / false、1 / 0 都认，其余返回 null', () => {
+  for (const on of ['开', '是', 'true', 'TRUE', '1', '启用', true]) assert.equal(list.switchValue(on), true);
+  for (const off of ['关', '否', 'false', '0', '停用', false]) assert.equal(list.switchValue(off), false);
+  for (const bad of ['', '也许', null, undefined, 2]) assert.equal(list.switchValue(bad), null);
+  assert.equal(list.isListKind('fixedGroups'), true);
+  assert.equal(list.isListKind('slots'), true);
+  assert.equal(list.isListKind('switch'), true);
+});
+
+// ---- 场景级转人工方式、采集变量 ----
+
+test('转人工方式：单个方式 → 正文；带对象时写名字和 id', () => {
+  const names = (type, id) => (String(id) === '12345' ? '张三' : '');
+  assert.equal(list.transferToText(10, null), '默认全局');
+  assert.equal(list.transferToText(undefined, undefined), '默认全局');
+  assert.equal(list.transferToText(2, null), '默认路由');
+  assert.equal(list.transferToText(0, 12345, names), '客服 张三（12345）');
+  assert.equal(list.transferToText(1, 77), '客服组 77');
+  assert.equal(list.transferToText(3, 900, () => ''), 'IVR 900');
+  assert.deepEqual(list.parseTransfer('客服 张三（12345）'), { label: '客服', name: '张三', id: '12345' });
+  assert.match(list.parseTransfer('机器人').error, /转人工方式「机器人」不认识/);
+  assert.equal(list.sameTransferTarget(null, null), true);
+  assert.equal(list.sameTransferTarget(undefined, ''), true);
+  assert.equal(list.sameTransferTarget(12345, '12345'), true);
+  assert.equal(list.sameTransferTarget(12345, '77'), false);
+});
+
+test('采集变量：接口形态 → 正文 → 接口形态，往返一致', () => {
+  const slots = [
+    { variableId: 13778, required: true, collectMode: false, extractDesc: '识别设备', collectDesc: '追问型号', positiveExamples: ['豆浆机'], negativeExamples: ['坏了'] },
+    { variableId: 13779, required: false, collectMode: true, extractDesc: '', collectDesc: '', positiveExamples: [], negativeExamples: [] },
+  ];
+  const text = list.slotsToText(slots, (id) => (String(id) === '13778' ? '设备名称' : ''));
+  assert.equal(
+    text,
+    '### 采集变量 1：设备名称（13778）\n是否必填：是\n分段采集：否\n提取说明：识别设备\n收集策略：追问型号\n正例：豆浆机\n反例：坏了\n\n### 采集变量 2：13779\n是否必填：否\n分段采集：是',
+  );
+  const parsed = list.textToSlots(text);
+  assert.equal(parsed.error, '');
+  assert.equal(parsed.slots[0].variableId, '13778');
+  assert.equal(parsed.slots[0].variableRef, '设备名称');
+  assert.equal(parsed.slots[1].variableId, '13779');
+  assert.equal(list.checkSlots({ label: '采集变量' }, parsed.slots), '');
+  assert.equal(list.sameSlots(slots, parsed.slots), true);
+});
+
+test('采集变量：解析严格，按页面规则校验', () => {
+  assert.match(list.textToSlots('是否必填：是').error, /第 1 行前面没有/);
+  assert.match(list.textToSlots('### 采集变量 1：').error, /要写成「### 采集变量 N：变量名称或 id」/);
+  assert.match(list.textToSlots('### 采集变量 1：设备\n随便一行').error, /第 2 行看不懂/);
+  assert.match(list.textToSlots('### 采集变量 1：设备\n是否必填：也许').error, /第 2 行只能填 是 或 否/);
+  assert.deepEqual(list.textToSlots('').slots, []);
+  assert.deepEqual(list.normalizeSlots(null), []);
+  const check = (slot) => list.checkSlots({ label: '采集变量' }, [{ variableId: '1', ...slot }]);
+  assert.match(list.checkSlots({ label: '采集变量' }, [{ variableId: '' }]), /第 1 项没有绑定变量/);
+  assert.match(check({ extractDesc: '说'.repeat(201) }), /提取说明最多 200 个字符/);
+  assert.match(check({ collectDesc: '说'.repeat(301) }), /收集策略最多 300 个字符/);
+  assert.match(check({ positiveExamples: ['例'.repeat(51)] }), /第 1 条正例最多 50 个字符/);
+  assert.match(check({ negativeExamples: [' '] }), /第 1 条反例是空的/);
+});

@@ -25,7 +25,7 @@ claude plugin marketplace add hu-qi-jia/deepvox-agent
 claude plugin install huru@huru-marketplace --scope user
 ```
 
-装好后重启会话，五个命令：`/huru:init`（建项目脚手架）、`/huru:build`（配置场景并写回平台）、`/huru:eval`（生成评测集并按轮评测）、`/huru:kb`（检索或沉淀经验）、`/huru:davinci`（按测试编号查达芬奇模型链路）。MCP 工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push` / `__huru_create_scene` / `__huru_delete_scene` / `__huru_mode` / `__huru_test` / `__huru_davinci`。
+装好后重启会话，五个命令：`/huru:init`（建项目脚手架）、`/huru:build`（配置场景并写回平台）、`/huru:eval`（生成评测集并按轮评测）、`/huru:kb`（检索或沉淀经验）、`/huru:davinci`（按测试编号查达芬奇模型链路）。MCP 工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push` / `__huru_create_scene` / `__huru_delete_scene` / `__huru_mode` / `__huru_test` / `__huru_davinci` / `__huru_variable`。
 
 知识库四份文档（配置手册、框架模板、系统提示词、评测 SOP）和出题指南是外挂：默认内容随插件分发，装上后的第一次会话会问你采用默认内容、自己建文件夹来写，还是引用自己的文件夹；不采用时 `build` 只做读写和归档，`eval` 的出题阶段只按评测集结构生成骨架。说明见 [`plugins/huru/README.md`](plugins/huru/README.md) 的「外挂（可选）」。
 
@@ -114,7 +114,7 @@ claude plugin marketplace add hu-qi-jia/deepvox-agent
 claude plugin install huru@huru-marketplace --scope user
 ```
 
-装好后在新会话里用五个命令（见上面「安装」）；MCP 工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push` / `__huru_create_scene` / `__huru_delete_scene` / `__huru_mode` / `__huru_test` / `__huru_davinci`。插件说明见 [`plugins/huru/README.md`](plugins/huru/README.md)。
+装好后在新会话里用五个命令（见上面「安装」）；MCP 工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push` / `__huru_create_scene` / `__huru_delete_scene` / `__huru_mode` / `__huru_test` / `__huru_davinci` / `__huru_variable`。插件说明见 [`plugins/huru/README.md`](plugins/huru/README.md)。
 
 插件按「本地目录」安装，直接从本仓库的 `plugins/huru/` 读取；仓库搬家后重新执行上面两行。本地开发时把第一条换成仓库路径即可。
 
@@ -131,6 +131,7 @@ claude plugin install huru@huru-marketplace --scope user
 | `huru_mode` | 查看 / 切换读取来源：`live` 读页面上的最新配置，`local` 只读本地最新快照、不读页面（写入照常写服务器）。开关存在 `.huru/config.json` |
 | `huru_test` | 文本测试：`probe` 查登录态、`clean` 清会话、`run_case` 按轮发送并等正式回复，返回每轮消息、通话 ID 和测试编号 |
 | `huru_davinci` | 达芬奇模型链路日志：`whoami` 查登录态、`list` 按测试编号或时间窗查调用列表、`detail` 按 `dbId` 查单条输入输出。只读，需要同一个 Chrome 里已登录 `gate.netease.com` |
+| `huru_variable` | 账号级变量管理（知识管理 → 变量）：`list` 列出变量、`create` 新建、`update` 编辑、`delete` 删除（要 `confirm: true`）。写完自动刷新配置页 |
 
 字段范围是 14 个单值文本字段（场景名称、场景意图、场景目标、处理流程、专家 Prompt、场景职责、边界条件、场景知识、对话原则、表达约束、情绪安抚、完成话术策略、正例、反例）。「高级配置」要先在页面上展开，里面的 9 个字段才会挂载。
 

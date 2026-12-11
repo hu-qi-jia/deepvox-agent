@@ -38,6 +38,7 @@ class FakeWebSocket {
 function fakeChrome() {
   const connectListeners = [];
   const messageListeners = [];
+  const reloaded = [];
   return {
     runtime: {
       onConnect: { addListener: (fn) => connectListeners.push(fn) },
@@ -47,8 +48,10 @@ function fakeChrome() {
       create: () => {},
       onAlarm: { addListener: () => {} },
     },
+    tabs: { reload: (tabId) => reloaded.push(tabId) },
     __connect: connectListeners,
     __message: messageListeners,
+    __reloaded: reloaded,
   };
 }
 
@@ -167,4 +170,64 @@ test('服务端的 ping 会回 pong', () => {
   assert.ok(ws.sent.some((item) => item.type === 'hello'));
   ws.receive({ type: 'ping' });
   assert.ok(ws.sent.some((item) => item.type === 'pong'));
+});
+
+test('内容脚本要求刷新时：结果先送回服务端，再刷新页面，并记下要重新选中的卡片', async () => {
+  const { chrome, ws } = setup();
+  ws.open();
+  ws.receive({ type: 'ready' });
+
+  const port = fakePort(11);
+  chrome.__connect[0](port);
+
+  ws.receive({ type: 'call', id: 'm9', method: 'reload_page', params: { target: 'scene', sceneName: '机型推荐' } });
+  await tick();
+  port.__listeners[0]({ type: 'result', id: port.__sent[0].id, ok: true, reload: true, restore: { target: 'scene', sceneName: '机型推荐' } });
+  await tick();
+
+  const reply = ws.sent.find((item) => item.id === 'm9');
+  assert.equal(reply.ok, true);
+  assert.equal(reply.reloaded, true);
+  assert.equal(reply.reload, undefined, 'reload / restore 是给后台看的，不往服务端送');
+  assert.deepEqual(chrome.__reloaded, [11]);
+
+  // 刷新后页面重新连上来：hello 时收到一次要重新选中的卡片。
+  const next = fakePort(11);
+  chrome.__connect[0](next);
+  next.__listeners[0]({ type: 'hello', focused: true });
+  assert.deepEqual(next.__sent.find((item) => item.type === 'restore'), { type: 'restore', target: 'scene', sceneName: '机型推荐' });
+  next.__listeners[0]({ type: 'hello', focused: false });
+  assert.equal(next.__sent.filter((item) => item.type === 'restore').length, 1, '只发一次');
+});
+
+test('普通的调用结果不会触发刷新', async () => {
+  const { chrome, ws } = setup();
+  ws.open();
+  ws.receive({ type: 'ready' });
+  const port = fakePort(12);
+  chrome.__connect[0](port);
+
+  ws.receive({ type: 'call', id: 'm10', method: 'write_scene', params: {} });
+  await tick();
+  port.__listeners[0]({ type: 'result', id: port.__sent[0].id, ok: true, written: true });
+  await tick();
+
+  assert.deepEqual(chrome.__reloaded, []);
+  assert.equal(ws.sent.find((item) => item.id === 'm10').reloaded, undefined);
+});
+
+test('没有 tabs.reload 可用时不刷新，结果里如实报告', async () => {
+  const { chrome, ws } = setup();
+  delete chrome.tabs;
+  ws.open();
+  ws.receive({ type: 'ready' });
+  const port = fakePort(13);
+  chrome.__connect[0](port);
+
+  ws.receive({ type: 'call', id: 'm11', method: 'reload_page', params: {} });
+  await tick();
+  port.__listeners[0]({ type: 'result', id: port.__sent[0].id, ok: true, reload: true });
+  await tick();
+
+  assert.equal(ws.sent.find((item) => item.id === 'm11').reloaded, false);
 });

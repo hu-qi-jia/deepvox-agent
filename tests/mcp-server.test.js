@@ -239,6 +239,32 @@ function responder(method, params) {
   if (method === 'delete_scene') {
     return { ok: true, deleted: true, verified: true, robotId: '10303', sceneName: params.scene, sceneId: 's9' };
   }
+  if (method === 'reload_page') {
+    return { ok: true, reload: true, restore: params };
+  }
+  if (method === 'huru_variable') {
+    const variable = {
+      id: 7,
+      code: 'device_name',
+      name: '设备名称',
+      description: '',
+      varType: 1,
+      varTypeLabel: '字符',
+      mapFieldName: '',
+      relatedEntitySwitch: false,
+      entityId: null,
+      presetType: 2,
+    };
+    if (params.action === 'list') return { ok: true, robotId: '10303', total: 1, variables: [variable] };
+    if (params.action === 'create') {
+      return { ok: true, robotId: '10303', created: true, verified: true, variable: { ...variable, id: 8, code: params.code, name: params.name } };
+    }
+    if (params.action === 'update') {
+      return { ok: true, robotId: '10303', updated: true, verified: true, before: variable, variable: { ...variable, name: params.name } };
+    }
+    if (params.action === 'delete') return { ok: true, robotId: '10303', deleted: true, verified: true, before: variable };
+    return { ok: false, error: '假扩展不认识这个 action' };
+  }
   return { ok: false, error: `假扩展不认识 ${method}` };
 }
 
@@ -258,6 +284,7 @@ async function startServer(options = {}) {
         if (message.type !== 'call') return;
         calls.push({ method: message.method, params: message.params || {} });
         let result = responder(message.method, message.params || {});
+        if (options.reloadFails && message.method === 'reload_page') result = { ok: false, error: '页面没有响应' };
         if (options.pageTarget === 'global' && (message.method === 'status' || message.method === 'read_all')) {
           result = { ...result, target: 'global', sceneName: '全局配置', sceneId: null };
         }
@@ -291,7 +318,7 @@ test('MCP 服务器：初始化、状态、拉取、推送、版本文件', asyn
   server.write({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const list = await server.next();
   const names = list.result.tools.map((tool) => tool.name);
-  assert.deepEqual(names, ['huru_status', 'huru_scan', 'huru_pull', 'huru_push', 'huru_create_scene', 'huru_delete_scene', 'huru_mode', 'huru_test', 'huru_davinci']);
+  assert.deepEqual(names, ['huru_status', 'huru_scan', 'huru_pull', 'huru_push', 'huru_create_scene', 'huru_delete_scene', 'huru_mode', 'huru_test', 'huru_davinci', 'huru_variable']);
 
   const status = await server.call(3, 'huru_status');
   assert.equal(status.connected, true);
@@ -394,8 +421,8 @@ test('MCP 服务器：推送文件时校验机器人 / 场景', async (t) => {
   assert.match(fs.readFileSync(accepted.version, 'utf8'), /note: 从文件推送/);
 });
 
-test('MCP 服务器：写当前页面后默认自动保存，save:false 只改表单', async (t) => {
-  const { server, extension, home } = await startServer();
+test('MCP 服务器：写当前页面后默认自动保存并刷新，save:false 只改表单不刷新', async (t) => {
+  const { server, extension, home, calls } = await startServer();
   t.after(() => {
     server.stop();
     try {
@@ -410,11 +437,20 @@ test('MCP 服务器：写当前页面后默认自动保存，save:false 只改�
   assert.equal(auto.ok, true, JSON.stringify(auto));
   assert.equal(auto.saved, true);
   assert.match(auto.note, /自动保存/);
+  assert.equal(auto.refreshed, true);
+  assert.match(auto.note, /页面已自动刷新/);
+  // 刷新排在保存和回读之后，停在当前场景上。
+  const order = calls.map((call) => call.method);
+  assert.ok(order.indexOf('reload_page') > order.indexOf('save_page'), '应该先保存再刷新');
+  assert.ok(order.indexOf('reload_page') > order.indexOf('read_all'), '应该先回读存版本再刷新');
+  assert.deepEqual(calls.find((call) => call.method === 'reload_page').params, { target: 'scene', sceneName: '门店信息查询' });
 
   const manual = await server.call(2, 'huru_push', { fields: { 处理流程: '只改表单' }, save: false });
   assert.equal(manual.ok, true, JSON.stringify(manual));
   assert.equal(manual.saved, false);
   assert.match(manual.note, /点「保存」/);
+  assert.equal(manual.refreshed, undefined, 'save: false 不应该刷新');
+  assert.equal(calls.filter((call) => call.method === 'reload_page').length, 1, 'save: false 不应该再刷新一次');
 });
 
 test('MCP 服务器：跨场景写入先读后写，前后各存一版快照', async (t) => {
@@ -661,7 +697,7 @@ test('MCP 服务器：写全局配置走接口，前后各存一版快照', asyn
   assert.equal(calls.some((call) => call.method === 'write_fields'), false);
 });
 
-test('MCP 服务器：当前页面带列表类字段时整批改走接口，并提示刷新页面', async (t) => {
+test('MCP 服务器：当前页面带列表类字段时整批改走接口，写完自动刷新', async (t) => {
   const started = await startServer();
   cleanup(t, started);
   const { server, calls } = started;
@@ -669,12 +705,14 @@ test('MCP 服务器：当前页面带列表类字段时整批改走接口，并�
   const pushed = await server.call(1, 'huru_push', { fields: { 完成条件: '已确认用户没有其他问题' } });
   assert.equal(pushed.ok, true, JSON.stringify(pushed));
   assert.equal(pushed.currentPage, true);
-  assert.match(pushed.warning, /刷新页面/);
+  assert.equal(pushed.refreshed, true);
+  assert.match(pushed.note, /页面已自动刷新/);
   const write = calls.find((call) => call.method === 'write_scene');
   assert.equal(write.params.scene, '门店信息查询');
   assert.deepEqual(write.params.fields, [{ key: '完成条件', text: '已确认用户没有其他问题' }]);
   assert.equal(calls.some((call) => call.method === 'write_fields'), false, '没有写页面表单');
   assert.equal(calls.some((call) => call.method === 'save_page'), false, '没有点页面保存');
+  assert.deepEqual(calls.find((call) => call.method === 'reload_page').params, { target: 'scene', sceneName: '门店信息查询' });
 });
 
 test('MCP 服务器：当前页面是全局配置时一律走接口，不写页面表单', async (t) => {
@@ -685,7 +723,7 @@ test('MCP 服务器：当前页面是全局配置时一律走接口，不写页�
   const pushed = await server.call(1, 'huru_push', { fields: { 沉默提醒话术: '您好，还在吗', 兜底触发轮数: '3' } });
   assert.equal(pushed.ok, true, JSON.stringify(pushed));
   assert.equal(pushed.currentPage, true);
-  assert.match(pushed.warning, /刷新页面/);
+  assert.equal(pushed.refreshed, true);
   const write = calls.find((call) => call.method === 'write_global');
   assert.deepEqual(write.params.fields, [
     { key: '沉默提醒话术', text: '您好，还在吗' },
@@ -693,6 +731,30 @@ test('MCP 服务器：当前页面是全局配置时一律走接口，不写页�
   ]);
   assert.equal(calls.some((call) => call.method === 'write_fields'), false, '没有写页面表单');
   assert.equal(calls.some((call) => call.method === 'save_page'), false, '没有点页面保存');
+  assert.deepEqual(calls.find((call) => call.method === 'reload_page').params, { target: 'global', sceneName: '' });
+});
+
+test('MCP 服务器：refresh: false 时不刷新，只提示手动刷新', async (t) => {
+  const started = await startServer();
+  cleanup(t, started);
+  const { server, calls } = started;
+
+  const pushed = await server.call(1, 'huru_push', { scene: '另一个场景', fields: { 处理流程: '不刷新' }, refresh: false });
+  assert.equal(pushed.ok, true, JSON.stringify(pushed));
+  assert.equal(pushed.refreshed, false);
+  assert.match(pushed.note, /请手动刷新页面/);
+  assert.equal(calls.some((call) => call.method === 'reload_page'), false, 'refresh: false 不应该刷新');
+});
+
+test('MCP 服务器：刷新失败时写入仍然算成功，并提示手动刷新', async (t) => {
+  const started = await startServer({ reloadFails: true });
+  cleanup(t, started);
+  const { server } = started;
+
+  const pushed = await server.call(1, 'huru_push', { scene: '另一个场景', fields: { 处理流程: '刷新失败' } });
+  assert.equal(pushed.ok, true, JSON.stringify(pushed));
+  assert.equal(pushed.refreshed, false);
+  assert.match(pushed.note, /自动刷新没有成功/);
 });
 
 test('MCP 服务器：全局快照按全局写；全局文件和场景文件不会互相写错', async (t) => {
@@ -757,7 +819,9 @@ test('MCP 服务器：新建和删除场景走接口；删除要先确认并自�
   assert.equal(created.ok, true, JSON.stringify(created));
   assert.equal(created.scene, '测试3');
   assert.equal(created.sceneId, 's-new');
+  assert.equal(created.refreshed, true);
   assert.ok(calls.some((call) => call.method === 'create_scene' && call.params.scene === '测试3'));
+  assert.deepEqual(calls.find((call) => call.method === 'reload_page').params, { target: 'scene', sceneName: '测试3' });
 
   const noName = await server.call(2, 'huru_create_scene', {});
   assert.equal(noName.ok, false);
@@ -770,9 +834,12 @@ test('MCP 服务器：新建和删除场景走接口；删除要先确认并自�
 
   const deleted = await server.call(4, 'huru_delete_scene', { scene: '另一个场景', confirm: true });
   assert.equal(deleted.ok, true, JSON.stringify(deleted));
+  assert.equal(deleted.refreshed, true);
   assert.ok(deleted.backup && fs.existsSync(deleted.backup), '删除前应该存一版备份');
   assert.match(fs.readFileSync(deleted.backup, 'utf8'), /删除前备份/);
   assert.ok(calls.some((call) => call.method === 'delete_scene' && call.params.scene === '另一个场景'));
+  // 页面停在「门店信息查询」上，不是被删的那个：刷新后还停在原处。
+  assert.deepEqual(calls.filter((call) => call.method === 'reload_page').pop().params, { target: 'scene', sceneName: '门店信息查询' });
 });
 
 test('MCP 服务器：读取开关切到 local 后只读本地快照，不碰页面', async (t) => {
@@ -896,4 +963,46 @@ test('MCP 服务器：本地模式按字段拉取，从最新全量快照里摘�
   const unknown = await server.call(5, 'huru_pull', { scene: '另一个场景', fields: ['不存在的字段'] });
   assert.equal(unknown.ok, false);
   assert.match(unknown.error, /不认识的字段/);
+});
+
+test('MCP 服务器：变量管理——列表、新建、编辑存快照、删除要先确认，写完刷新', async (t) => {
+  const started = await startServer();
+  cleanup(t, started);
+  const { server, calls } = started;
+
+  const listed = await server.call(1, 'huru_variable', { action: 'list' });
+  assert.equal(listed.ok, true, JSON.stringify(listed));
+  assert.equal(listed.variables.length, 1);
+  assert.equal(listed.variables[0].code, 'device_name');
+  assert.equal(calls.some((call) => call.method === 'reload_page'), false, '只读不刷新');
+
+  const created = await server.call(2, 'huru_variable', { action: 'create', code: 'device_model', name: '设备型号', varType: '字符' });
+  assert.equal(created.ok, true, JSON.stringify(created));
+  assert.equal(created.variable.code, 'device_model');
+  assert.equal(created.refreshed, true);
+  // 页面停在「门店信息查询」上：刷新后还停在那里。
+  assert.deepEqual(calls.find((call) => call.method === 'reload_page').params, { target: 'scene', sceneName: '门店信息查询' });
+
+  const updated = await server.call(3, 'huru_variable', { action: 'update', code: 'device_name', name: '设备名称（新）' });
+  assert.equal(updated.ok, true, JSON.stringify(updated));
+  assert.ok(updated.backup && fs.existsSync(updated.backup), '编辑前应该存一版变量快照');
+  const backup = fs.readFileSync(updated.backup, 'utf8');
+  assert.match(backup, /scene: 变量/);
+  assert.match(backup, /编辑前备份/);
+  assert.match(backup, /## code\n\ndevice_name/);
+  assert.match(backup, /## 变量名称\n\n设备名称\n/);
+
+  const unconfirmed = await server.call(4, 'huru_variable', { action: 'delete', code: 'device_name' });
+  assert.equal(unconfirmed.ok, false);
+  assert.match(unconfirmed.error, /confirm: true/);
+  assert.equal(calls.some((call) => call.method === 'huru_variable' && call.params.action === 'delete'), false, '没确认就不应该调接口');
+
+  const deleted = await server.call(5, 'huru_variable', { action: 'delete', code: 'device_name', confirm: true });
+  assert.equal(deleted.ok, true, JSON.stringify(deleted));
+  assert.match(fs.readFileSync(deleted.backup, 'utf8'), /删除前备份/);
+  assert.equal(deleted.refreshed, true);
+
+  const unknown = await server.call(6, 'huru_variable', { action: 'rename' });
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.error, /action 只能是 list、create、update 或 delete/);
 });

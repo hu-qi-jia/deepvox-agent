@@ -570,17 +570,53 @@ const pushScene = (scene, entries, note, source) =>
 const pushGlobal = (entries, note, source) =>
   pushViaApi({ method: 'write_global', params: { fields: entries }, scene: '全局配置', target: 'global', note, source });
 
-/** 当前页面走接口写入后的统一提示：页面表单不会自动更新。 */
+/** 当前页面走接口写入后的统一提示：页面表单不会自动更新，由调用方刷新页面。 */
 function markCurrentPage(result, args) {
   if (!result.ok) return result;
-  const refresh = '当前页面的表单不会自动更新：请先刷新页面再继续编辑，否则页面保存会覆盖这次写入。';
-  result.warning = `${result.warning ? `${result.warning}；` : ''}${refresh}`;
-  result.note = `已通过页面接口写入服务器（全局配置和列表类字段不写页面表单）；${refresh}`;
+  result.note = '已通过页面接口写入服务器（全局配置和列表类字段不写页面表单），不需要在页面上点保存。';
   result.currentPage = true;
   if (args.save === false) {
-    result.warning = `${result.warning}；save: false 对全局配置和列表类字段无效：它们直接写服务器。`;
+    result.warning = `${result.warning ? `${result.warning}；` : ''}save: false 对全局配置和列表类字段无效：它们直接写服务器。`;
   }
   return result;
+}
+
+/**
+ * 写完后刷新配置页，让使用者直接看到刚写的内容。
+ * 刷新由扩展后台在结果送出之后发起；refresh: false 时不刷新，只提示手动刷新。
+ * restore 是刷新后要重新选中的卡片：{ target: 'scene' | 'global', sceneName }。
+ */
+async function refreshPage(args, restore) {
+  if (args && args.refresh === false) {
+    return { refreshed: false, text: '没有自动刷新（refresh: false）：请手动刷新页面后再继续编辑。' };
+  }
+  try {
+    const result = await bridge.call('reload_page', restore || {});
+    if (result && result.ok) return { refreshed: true, text: '页面已自动刷新。' };
+    return { refreshed: false, text: `自动刷新没有成功（${(result && result.error) || '页面没有响应'}），请手动刷新页面。` };
+  } catch (error) {
+    return { refreshed: false, text: `自动刷新没有成功（${error.message}），请手动刷新页面。` };
+  }
+}
+
+/** 写入成功后刷新页面，并把结果写进返回里。 */
+async function withRefresh(result, args, restore) {
+  if (!result || !result.ok) return result;
+  const refresh = await refreshPage(args, restore);
+  result.refreshed = refresh.refreshed;
+  result.note = `${result.note ? `${result.note} ` : ''}${refresh.text}`;
+  return result;
+}
+
+/** 当前页面停在哪个卡片上（场景名或「全局配置」）；读不到就返回空，刷新后不重新选中。 */
+async function currentTarget() {
+  try {
+    const page = await bridge.call('status', { light: true });
+    if (!page || page.ok === false) return null;
+    return page.target === 'global' ? { target: 'global', sceneName: '' } : { target: 'scene', sceneName: page.sceneName || '' };
+  } catch (error) {
+    return null;
+  }
 }
 
 async function pushInternal(args) {
@@ -656,8 +692,8 @@ async function pushInternal(args) {
     return { ok: false, error: `不认识的字段：${unknown.join('、')}` };
   }
 
-  if (targetScene) return pushScene(targetScene, entries, note, source);
-  if (wantGlobal) return pushGlobal(entries, note, source);
+  if (targetScene) return withRefresh(await pushScene(targetScene, entries, note, source), args, { target: 'scene', sceneName: targetScene });
+  if (wantGlobal) return withRefresh(await pushGlobal(entries, note, source), args, { target: 'global', sceneName: '' });
 
   // 当前页面：全局配置一律走接口——页面表单里的输入框不一定渲染（空列表字段只有「添加」按钮），
   // 页面自己的保存也会被接口拦；场景只有带列表类字段时才整批改走接口。
@@ -669,15 +705,21 @@ async function pushInternal(args) {
     }
     if (!page || page.ok === false) return { ok: false, error: (page && page.error) || '页面没有响应' };
   }
-  if (page.target === 'global') return markCurrentPage(await pushGlobal(entries, note, source), args);
+  if (page.target === 'global') {
+    return withRefresh(markCurrentPage(await pushGlobal(entries, note, source), args), args, { target: 'global', sceneName: '' });
+  }
 
-  const hasList = entries.some((entry) => {
+  // 不在页面表单表里的字段（完成条件、场景红线、转人工条件、配置模式、场景启用、转人工方式、采集变量）只能走接口。
+  const hasApi = entries.some((entry) => {
     const field = resolveField(entry.key);
-    return !!field && isListKind(field.kind);
+    return !field || !SCENE_FIELDS.some((item) => item.id === field.id);
   });
-  if (hasList) {
+  if (hasApi) {
     if (!page.sceneName) return { ok: false, error: page.warning || '无法确定当前场景' };
-    return markCurrentPage(await pushScene(page.sceneName, entries, note, source), args);
+    return withRefresh(markCurrentPage(await pushScene(page.sceneName, entries, note, source), args), args, {
+      target: 'scene',
+      sceneName: page.sceneName,
+    });
   }
 
   const written = await bridge.call('write_fields', { fields: entries });
@@ -716,7 +758,7 @@ async function pushInternal(args) {
     warning = `${warning ? `${warning}；` : ''}已写入页面，但自动保存失败：${saveError}，请在页面上手动保存。`;
   }
 
-  return {
+  const result = {
     ok: true,
     results: written.results,
     target: written.target,
@@ -727,6 +769,9 @@ async function pushInternal(args) {
     warning: warning || undefined,
     note: saved ? '已写入页面并自动保存。' : '页面上的内容已经更新；还需要你在页面上点「保存」才会生效。',
   };
+  // save: false 时只改了表单、没有保存；自动保存失败时页面上的改动还没落库。两种情况刷新都会把改动丢掉，所以不刷新。
+  if (args.save === false || saveError) return result;
+  return withRefresh(result, args, page.target === 'global' ? { target: 'global', sceneName: '' } : { target: 'scene', sceneName: page.sceneName });
 }
 
 /** 本地模式下写入照常进行，只是结果里标明这次是以本地快照为准。 */
@@ -757,6 +802,7 @@ async function toolCreateScene(args) {
     return { ok: false, error: error.message };
   }
   if (!created || created.ok === false) return { ok: false, error: (created && created.error) || '新建失败' };
+  const refresh = await refreshPage(args, { target: 'scene', sceneName: name });
   return {
     ok: true,
     created: true,
@@ -764,8 +810,9 @@ async function toolCreateScene(args) {
     robotId: created.robotId,
     scene: created.sceneName,
     sceneId: created.sceneId,
+    refreshed: refresh.refreshed,
     warning: created.warning || undefined,
-    note: '已新建场景（只有名称，其余字段是空的）。页面不会自动刷新，刷新后就能在场景列表里看到。',
+    note: `已新建场景（只有名称，其余字段是空的）。${refresh.text}`,
   };
 }
 
@@ -796,6 +843,8 @@ async function toolDeleteScene(args) {
   }
 
   let deleted;
+  // 页面正停在这个场景上时，刷新后改停到「全局配置」；否则保持原来那张卡片。
+  const before = await currentTarget();
   try {
     deleted = await bridge.call('delete_scene', { scene: name });
   } catch (error) {
@@ -805,6 +854,8 @@ async function toolDeleteScene(args) {
     return { ok: false, error: (deleted && deleted.error) || '删除失败', backup: backup || undefined };
   }
   if (deleted.warning) warning = `${warning ? `${warning}；` : ''}${deleted.warning}`;
+  const restore = before && before.sceneName === name ? { target: 'global', sceneName: '' } : before;
+  const refresh = await refreshPage(args, restore);
   return {
     ok: true,
     deleted: true,
@@ -813,8 +864,89 @@ async function toolDeleteScene(args) {
     scene: name,
     sceneId: deleted.sceneId,
     backup: backup || undefined,
+    refreshed: refresh.refreshed,
     warning: warning || undefined,
-    note: '场景已删除。页面不会自动刷新；如果页面正停在这个场景上，刷新后切到别的场景。',
+    note: `场景已删除。${refresh.text}`,
+  };
+}
+
+// 版本文件里变量快照的小节名（和场景 / 全局字段不重名）。
+const VARIABLE_LABELS = new Set(['code', '变量名称', '描述', '变量类型', '映射参数', '关联实体', '关联实体 id']);
+
+/** 变量快照：编辑 / 删除前存一版到 .huru/<机器人id>/变量/。 */
+function saveVariableSnapshot(variable, { note, date }) {
+  const dir = versionDir(HOME, variable.robotId || '未知机器人', '变量');
+  const doc = buildDoc({
+    robot: variable.robotId || '',
+    scene: '变量',
+    sceneId: null,
+    time: isoLocal(date),
+    kind: 'pull',
+    note,
+    fields: [
+      { label: 'code', text: variable.code },
+      { label: '变量名称', text: variable.name },
+      { label: '描述', text: variable.description },
+      { label: '变量类型', text: variable.varTypeLabel || String(variable.varType === null ? '' : variable.varType) },
+      { label: '映射参数', text: variable.mapFieldName },
+      { label: '关联实体', text: variable.relatedEntitySwitch ? '开' : '关' },
+      { label: '关联实体 id', text: variable.entityId === null || variable.entityId === undefined ? '' : String(variable.entityId) },
+    ],
+    labels: VARIABLE_LABELS,
+  });
+  return { path: writeVersion(dir, date, doc) };
+}
+
+/**
+ * 变量管理：list / create / update / delete。
+ * 变量是账号级的（知识管理 → 变量），所有机器人共用；删除会影响引用它的场景，所以必须 confirm。
+ */
+async function toolVariable(args) {
+  const action = String(args.action || '').trim();
+  if (action !== 'list' && action !== 'create' && action !== 'update' && action !== 'delete') {
+    return { ok: false, error: 'action 只能是 list、create、update 或 delete。' };
+  }
+  if (!bridge.status().connected) return { ok: false, ...NOT_CONNECTED };
+  if (action === 'delete' && args.confirm !== true) {
+    return { ok: false, error: '删除变量不可撤销，而且会影响所有引用它的机器人。确认删除请传 confirm: true。' };
+  }
+
+  let result;
+  try {
+    result = await bridge.call('huru_variable', { ...args, action });
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+  if (!result || result.ok === false) {
+    return { ok: false, error: (result && result.error) || '变量操作失败', problems: (result && result.problems) || undefined };
+  }
+  if (action === 'list') return { ok: true, total: result.total, variables: result.variables };
+
+  let backup = null;
+  let warning = result.warning || '';
+  if (result.before) {
+    try {
+      const saved = saveVariableSnapshot(
+        { ...result.before, robotId: result.robotId },
+        { note: action === 'delete' ? '删除前备份' : '编辑前备份', date: new Date() },
+      );
+      backup = saved.path;
+    } catch (error) {
+      warning = `${warning ? `${warning}；` : ''}变量快照保存失败：${error.message}`;
+    }
+  }
+  const refresh = await refreshPage(args, await currentTarget());
+  const done = { create: '已新建变量', update: '已更新变量', delete: '已删除变量' }[action];
+  return {
+    ok: true,
+    action,
+    variable: result.variable,
+    before: result.before,
+    verified: result.verified !== false,
+    backup: backup || undefined,
+    refreshed: refresh.refreshed,
+    warning: warning || undefined,
+    note: `${done}。变量是账号级的，所有机器人都能看到。${refresh.text}`,
   };
 }
 
@@ -893,7 +1025,7 @@ const TOOLS = [
   {
     name: 'huru_push',
     description:
-      '把内容写进场景。默认写扩展当前打开的场景：先写页面表单，写完自动点页面自己的「保存」按钮（传 save:false 可只改表单不保存）。传 scene 则跨场景写入：不切换页面，走页面接口把指定字段写进服务器（带 rowVersion 防并发，写完回读核对，前后各存一版快照）；传 target:"global" 写全局配置。全局配置一律走接口（当前页面停在「全局配置」时也是）；标签 / 列表类字段（完成条件、场景红线、转人工条件、全局红线、意图调教）只走接口：跨场景直接写服务器，写当前页面时整批改走接口；返回里会提示刷新页面。读取开关是 local 时仍然写服务器，以本地内容为准。推荐传 file：版本文件的路径，工具直接读文件；也可以传 fields（字段中文名 → 文本）。写入前会校验每个字段的上限、条数和 {{变量名}}；全部通过才写。',
+      '把内容写进场景。默认写扩展当前打开的场景：先写页面表单，写完自动点页面自己的「保存」按钮（传 save:false 可只改表单不保存）。传 scene 则跨场景写入：不切换页面，走页面接口把指定字段写进服务器（带 rowVersion 防并发，写完回读核对，前后各存一版快照）；传 target:"global" 写全局配置。全局配置一律走接口（当前页面停在「全局配置」时也是）；标签 / 列表类字段（完成条件、场景红线、转人工条件、全局红线、意图调教）只走接口：跨场景直接写服务器，写当前页面时整批改走接口。写完后自动刷新配置页，并停在刚写入的场景或「全局配置」上（传 refresh: false 不刷新）。读取开关是 local 时仍然写服务器，以本地内容为准。推荐传 file：版本文件的路径，工具直接读文件；也可以传 fields（字段中文名 → 文本）。写入前会校验每个字段的上限、条数和 {{变量名}}；全部通过才写。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -908,7 +1040,11 @@ const TOOLS = [
         },
         save: {
           type: 'boolean',
-          description: '写当前页面时是否自动点「保存」，默认 true；传 false 只改表单。走接口的写入忽略此项（本来就直接写服务器）。',
+          description: '写当前页面时是否自动点「保存」，默认 true；传 false 只改表单（此时不刷新页面）。走接口的写入忽略此项（本来就直接写服务器）。',
+        },
+        refresh: {
+          type: 'boolean',
+          description: '写完后是否自动刷新配置页，默认 true；传 false 不刷新，返回里会提示手动刷新。',
         },
         file: {
           type: 'string',
@@ -927,10 +1063,13 @@ const TOOLS = [
   {
     name: 'huru_create_scene',
     description:
-      '在当前机器人下新建一个只有名称的空场景（走页面接口，写完回读场景列表确认）。名称必填、最多 20 个字符、不能和现有场景重名。新建后其余字段是空的。',
+      '在当前机器人下新建一个只有名称的空场景（走页面接口，写完回读场景列表确认）。名称必填、最多 20 个字符、不能和现有场景重名。新建后其余字段是空的。写完自动刷新配置页并停在新场景上（传 refresh: false 不刷新）。',
     inputSchema: {
       type: 'object',
-      properties: { scene: { type: 'string', description: '新场景的名称' } },
+      properties: {
+        scene: { type: 'string', description: '新场景的名称' },
+        refresh: { type: 'boolean', description: '写完后是否自动刷新配置页，默认 true' },
+      },
       required: ['scene'],
       additionalProperties: false,
     },
@@ -938,12 +1077,13 @@ const TOOLS = [
   {
     name: 'huru_delete_scene',
     description:
-      '删除一个场景及其全部配置（走页面接口，写完回读场景列表确认）。不可撤销，只能从版本历史整体恢复。只在用户明确要求删除这个场景时调用，并传 confirm: true。删除前会自动把该场景的完整配置存一版本地快照。',
+      '删除一个场景及其全部配置（走页面接口，写完回读场景列表确认）。不可撤销，只能从版本历史整体恢复。只在用户明确要求删除这个场景时调用，并传 confirm: true。删除前会自动把该场景的完整配置存一版本地快照。写完自动刷新配置页（传 refresh: false 不刷新）。',
     inputSchema: {
       type: 'object',
       properties: {
         scene: { type: 'string', description: '要删除的场景名' },
         confirm: { type: 'boolean', description: '确认删除，传 true' },
+        refresh: { type: 'boolean', description: '写完后是否自动刷新配置页，默认 true' },
       },
       required: ['scene', 'confirm'],
       additionalProperties: false,
@@ -1023,6 +1163,29 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'huru_variable',
+    description:
+      '管理账号级变量（知识管理 → 变量，接口 /api/deepvox/console/variable/*）：list 列出全部变量；create 新建；update 编辑（按 id 或 code 定位，只改传了的字段，code 不能改）；delete 删除（必须传 confirm: true）。变量是账号级的，所有机器人共用，删除会影响引用它的场景。写完自动刷新配置页（refresh: false 不刷新）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'create', 'update', 'delete'], description: '要执行的操作' },
+        id: { type: 'number', description: '变量 id（update / delete 用；和 code 二选一，重名时用 id）' },
+        code: { type: 'string', description: '变量 code（create 必填；update / delete 时用来定位变量）' },
+        name: { type: 'string', description: '变量名称，必填，最多 20 字' },
+        description: { type: 'string', description: '描述，最多 50 字' },
+        varType: { type: 'string', description: '变量类型：字符（1）或 数值（2）' },
+        mapFieldName: { type: 'string', description: '映射参数，最多 20 字，只能英文、数字、特殊符号' },
+        relatedEntitySwitch: { type: 'boolean', description: '是否关联实体，默认关' },
+        entityId: { type: 'number', description: '关联实体 id，打开关联实体后必填' },
+        confirm: { type: 'boolean', description: '确认删除，传 true' },
+        refresh: { type: 'boolean', description: '写完后是否自动刷新配置页，默认 true' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const rpc = createRpc({
@@ -1039,6 +1202,7 @@ const rpc = createRpc({
     if (name === 'huru_mode') return toolMode(args || {});
     if (name === 'huru_test') return toolTest(args || {});
     if (name === 'huru_davinci') return toolDavinci(args || {});
+    if (name === 'huru_variable') return toolVariable(args || {});
     throw new Error(`Unknown tool: ${name}`);
   },
 });

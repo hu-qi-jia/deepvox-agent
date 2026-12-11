@@ -26,6 +26,12 @@
 (function (root) {
   'use strict';
 
+  // 配置模式（页面上的「普通 / 专家」开关；页面脚本 js/23.*.chunk.js，2026-12-11 确认）。
+  const CONFIG_MODES = Object.freeze([
+    Object.freeze({ value: 'STANDARD', label: '普通' }),
+    Object.freeze({ value: 'EXPERT', label: '专家' }),
+  ]);
+
   const SCENE_FIELDS = Object.freeze(
     [
       { id: 'sceneName', label: '场景名称', kind: 'input', max: 20 },
@@ -57,6 +63,11 @@
       { id: 'completionConfig_criteria', label: '完成条件', kind: 'list', max: 40, minItems: 1, maxItems: 6 },
       { id: 'promptConfig_redLines', label: '场景红线', kind: 'list', max: 30, minItems: 0, maxItems: 6 },
       { id: 'completionConfig_handoffRuleGroups', label: '转人工条件', kind: 'groups', max: 40, maxGroups: 5, minConditions: 1, maxConditions: 10 },
+      // 配置模式（页面上的「普通 / 专家」开关）、场景启用、场景级转人工方式、采集变量（页面脚本，2026-12-11 确认）。
+      { id: 'configMode', label: '配置模式', kind: 'select', options: CONFIG_MODES },
+      { id: 'enabled', label: '场景启用', kind: 'switch' },
+      { id: 'completionConfig_transferType', label: '转人工方式', kind: 'transfer' },
+      { id: 'slotsConfig_slots', label: '采集变量', kind: 'slots' },
     ].map((item) => Object.freeze(item)),
   );
 
@@ -65,6 +76,16 @@
   const ACTION_OPTIONS = Object.freeze([
     Object.freeze({ value: 'HANDOFF', label: '转接人工' }),
     Object.freeze({ value: 'HANGUP', label: '挂断通话' }),
+  ]);
+
+  // 沉默提醒方式（单选）和承接语模式（页面脚本 js/23.*.chunk.js，2026-12-11 确认）。
+  const REMINDER_MODES = Object.freeze([
+    Object.freeze({ value: 'FIXED', label: '固定话术' }),
+    Object.freeze({ value: 'INTELLIGENT', label: '智能生成' }),
+  ]);
+  const BRIDGE_MODES = Object.freeze([
+    Object.freeze({ value: 'SYSTEM', label: '系统默认' }),
+    Object.freeze({ value: 'CUSTOM', label: '自定义' }),
   ]);
 
   const GLOBAL_API_FIELDS = Object.freeze(
@@ -77,6 +98,12 @@
       { id: 'silenceReminder_maxCount', label: '沉默最大提醒次数', kind: 'number', min: 1, max: 5 },
       { id: 'fallback_action', label: '兜底动作', kind: 'select', options: ACTION_OPTIONS },
       { id: 'silenceReminder_exceedAction', label: '沉默超限动作', kind: 'select', options: ACTION_OPTIONS },
+      { id: 'silenceReminder_reminderMode', label: '沉默提醒方式', kind: 'select', options: REMINDER_MODES },
+      // 承接语：开关、模式、智能承接开关、固定承接组（组 ID / 组名 / 用途 / 话术列表）。
+      { id: 'roleAndStyle_bridge_enabled', label: '启用承接语', kind: 'switch' },
+      { id: 'roleAndStyle_bridge_mode', label: '承接语模式', kind: 'select', options: BRIDGE_MODES },
+      { id: 'roleAndStyle_bridge_strategy_intelligentEnabled', label: '启用智能承接', kind: 'switch' },
+      { id: 'roleAndStyle_bridge_strategy_fixedGroups', label: '固定承接组', kind: 'fixedGroups' },
     ].map((item) => Object.freeze(item)),
   );
 

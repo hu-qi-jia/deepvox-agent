@@ -11,13 +11,15 @@
 
   /**
    * @param doc 页面文档
-   * @param options { fetchImpl?, timeoutMs? } 测试时注入
+   * @param options { fetchImpl?, timeoutMs?, usageType? } 测试时注入；usageType 默认 SCENE_REFERENCE（正文里引用的变量），
+   *                采集变量用 SCENE_EXTRACT_TARGET
    */
   function createVariableCatalog(doc, options = {}) {
     const win = doc.defaultView;
     const fetchImpl =
       options.fetchImpl || (win && typeof win.fetch === 'function' ? win.fetch.bind(win) : null);
     const timeoutMs = options.timeoutMs || DEFAULT_TIMEOUT_MS;
+    const usageType = options.usageType || 'SCENE_REFERENCE';
 
     /** @returns {Promise<Array<{id, name, description}>>} 失败时抛错，由调用方决定退路 */
     async function list() {
@@ -30,7 +32,7 @@
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ usageType: 'SCENE_REFERENCE', variableIds: [] }),
+          body: JSON.stringify({ usageType, variableIds: [] }),
           signal: controller.signal,
         });
       } finally {

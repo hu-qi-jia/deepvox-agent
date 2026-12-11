@@ -44,7 +44,7 @@
     ].map((item) => Object.freeze(item)),
   );
 
-  const LIST_KINDS = Object.freeze(['list', 'groups', 'examples']);
+  const LIST_KINDS = Object.freeze(['list', 'groups', 'examples', 'fixedGroups', 'transfer', 'slots', 'switch', 'select', 'number']);
 
   const str = (value) => (value === null || value === undefined ? '' : String(value));
 
@@ -232,6 +232,205 @@
     return { examples, error: '' };
   }
 
+  // ---- fixedGroups：固定承接组（全局配置 → 承接语）----
+  //
+  //   ## 固定承接组
+  //   ### 承接组 1：general 通用对话承接
+  //   用途：用户补充或说明情况，需要短暂等待正式答复。
+  //   话术：您说的情况我了解了。
+  //   话术：请稍等一下。
+  //
+  // 组 ID 自己起（字母、数字、下划线、连字符），不能重复；通用对话承接组的 ID 固定是 general。
+
+  const GENERAL_GROUP_ID = 'general';
+  const FIXED_GROUP_LIMITS = Object.freeze({ maxGroups: 255, name: 20, phrase: 20 });
+
+  /** 接口返回的固定承接组 → 统一形态。 */
+  function normalizeFixedGroups(raw) {
+    return (Array.isArray(raw) ? raw : [])
+      .filter((item) => item && typeof item === 'object')
+      .map((item) => ({
+        groupId: str(item.groupId).trim(),
+        name: str(item.name).trim(),
+        purpose: str(item.purpose),
+        phrases: (Array.isArray(item.phrases) ? item.phrases : []).map((phrase) => str(phrase)),
+      }));
+  }
+
+  function fixedGroupsToText(groups) {
+    return normalizeFixedGroups(groups)
+      .map((group, index) =>
+        [`### 承接组 ${index + 1}：${group.groupId} ${group.name}`.replace(/\s+$/, ''), `用途：${group.purpose}`]
+          .concat(group.phrases.map((phrase) => `话术：${phrase}`))
+          .join('\n'),
+      )
+      .join('\n\n');
+  }
+
+  /**
+   * 正文 → 固定承接组。解析是严格的：看不懂的行直接报错，不猜。
+   * @returns {{ groups: Array, error: string }}
+   */
+  function textToFixedGroups(text) {
+    const lines = str(text).replace(/\r\n/g, '\n').split('\n');
+    const groups = [];
+    let current = null;
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i].trim();
+      if (!line) continue;
+      const head = /^###\s*承接组\s*\d+\s*[：:]\s*(.*)$/.exec(line);
+      if (head) {
+        const parts = /^(\S+)\s*(.*)$/.exec(head[1].trim());
+        if (!parts) return { groups: [], error: `固定承接组：第 ${i + 1} 行要写成「### 承接组 N：组ID 组名称」` };
+        current = { groupId: parts[1], name: parts[2].trim(), purpose: '', phrases: [] };
+        groups.push(current);
+        continue;
+      }
+      const purpose = /^用途[：:]\s*(.*)$/.exec(line);
+      const phrase = /^话术[：:]\s*(.*)$/.exec(line);
+      if (!purpose && !phrase) {
+        return {
+          groups: [],
+          error: `固定承接组：第 ${i + 1} 行看不懂「${clip(line)}」。每组先写「### 承接组 N：组ID 组名称」，再写「用途：」「话术：」`,
+        };
+      }
+      if (!current) return { groups: [], error: `固定承接组：第 ${i + 1} 行前面没有「### 承接组 N：组ID 组名称」` };
+      if (purpose) current.purpose = purpose[1].trim();
+      else current.phrases.push(phrase[1].trim());
+    }
+    return { groups, error: '' };
+  }
+
+  // ---- switch：开关（启用承接语、启用智能承接、场景启用）----
+
+  /** 开 / 关、是 / 否、true / false、1 / 0 → 布尔；认不出来返回 null。 */
+  function switchValue(value) {
+    if (typeof value === 'boolean') return value;
+    if (value === null || value === undefined) return null;
+    const text = str(value).trim();
+    if (/^(true|1|是|开|启用)$/i.test(text)) return true;
+    if (/^(false|0|否|关|停用)$/i.test(text)) return false;
+    return null;
+  }
+
+  // ---- transfer：单个转人工方式（场景级）----
+  // 正文就一行，写法和条件组头部一样：客服 张三（12345）/ 客服组 售后组 / IVR 总部 / 默认路由 / 默认全局。
+
+  /** @param nameOf (transferType, targetId) → 页面下拉框里显示的名字；读不到时只写 id */
+  function transferToText(type, targetId, nameOf) {
+    const info = transferType(type) || transferType(10);
+    if (!info.needsTarget) return info.label;
+    const id = str(targetId).trim();
+    if (!id) return info.label;
+    const name = typeof nameOf === 'function' ? str(nameOf(info.value, id)).trim() : '';
+    return name ? `${info.label} ${name}（${id}）` : `${info.label} ${id}`;
+  }
+
+  // ---- slots：采集变量（场景配置 → 高级配置 → 变量采集）----
+  //
+  //   ## 采集变量
+  //   ### 采集变量 1：设备名称（13778）
+  //   是否必填：是
+  //   分段采集：否
+  //   提取说明：说明 AI 应如何从用户表达中识别该变量
+  //   收集策略：什么情况下需要主动追问
+  //   正例：我家的豆浆机
+  //   反例：豆浆机坏了
+  //
+  // 绑定变量先按「名称或 id」收下，由内容脚本拿变量清单换成 id。
+
+  const SLOT_LIMITS = Object.freeze({ extractDesc: 200, collectDesc: 300, example: 50 });
+
+  /** 接口返回的采集变量 → 统一形态。 */
+  function normalizeSlots(raw) {
+    return (Array.isArray(raw) ? raw : [])
+      .filter((item) => item && typeof item === 'object')
+      .map((item) => ({
+        variableId: item.variableId === null || item.variableId === undefined ? '' : String(item.variableId).trim(),
+        required: item.required === true || item.required === 1,
+        collectMode: item.collectMode === true || item.collectMode === 1,
+        extractDesc: str(item.extractDesc),
+        collectDesc: str(item.collectDesc),
+        positiveExamples: (Array.isArray(item.positiveExamples) ? item.positiveExamples : []).map((entry) => str(entry)),
+        negativeExamples: (Array.isArray(item.negativeExamples) ? item.negativeExamples : []).map((entry) => str(entry)),
+      }));
+  }
+
+  /** @param nameOf (variableId) → 变量名；读不到就只写 id */
+  function slotsToText(slots, nameOf) {
+    return normalizeSlots(slots)
+      .map((slot, index) => {
+        const id = slot.variableId;
+        const name = id && typeof nameOf === 'function' ? str(nameOf(id)).trim() : '';
+        const lines = [
+          `### 采集变量 ${index + 1}：${name ? `${name}（${id}）` : id}`,
+          `是否必填：${slot.required ? '是' : '否'}`,
+          `分段采集：${slot.collectMode ? '是' : '否'}`,
+        ];
+        if (slot.extractDesc) lines.push(`提取说明：${slot.extractDesc}`);
+        if (slot.collectDesc) lines.push(`收集策略：${slot.collectDesc}`);
+        slot.positiveExamples.forEach((entry) => lines.push(`正例：${entry}`));
+        slot.negativeExamples.forEach((entry) => lines.push(`反例：${entry}`));
+        return lines.join('\n');
+      })
+      .join('\n\n');
+  }
+
+  /**
+   * 正文 → 采集变量。解析是严格的：看不懂的行直接报错，不猜。
+   * @returns {{ slots: Array, error: string }}
+   */
+  function textToSlots(text) {
+    const lines = str(text).replace(/\r\n/g, '\n').split('\n');
+    const slots = [];
+    let current = null;
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i].trim();
+      if (!line) continue;
+      const head = /^###\s*采集变量\s*\d+\s*[：:]\s*(.*)$/.exec(line);
+      if (head) {
+        const rest = head[1].trim();
+        if (!rest) return { slots: [], error: `采集变量：第 ${i + 1} 行要写成「### 采集变量 N：变量名称或 id」` };
+        const withId = /^(.*?)[（(](\d+)[）)]\s*$/.exec(rest);
+        current = {
+          variableRef: withId ? withId[1].trim() : rest,
+          variableId: withId ? withId[2] : /^\d+$/.test(rest) ? rest : '',
+          required: false,
+          collectMode: false,
+          extractDesc: '',
+          collectDesc: '',
+          positiveExamples: [],
+          negativeExamples: [],
+        };
+        slots.push(current);
+        continue;
+      }
+      const required = /^是否必填[：:]\s*(.*)$/.exec(line);
+      const collect = /^分段采集[：:]\s*(.*)$/.exec(line);
+      const extract = /^提取说明[：:]\s*(.*)$/.exec(line);
+      const strategy = /^收集策略[：:]\s*(.*)$/.exec(line);
+      const positive = /^正例[：:]\s*(.*)$/.exec(line);
+      const negative = /^反例[：:]\s*(.*)$/.exec(line);
+      if (!required && !collect && !extract && !strategy && !positive && !negative) {
+        return {
+          slots: [],
+          error: `采集变量：第 ${i + 1} 行看不懂「${clip(line)}」。每项先写「### 采集变量 N：变量名称或 id」，再写「是否必填：」「分段采集：」「提取说明：」「收集策略：」「正例：」「反例：」`,
+        };
+      }
+      if (!current) return { slots: [], error: `采集变量：第 ${i + 1} 行前面没有「### 采集变量 N：变量名称或 id」` };
+      if (required || collect) {
+        const value = switchValue((required || collect)[1]);
+        if (value === null) return { slots: [], error: `采集变量：第 ${i + 1} 行只能填 是 或 否` };
+        if (required) current.required = value;
+        else current.collectMode = value;
+      } else if (extract) current.extractDesc = extract[1].trim();
+      else if (strategy) current.collectDesc = strategy[1].trim();
+      else if (positive) current.positiveExamples.push(positive[1].trim());
+      else current.negativeExamples.push(negative[1].trim());
+    }
+    return { slots, error: '' };
+  }
+
   // ---- 校验：规则来自页面脚本（条数、每条字数），由插件在写入前拦 ----
 
   const sizeOf = (value, count) => (typeof count === 'function' ? count(value) : str(value).length);
@@ -300,9 +499,101 @@
     return '';
   }
 
+  /**
+   * 固定承接组按页面规则校验（2026-12-11 从页面脚本确认）：
+   * 1 ~ 255 组；组 ID 非空不重复；必须且只能有一个 general 组；组名非空、≤ 20 字、不重复；
+   * 用途说明非空；话术至少 1 条，每条非空、≤ 20 字。
+   */
+  function checkFixedGroups(field, groups) {
+    const label = (field && field.label) || '固定承接组';
+    const list = Array.isArray(groups) ? groups : [];
+    if (list.length < 1) return `${label}：至少保留一个固定承接组`;
+    if (list.length > FIXED_GROUP_LIMITS.maxGroups) {
+      return `${label}：最多 ${FIXED_GROUP_LIMITS.maxGroups} 个固定承接组，现在 ${list.length} 个`;
+    }
+    const ids = new Set();
+    const names = new Set();
+    let general = 0;
+    for (let g = 0; g < list.length; g += 1) {
+      const group = list[g];
+      const name = `${label}：第 ${g + 1} 组`;
+      const id = str(group.groupId).trim();
+      if (!id) return `${name}的组 ID 是空的`;
+      if (ids.has(id)) return `${name}的组 ID「${id}」重复了`;
+      ids.add(id);
+      if (id === GENERAL_GROUP_ID) general += 1;
+      const groupName = str(group.name).trim();
+      if (!groupName) return `${name}缺少组名称`;
+      if (groupName.length > FIXED_GROUP_LIMITS.name) {
+        return `${name}的组名称最多 ${FIXED_GROUP_LIMITS.name} 个字符，现在 ${groupName.length} 个`;
+      }
+      if (names.has(groupName)) return `${name}的组名称「${groupName}」重复了`;
+      names.add(groupName);
+      if (!str(group.purpose).trim()) return `${name}缺少用途说明`;
+      const phrases = Array.isArray(group.phrases) ? group.phrases : [];
+      if (phrases.length < 1) return `${name}至少保留一条固定话术`;
+      for (let p = 0; p < phrases.length; p += 1) {
+        const phrase = str(phrases[p]);
+        if (!phrase.trim()) return `${name}第 ${p + 1} 条固定话术是空的`;
+        if (phrase.length > FIXED_GROUP_LIMITS.phrase) {
+          return `${name}第 ${p + 1} 条固定话术最多 ${FIXED_GROUP_LIMITS.phrase} 个字符，现在 ${phrase.length} 个`;
+        }
+      }
+    }
+    if (general !== 1) return `${label}：必须保留唯一一个组 ID 为 general 的通用对话承接组（现在 ${general} 个）`;
+    return '';
+  }
+
+  /**
+   * 采集变量按页面规则校验（2026-12-11 从页面脚本确认）：绑定变量必填；
+   * 提取说明 ≤ 200 字、收集策略 ≤ 300 字、正例 / 反例每条非空且 ≤ 50 字。
+   */
+  function checkSlots(field, slots) {
+    const label = (field && field.label) || '采集变量';
+    const list = Array.isArray(slots) ? slots : [];
+    for (let i = 0; i < list.length; i += 1) {
+      const slot = list[i];
+      const name = `${label}：第 ${i + 1} 项`;
+      if (!str(slot.variableId).trim()) return `${name}没有绑定变量`;
+      if (str(slot.extractDesc).length > SLOT_LIMITS.extractDesc) {
+        return `${name}的提取说明最多 ${SLOT_LIMITS.extractDesc} 个字符，现在 ${str(slot.extractDesc).length} 个`;
+      }
+      if (str(slot.collectDesc).length > SLOT_LIMITS.collectDesc) {
+        return `${name}的收集策略最多 ${SLOT_LIMITS.collectDesc} 个字符，现在 ${str(slot.collectDesc).length} 个`;
+      }
+      for (const key of ['positiveExamples', 'negativeExamples']) {
+        const examples = Array.isArray(slot[key]) ? slot[key] : [];
+        const kind = key === 'positiveExamples' ? '正例' : '反例';
+        for (let j = 0; j < examples.length; j += 1) {
+          const example = str(examples[j]);
+          if (!example.trim()) return `${name}第 ${j + 1} 条${kind}是空的`;
+          if (example.length > SLOT_LIMITS.example) {
+            return `${name}第 ${j + 1} 条${kind}最多 ${SLOT_LIMITS.example} 个字符，现在 ${example.length} 个`;
+          }
+        }
+      }
+    }
+    return '';
+  }
+
   /** 回读核对用：两边都规整后再比（接口会省掉值为 null 的键）。 */
   function sameGroups(a, b) {
     return JSON.stringify(normalizeGroups(a)) === JSON.stringify(normalizeGroups(b));
+  }
+
+  function sameFixedGroups(a, b) {
+    return JSON.stringify(normalizeFixedGroups(a)) === JSON.stringify(normalizeFixedGroups(b));
+  }
+
+  function sameSlots(a, b) {
+    return JSON.stringify(normalizeSlots(a)) === JSON.stringify(normalizeSlots(b));
+  }
+
+  /** 转接对象：接口可能省略这个键，也可能是 null，两者都算「没有」。 */
+  function sameTransferTarget(actual, expected) {
+    const left = str(actual).trim();
+    const right = str(expected).trim();
+    return left === right;
   }
 
   const api = {
@@ -311,6 +602,8 @@
     isListKind,
     transferType,
     transferTypeByLabel,
+    parseTransfer,
+    transferToText,
     listToText,
     textToList,
     normalizeGroups,
@@ -319,10 +612,22 @@
     normalizeExamples,
     examplesToText,
     textToExamples,
+    normalizeFixedGroups,
+    fixedGroupsToText,
+    textToFixedGroups,
+    normalizeSlots,
+    slotsToText,
+    textToSlots,
+    switchValue,
     checkList,
     checkGroups,
     checkExamples,
+    checkFixedGroups,
+    checkSlots,
     sameGroups,
+    sameFixedGroups,
+    sameSlots,
+    sameTransferTarget,
   };
 
   if (typeof module === 'object' && module.exports) {

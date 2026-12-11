@@ -415,7 +415,57 @@
       "deps": [
         "T32"
       ],
-      "note": "2026-12-11 完成。页面脚本确认两个字段是同一组卡片选择（没有 id）；扩展 0.2.13，插件 0.3.2；未推送，未在真实机器人上写入验证。"
+      "note": "2026-12-11 完成。页面脚本确认两个字段是同一组卡片选择（没有 id）；扩展 0.2.13，插件 0.3.2；已推送（431fe46，tag v0.2.13），未在真实机器人上写入验证。"
+    },
+    {
+      "id": "T34",
+      "title": "写入后自动刷新配置页",
+      "status": "done",
+      "size": "M",
+      "spec_ref": "AC-35",
+      "acceptance": "huru_push（当前页面、跨场景、全局）、huru_create_scene、huru_delete_scene、huru_variable 的写入成功后，扩展在结果返回之后自动刷新配置页，并重新选中刚写入的场景或「全局配置」；refresh: false 不刷新；npm test 通过。",
+      "deps": ["T33"],
+      "note": "2026-12-11 完成。刷新由后台在结果送出之后用 chrome.tabs.reload 发起；内容脚本收到 restore 后点回原来的卡片。save: false 或自动保存失败时不刷新。未在真实页面上验证。"
+    },
+    {
+      "id": "T35",
+      "title": "变量管理（知识管理 → 变量）",
+      "status": "done",
+      "size": "M",
+      "spec_ref": "AC-36",
+      "acceptance": "huru_variable 的 list / create / update / delete 走 variable/page、save、edit、remove；按页面规则校验；删除要 confirm；编辑和删除前存快照；npm test 通过。",
+      "deps": ["T34"],
+      "note": "2026-12-11 完成。变量是账号级的，所有机器人共用。新增 src/lib/mcp-variable.js。未在真实页面上验证；新建的变量能否在场景里被选到还没实测。"
+    },
+    {
+      "id": "T36",
+      "title": "全局配置：沉默提醒方式、承接语",
+      "status": "done",
+      "size": "M",
+      "spec_ref": "AC-37",
+      "acceptance": "read_global / write_global 支持沉默提醒方式、启用承接语、承接语模式、启用智能承接、固定承接组；按页面规则做联动校验；npm test 通过。",
+      "deps": ["T33"],
+      "note": "2026-12-11 完成。固定承接组的正文格式和校验在 src/lib/mcp-list.js。未在真实页面上验证。"
+    },
+    {
+      "id": "T37",
+      "title": "场景配置：配置模式、场景启用、转人工方式、采集变量",
+      "status": "done",
+      "size": "M",
+      "spec_ref": "AC-38、AC-39",
+      "acceptance": "read_scene / write_scene 支持配置模式、场景启用（单独接口）、场景级转人工方式、采集变量；按页面规则校验；npm test 通过。",
+      "deps": ["T33"],
+      "note": "2026-12-11 完成。未在真实页面上验证。"
+    },
+    {
+      "id": "T38",
+      "title": "场景配置：关联工具",
+      "status": "todo",
+      "size": "L",
+      "spec_ref": "待补",
+      "acceptance": "待调研后补 SPEC：工具分「接口调用」和「集成调用」两种，接口调用要配请求 / 响应变量映射。",
+      "deps": ["T37"],
+      "note": "2026-12-11 未做。页面脚本显示工具来自机器人已开启的集成或接口清单，结构还没摸清，先不猜。"
     }
   ]
 }

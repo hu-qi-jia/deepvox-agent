@@ -117,6 +117,11 @@ v4（统一插件，2026-12-10）：
 - [ ] AC-32：知识库四份文档和出题指南是外挂。默认内容随插件分发在 `plugins/huru/defaults/`，`references/` 里没有；装上后的第一次会话由 SessionStart 钩子提示设置，`addons.mjs` 的 `init`（采用默认 / `--empty` 自建 / `--kb-dir` 引用）/ `set` / `reset` / `show` 可用，已存在的文件不覆盖；找不到外挂时 `build` 和 `eval` 出题阶段按 `references/addons.md` 降级，按轮次执行和判定标准不受影响；`npm test` 通过。
 - [ ] AC-33：全局配置写入不依赖页面表单。`huru_push` 传 `target: "global"` 或当前页面停在「全局配置」时一律走 `write_global`，不调 `write_fields` / `save_page`，返回里提示刷新页面；`setPath` 遇到数字下标建数组；`read_global` / `write_global` 支持兜底触发轮数（1 ~ 10）、沉默触发间隔（秒）（1 ~ 60）、沉默最大提醒次数（1 ~ 5）三个数字字段，非整数或越界整批拒绝；`npm test` 通过。
 - [ ] AC-34：全局配置的两个选择型字段经接口读写。`read_global` / `write_global` 支持兜底动作（`fallback.action`）和沉默超限动作（`silenceReminder.exceedAction`），取值 `HANDOFF`（转接人工）或 `HANGUP`（挂断通话），中文名也认，其他值整批拒绝；读取时显示中文名；`npm test` 通过。
+- [ ] AC-35：写入后自动刷新配置页。`huru_push`（当前页面、跨场景、全局）、`huru_create_scene`、`huru_delete_scene`、`huru_variable` 的新建 / 编辑 / 删除成功后，扩展在把结果返回给服务器之后自动刷新配置页，返回里注明已刷新；传 `refresh: false` 时不刷新，保留「请先刷新页面」的提示；`npm test` 通过。
+- [ ] AC-36：变量管理。`huru_variable` 的 `list` / `create` / `update` / `delete` 走 `variable/page`、`variable/save`、`variable/edit`、`variable/remove`；新建和编辑按页面规则校验（code 必填、只允许英文字母数字和部分符号、最多 20 字，编辑时不能改；变量名称必填、最多 20 字；描述最多 50 字；变量类型为字符或数值；映射参数最多 20 字、只能英文数字特殊符号；打开关联实体时必须选实体），不合规整批拒绝；删除必须传 `confirm: true`，编辑和删除前各存一版变量快照到 `.huru/<机器人id>/变量/`；`npm test` 通过。
+- [ ] AC-37：全局配置的承接语和沉默提醒方式经接口读写。`read_global` / `write_global` 支持启用承接语（开关）、承接语模式（系统默认 / 自定义）、启用智能承接（开关）、固定承接组（1 ~ 255 组；组 ID 非空不重复；必须且只能有一个 `general` 组；组名非空、不超过 20 字、不重复；用途说明非空；话术至少 1 条、每条非空不超过 20 字）、沉默提醒方式（固定话术 / 智能生成；选智能生成时两个智能提示词必须非空，选固定话术时提醒话术至少一条）；模式为自定义时六项自定义提示词必须都非空且不超过 1000 字，否则整批拒绝；`npm test` 通过。
+- [ ] AC-38：场景配置的配置模式、场景级转人工方式和场景启用经接口读写。`read_scene` / `write_scene` 支持配置模式（普通 / 专家；专家模式要求专家 Prompt 非空，普通模式要求处理流程和完成条件非空）和场景级转人工方式（客服 / 客服组 / 默认路由 / IVR / 默认全局，前三种要带转接对象，按名称或 id 解析）；场景启用走 `scene/enabled/update`（带 `rowVersion`），写完回读核对；`npm test` 通过。
+- [ ] AC-39：场景配置的采集变量经接口读写。`read_scene` / `write_scene` 支持采集变量列表：每项绑定变量（必填，按名称或 id 解析，须是可用于场景采集的变量）、是否必填、分段采集、提取说明（不超过 200 字）、收集策略（不超过 300 字）、正例和反例（每条不超过 50 字）；不合规整批拒绝；`npm test` 通过。
 
 ## 技术约束
 

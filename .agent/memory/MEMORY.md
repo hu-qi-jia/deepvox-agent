@@ -24,13 +24,13 @@
 
 （每次收尾都更新这一节。）
 
-- 当前里程碑：v1、v2、v3 完成；2026-12-11 统一插件 `huru`（`/huru:init`、`/huru:build`、`/huru:eval`、`/huru:kb`、`/huru:davinci` 五个技能 + MCP 中台 + 外挂）；扩展 0.2.13，插件 0.3.2（0.3.2 未推送，上一版 0.3.1 已推送，提交 bd22ea1）
-- 进行中：无。T33（全局选择型字段）的改动未 commit、未推送。
-- 下一步：使用者确认后提交推送 → `claude plugin marketplace update huru-marketplace` → 重载扩展、重开会话 → 在机器人 5356 上把「兜底动作」和转人工话术放在同一次推送里写入验证
+- 当前里程碑：v1、v2、v3 完成；2026-12-11 统一插件 `huru`（`/huru:init`、`/huru:build`、`/huru:eval`、`/huru:kb`、`/huru:davinci` 五个技能 + MCP 中台 + 外挂）；远端最新是扩展 0.2.13 / 插件 0.3.2（提交 431fe46，tag v0.2.13）。之后在工作区 `claude/loving-taussig-bce5d9`（未提交）加了写入后自动刷新、变量管理、全局沉默提醒方式和承接语、场景配置模式 / 启用 / 转人工方式 / 采集变量；扩展 0.2.14，插件 0.4.0
+- 进行中：无。T34 ~ T37 代码完成、测试通过，未提交，未在真实页面上验证；T38（关联工具）未做。
+- 下一步：提交推送 → `claude plugin marketplace update huru-marketplace` → 重载扩展、重开会话 → 在真实机器人上逐个验证（先建一个测试变量，再验证刷新和各个字段）
 - 备注：标签 / 列表类字段（完成条件、场景红线、转人工条件、全局红线、意图调教）只走接口：场景 `scene/detail` + `scene/save`，全局 `config/global/detail` + `config/global/save`；条数和每条字数由插件按页面规则校验，不依赖后端。写当前打开的页面时整批走接口并提示刷新页面。格式与规则见 `research/FINDINGS.md`「标签 / 列表类字段」和 `src/lib/mcp-list.js`。
 - 备注：后端保存场景时要求场景意图、场景目标、完成条件、处理流程四项都非空（code 1010「场景配置不完整」）；新建的空场景只写列表类字段会被拒。
 - 备注：版本文件里，正文里和字段小节重名的 `##` 标题会加一个零宽空格转义（`tools/lib/version-doc.mjs`），读文件时还原；`###` 和不重名的标题原样写。
-- 备注：MCP 工具 9 个（status / scan / pull / push / create_scene / delete_scene / mode / test / davinci），定位是中台，不含业务逻辑；技能只有 `init`、`build`、`eval`、`kb` 四个，参数和字段上限见 `plugins/huru/references/mcp-tools.md`，文本测试见 `text-test.md`。规则文档以 `plugins/huru/references/` 为准（配置手册、框架模板、系统提示词、评测 SOP 从知识库复制），知识库四份文档标了 `plugin_mirror`。新建走 `scene/create`，删除走 `scene/delete`（要 `confirm: true`，删除前自动存一版本地快照）。读取来源开关在 `.huru/config.json` 的 `readMode`（`live` / `local`），用 `huru_mode` 切换，`huru_status` 会报当前模式。
+- 备注：MCP 工具 10 个（status / scan / pull / push / create_scene / delete_scene / mode / test / davinci / variable），定位是中台，不含业务逻辑；技能只有 `init`、`build`、`eval`、`kb`、`davinci` 五个，参数和字段上限见 `plugins/huru/references/mcp-tools.md`，文本测试见 `text-test.md`。规则文档以 `plugins/huru/references/` 为准；配置手册、框架模板、系统提示词、评测 SOP 和出题指南是外挂，默认内容在 `plugins/huru/defaults/`，由 `plugins/huru/scripts/addons.mjs` 管理（见 `references/addons.md`），`npm run kb:sync` 同步到 `defaults/`。新建走 `scene/create`，删除走 `scene/delete`（要 `confirm: true`，删除前自动存一版本地快照）。读取来源开关在 `.huru/config.json` 的 `readMode`（`live` / `local`），用 `huru_mode` 切换，`huru_status` 会报当前模式。
 - 备注：端口 47820 被旧版本服务器占着时，新会话的服务器会自动改成代理转发给旧实例，工具行为就像旧版；`claude plugin update` 之后如果行为没变，先看是不是还有旧的 `mcp-server.mjs` 进程占着端口。
 - 备注：跨场景写入走 `scene/detail` → 只替换指定字段 → `scene/save`（带 `rowVersion`）→ 回读核对；空场景保存要求场景目标 / 完成条件 / 处理流程齐全，「完成条件」是 `completionConfig.criteria` 字符串数组，按行读写（`SCENE_API_FIELDS`，只走接口不走页面表单）。接口成功码实测 0/200 都算成功。
 - 备注：当前页面写入默认自动点页面自己的「保存」按钮；`save: false` 只改表单。自动保存实测页面上只有一个可见可用的「保存」按钮。

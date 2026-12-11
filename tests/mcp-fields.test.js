@@ -131,27 +131,38 @@ test('resolveAny 两套表都能认，服务器早检查用', () => {
 
 const { resolveSceneApi, resolveGlobalApi, pathOf, SCENE_API_FIELDS, GLOBAL_API_FIELDS } = require('../src/lib/mcp-fields.js');
 
-test('跨场景接口字段：三个列表类字段只走接口不走页面表单', () => {
+test('跨场景接口字段：列表类字段和配置模式 / 场景启用 / 转人工方式 / 采集变量只走接口不走页面表单', () => {
   assert.deepEqual(
     SCENE_API_FIELDS.map((field) => [field.id, field.label, field.kind, field.max]),
     [
       ['completionConfig_criteria', '完成条件', 'list', 40],
       ['promptConfig_redLines', '场景红线', 'list', 30],
       ['completionConfig_handoffRuleGroups', '转人工条件', 'groups', 40],
+      ['configMode', '配置模式', 'select', undefined],
+      ['enabled', '场景启用', 'switch', undefined],
+      ['completionConfig_transferType', '转人工方式', 'transfer', undefined],
+      ['slotsConfig_slots', '采集变量', 'slots', undefined],
     ],
   );
+  assert.equal(resolveSceneApi('完成条件').id, 'completionConfig_criteria');
   assert.equal(resolveSceneApi('完成条件').id, 'completionConfig_criteria');
   assert.equal(resolveSceneApi('completionConfig_criteria').id, 'completionConfig_criteria');
   assert.equal(resolveSceneApi('场景红线').id, 'promptConfig_redLines');
   assert.equal(resolveSceneApi('转人工条件').id, 'completionConfig_handoffRuleGroups');
   assert.equal(resolveSceneApi('处理流程').id, 'promptConfig_processFlow');
+  assert.equal(resolveSceneApi('配置模式').id, 'configMode');
+  assert.equal(resolveSceneApi('场景启用').id, 'enabled');
+  assert.equal(resolveSceneApi('转人工方式').id, 'completionConfig_transferType');
+  assert.equal(resolveSceneApi('采集变量').id, 'slotsConfig_slots');
+  assert.equal(pathOf('slotsConfig_slots').join('.'), 'slotsConfig.slots');
   assert.equal(resolveSceneApi('全局红线'), null, '全局字段不属于场景接口');
   assert.equal(resolveSceneApi('不存在的'), null);
   assert.equal(resolve('完成条件'), null, '页面表单表里不应该有完成条件');
   assert.equal(resolve('场景红线'), null);
+  assert.equal(resolve('采集变量'), null);
 });
 
-test('全局接口字段：全局红线、意图调教、三个数字字段和两个选择型字段', () => {
+test('全局接口字段：全局红线、意图调教、数字、选择型、开关和固定承接组', () => {
   assert.deepEqual(
     GLOBAL_API_FIELDS.map((field) => [field.id, field.label, field.kind, field.max]),
     [
@@ -162,8 +173,19 @@ test('全局接口字段：全局红线、意图调教、三个数字字段和�
       ['silenceReminder_maxCount', '沉默最大提醒次数', 'number', 5],
       ['fallback_action', '兜底动作', 'select', undefined],
       ['silenceReminder_exceedAction', '沉默超限动作', 'select', undefined],
+      ['silenceReminder_reminderMode', '沉默提醒方式', 'select', undefined],
+      ['roleAndStyle_bridge_enabled', '启用承接语', 'switch', undefined],
+      ['roleAndStyle_bridge_mode', '承接语模式', 'select', undefined],
+      ['roleAndStyle_bridge_strategy_intelligentEnabled', '启用智能承接', 'switch', undefined],
+      ['roleAndStyle_bridge_strategy_fixedGroups', '固定承接组', 'fixedGroups', undefined],
     ],
   );
+  assert.equal(resolveGlobalApi('沉默提醒方式').id, 'silenceReminder_reminderMode');
+  assert.equal(resolveGlobalApi('启用承接语').id, 'roleAndStyle_bridge_enabled');
+  assert.equal(resolveGlobalApi('承接语模式').id, 'roleAndStyle_bridge_mode');
+  assert.equal(resolveGlobalApi('启用智能承接').id, 'roleAndStyle_bridge_strategy_intelligentEnabled');
+  assert.equal(resolveGlobalApi('固定承接组').id, 'roleAndStyle_bridge_strategy_fixedGroups');
+  assert.equal(pathOf('roleAndStyle_bridge_strategy_fixedGroups').join('.'), 'roleAndStyle.bridge.strategy.fixedGroups');
   assert.equal(resolveGlobalApi('全局红线').id, 'roleAndStyle_globalRedLines');
   assert.equal(resolveGlobalApi('意图调教').id, 'intentExamples_examples');
   assert.equal(resolveGlobalApi('开场白话术').id, 'greeting');
