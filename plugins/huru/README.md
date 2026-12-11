@@ -1,6 +1,6 @@
 # huru 插件（Claude Code）
 
-呼入机器人的四个技能和本地 MCP 中台，装一次，所有项目都能用。
+呼入机器人的五个技能和本地 MCP 中台，装一次，所有项目都能用。
 
 | 命令 | 作用 |
 | --- | --- |
@@ -8,8 +8,9 @@
 | `/huru:build` | 配置场景并写回平台、按版本归档 |
 | `/huru:eval` | 生成评测集、补预期、按轮执行评测并出报告 |
 | `/huru:kb` | 检索或沉淀实施经验 |
+| `/huru:davinci` | 按测试编号查达芬奇模型链路日志，排查未通过用例 |
 
-MCP 中台提供 8 个工具：`huru_status`、`huru_scan`、`huru_pull`、`huru_push`、`huru_create_scene`、`huru_delete_scene`、`huru_mode`、`huru_test`。它们只做接口转发和参数校验，不含业务逻辑；业务规则都在 `references/` 里。链路是 Claude Code → 本地 MCP 服务器（`127.0.0.1:47820`）→ Chrome 扩展后台 → 内容脚本 → 页面接口。
+MCP 中台提供 9 个工具：`huru_status`、`huru_scan`、`huru_pull`、`huru_push`、`huru_create_scene`、`huru_delete_scene`、`huru_mode`、`huru_test`、`huru_davinci`。它们只做接口转发和参数校验，不含业务逻辑；业务规则都在 `references/` 里。链路是 Claude Code → 本地 MCP 服务器（`127.0.0.1:47820`）→ Chrome 扩展后台 → 内容脚本 → 页面接口。
 
 ## 前置：安装 Chrome 扩展
 
@@ -26,7 +27,7 @@ claude plugin marketplace add hu-qi-jia/deepvox-agent
 claude plugin install huru@huru-marketplace --scope user
 ```
 
-装好后在新的会话里用四个命令；MCP 工具名是 `mcp__plugin_huru_huru__<工具名>`。升级插件后要重开会话。
+装好后在新的会话里用五个命令；MCP 工具名是 `mcp__plugin_huru_huru__<工具名>`。升级插件后要重开会话。
 
 ## 目录
 
@@ -36,12 +37,13 @@ huru/
 │   ├── init/SKILL.md            脚手架
 │   ├── build/SKILL.md           配置与归档
 │   ├── eval/SKILL.md            评测（三阶段路由）
-│   └── kb/SKILL.md              知识库检索与沉淀
+│   ├── kb/SKILL.md              知识库检索与沉淀
+│   └── davinci/SKILL.md         达芬奇模型链路排查
 ├── references/
 │   ├── config-manual.md         配置手册（规则来源）
 │   ├── framework-template.md    新建 Agent 的空白框架
 │   ├── system-prompt.md         运行时 SYSTEM Prompt 原文（只读）
-│   ├── mcp-tools.md             8 个 MCP 工具的参数、字段上限、排查
+│   ├── mcp-tools.md             9 个 MCP 工具的参数、字段上限、排查
 │   ├── text-test.md             huru_test 用法与「正式回复」判定
 │   ├── project-format.md        脚手架格式规范
 │   ├── eval-rules.md            评测与回归测试 SOP
@@ -71,7 +73,7 @@ huru/
 npm run plugin:sync
 ```
 
-`npm test` 里的 `tests/plugin.test.js` 会检查副本是否与源文件一致，以及四个技能是否齐全。
+`npm test` 里的 `tests/plugin.test.js` 会检查副本是否与源文件一致，以及五个技能是否齐全。
 
 `references/` 里的配置手册、框架模板、系统提示词、评测 SOP 四份是知识库的同步副本：知识库是源，改完在仓库根跑
 

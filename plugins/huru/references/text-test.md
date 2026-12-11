@@ -86,6 +86,7 @@
 ```
 
 - `callId` 是 `DEEPVOX_...` 的通话 ID；`recordId` 是平台「测试记录」里的测试编号（测试记录列表的「通话id」列展示的就是它）。两者不是同一个值，都要保留。
+- 在达芬奇（模型链路观测）里，`recordId` 就是「会话 SessionId」，`callId` 是「业务 BusinessId」，调用方 AppKey 是 `incall_real_deepvox`。未通过用例的模型链路用 `/huru:davinci` 按测试编号查。
 - `turns[].status`：`replied`（正常回复）/ `ended`（会话结束）/ `send_failed` / `poll_failed` / `timeout` / `not_run`（前一轮失败或会话已结束，本轮没发出）。
 - `turns[].messages` 是本轮新增的平台原始消息；`allMessages` 是截至本轮的全部消息。
 - `turns[].reminderOnly: true` 表示只有沉默提醒、没有正式回复。

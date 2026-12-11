@@ -1,6 +1,6 @@
 {
   "name": "huru",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "呼入机器人 MCP 中台：读写网易云商呼入机器人配置页的场景字段。",
   "author": {
     "name": "hu-qi-jia"

@@ -31,6 +31,9 @@
   const TEST_HANGUP_API = '/api/deepvox/console/test/call/text/userHangup';
   const TEST_DIALOGUE_API = '/api/deepvox/console/dialogue/getDialogueAndDetails';
   const TEST_TENANT_API = '/api/deepvox/console/tenant/info';
+  const DAVINCI_API = 'https://gate.netease.com/davinci/api/v2';
+  const DAVINCI_LOGIN_HINT =
+    '达芬奇未登录或登录态没有带上：请在 Chrome 里打开并登录 https://gate.netease.com/davinci/v2/model/monitor/logs 后重试。';
   const GLOBAL_SCENE_NAME = '全局配置';
   const CATALOG_TIMEOUT_MS = 3000;
   const API_TIMEOUT_MS = 15000;
@@ -423,6 +426,60 @@
         return { ok: true, robotId: id };
       }
       if (action === 'run_case') return testRunCase(args);
+      return { ok: false, error: `不认识的 action：${action || '(空)'}` };
+    }
+
+    /**
+     * 达芬奇模型链路日志（gate.netease.com）。从机器人配置页跨域带 Cookie 调，
+     * 网关允许 b.163.com 的来源并允许凭据；未登录时返回 code 302 和登录地址。
+     */
+    async function davinciFetch(path, params) {
+      if (!fetchImpl) throw new Error('当前页面不能发请求');
+      const query = Object.keys(params || {})
+        .filter((key) => params[key] !== undefined && params[key] !== null && params[key] !== '')
+        .map((key) => `${encodeURIComponent(key)}=${encodeURIComponent(params[key])}`)
+        .join('&');
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+      try {
+        const response = await fetchImpl(`${DAVINCI_API}${path}${query ? `?${query}` : ''}`, {
+          method: 'GET',
+          credentials: 'include',
+          headers: { accept: 'application/json' },
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`达芬奇接口 HTTP ${response.status}`);
+        const json = await response.json();
+        if (json && Number(json.code) === 302) throw new Error(DAVINCI_LOGIN_HINT);
+        const code = json ? json.code : undefined;
+        const okCode = code === undefined || code === null || code === 0 || code === 200 || code === '0' || code === '200';
+        if (!okCode) {
+          throw new Error(`达芬奇接口返回 code ${code}${json.msg || json.message ? `：${json.msg || json.message}` : ''}`);
+        }
+        return json && json.data !== undefined ? json.data : json;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function davinciLogs(options) {
+      const args = options || {};
+      const action = String(args.action || 'list').trim();
+      if (action === 'whoami') return { ok: true, data: await davinciFetch('/user/me', null) };
+      if (action === 'list') {
+        const params = {};
+        for (const key of ['startTime', 'endTime', 'page', 'pageSize', 'appKey', 'agentId', 'robotToken', 'sessionId', 'messageId']) {
+          if (args[key] !== undefined && args[key] !== null && args[key] !== '') params[key] = String(args[key]);
+        }
+        if (!params.startTime || !params.endTime) return { ok: false, error: 'startTime 和 endTime（毫秒时间戳）必填。' };
+        if (!params.page) params.page = '1';
+        if (!params.pageSize) params.pageSize = '50';
+        return { ok: true, data: await davinciFetch('/model/log/list', params) };
+      }
+      if (action === 'detail') {
+        if (!args.dbId || !args.createTime) return { ok: false, error: 'dbId 和 createTime 必填。' };
+        return { ok: true, data: await davinciFetch('/model/log/detail', { dbId: String(args.dbId), createTime: String(args.createTime) }) };
+      }
       return { ok: false, error: `不认识的 action：${action || '(空)'}` };
     }
 
@@ -1460,6 +1517,8 @@
           return savePage(args);
         case 'huru_test':
           return testTool(args);
+        case 'davinci_logs':
+          return davinciLogs(args);
         case 'list_scenes': {
           const info = await sceneInfo();
           return { ok: true, ...info };

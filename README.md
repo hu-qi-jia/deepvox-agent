@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-（2026-12-07）v1、v2、v3 都已完成：两个字段的「展开」按钮、全屏编辑弹窗、实时同步、字数与超限提示、配置页、模型配置、「一键结构化」、格式检查、弹窗里插入变量，以及 Claude Code / Codex 通过 MCP 直读直写 14 个文本字段和 5 个标签类字段（完成条件、场景红线、转人工条件、全局红线、意图调教），新建 / 删除场景，读取来源开关（实时 / 只读本地快照）。（2026-12-10）仓库只发布一个 Claude Code 插件 `huru`：脚手架、配置、评测、知识库四个技能（`/huru:init`、`/huru:build`、`/huru:eval`、`/huru:kb`）加本地 MCP 中台；原来的 hurutest 插件和五个 `huru-*` 包装技能已并入，Codex 侧只保留 MCP。任务队列见 [`.agent/tasks.json`](.agent/tasks.json)。
+（2026-12-07）v1、v2、v3 都已完成：两个字段的「展开」按钮、全屏编辑弹窗、实时同步、字数与超限提示、配置页、模型配置、「一键结构化」、格式检查、弹窗里插入变量，以及 Claude Code / Codex 通过 MCP 直读直写 14 个文本字段和 5 个标签类字段（完成条件、场景红线、转人工条件、全局红线、意图调教），新建 / 删除场景，读取来源开关（实时 / 只读本地快照）。（2026-12-10）仓库只发布一个 Claude Code 插件 `huru`：脚手架、配置、评测、知识库、达芬奇排查五个技能（`/huru:init`、`/huru:build`、`/huru:eval`、`/huru:kb`、`/huru:davinci`）加本地 MCP 中台；原来的 hurutest 插件和五个 `huru-*` 包装技能已并入，Codex 侧只保留 MCP。任务队列见 [`.agent/tasks.json`](.agent/tasks.json)。
 
 ## 安装
 
@@ -25,7 +25,7 @@ claude plugin marketplace add hu-qi-jia/deepvox-agent
 claude plugin install huru@huru-marketplace --scope user
 ```
 
-装好后重启会话，四个命令：`/huru:init`（建项目脚手架）、`/huru:build`（配置场景并写回平台）、`/huru:eval`（生成评测集并按轮评测）、`/huru:kb`（检索或沉淀经验）。MCP 工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push` / `__huru_create_scene` / `__huru_delete_scene` / `__huru_mode` / `__huru_test`。
+装好后重启会话，五个命令：`/huru:init`（建项目脚手架）、`/huru:build`（配置场景并写回平台）、`/huru:eval`（生成评测集并按轮评测）、`/huru:kb`（检索或沉淀经验）、`/huru:davinci`（按测试编号查达芬奇模型链路）。MCP 工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push` / `__huru_create_scene` / `__huru_delete_scene` / `__huru_mode` / `__huru_test` / `__huru_davinci`。
 
 ### 3. Codex 插件（可选）
 
@@ -112,7 +112,7 @@ claude plugin marketplace add hu-qi-jia/deepvox-agent
 claude plugin install huru@huru-marketplace --scope user
 ```
 
-装好后在新会话里用四个命令（见上面「安装」）；MCP 工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push` / `__huru_create_scene` / `__huru_delete_scene` / `__huru_mode` / `__huru_test`。插件说明见 [`plugins/huru/README.md`](plugins/huru/README.md)。
+装好后在新会话里用五个命令（见上面「安装」）；MCP 工具是 `mcp__plugin_huru_huru__huru_status` / `__huru_scan` / `__huru_pull` / `__huru_push` / `__huru_create_scene` / `__huru_delete_scene` / `__huru_mode` / `__huru_test` / `__huru_davinci`。插件说明见 [`plugins/huru/README.md`](plugins/huru/README.md)。
 
 插件按「本地目录」安装，直接从本仓库的 `plugins/huru/` 读取；仓库搬家后重新执行上面两行。本地开发时把第一条换成仓库路径即可。
 
@@ -128,6 +128,7 @@ claude plugin install huru@huru-marketplace --scope user
 | `huru_delete_scene` | 删除一个场景及其全部配置（走页面接口）。不可撤销；必须传 `confirm: true`；删除前自动存一版本地快照 |
 | `huru_mode` | 查看 / 切换读取来源：`live` 读页面上的最新配置，`local` 只读本地最新快照、不读页面（写入照常写服务器）。开关存在 `.huru/config.json` |
 | `huru_test` | 文本测试：`probe` 查登录态、`clean` 清会话、`run_case` 按轮发送并等正式回复，返回每轮消息、通话 ID 和测试编号 |
+| `huru_davinci` | 达芬奇模型链路日志：`whoami` 查登录态、`list` 按测试编号或时间窗查调用列表、`detail` 按 `dbId` 查单条输入输出。只读，需要同一个 Chrome 里已登录 `gate.netease.com` |
 
 字段范围是 14 个单值文本字段（场景名称、场景意图、场景目标、处理流程、专家 Prompt、场景职责、边界条件、场景知识、对话原则、表达约束、情绪安抚、完成话术策略、正例、反例）。「高级配置」要先在页面上展开，里面的 9 个字段才会挂载。
 
@@ -199,7 +200,7 @@ tools/build.mjs            打包：生成 dist/ 和 release/*.zip
 tools/sync-plugin.mjs      把共享源码同步进 plugins/huru/
 .claude-plugin/marketplace.json  插件市场清单
 .agents/plugins/marketplace.json  Codex 插件市场清单
-plugins/huru/              Claude Code 插件（四个技能 + references + 脚本 + 模板 + MCP 服务器 + ws 依赖）；Codex 侧只用它的 MCP
+plugins/huru/              Claude Code 插件（五个技能 + references + 脚本 + 模板 + MCP 服务器 + ws 依赖）；Codex 侧只用它的 MCP
 icons/                     扩展图标（16 / 32 / 48 / 128）
 assets/icon-source.jpg     图标源图
 tests/                     node 单元测试

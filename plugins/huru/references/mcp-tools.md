@@ -1,6 +1,6 @@
 # MCP 工具参考
 
-huru 插件的 MCP 服务器提供 8 个工具，只做接口转发和参数校验，不含业务判断。Claude Code 里的全名是 `mcp__plugin_huru_huru__<工具名>`；其他客户端按工具列表里的名字调用。文本测试工具 `huru_test` 的用法见 `text-test.md`。
+huru 插件的 MCP 服务器提供 9 个工具，只做接口转发和参数校验，不含业务判断。Claude Code 里的全名是 `mcp__plugin_huru_huru__<工具名>`；其他客户端按工具列表里的名字调用。文本测试工具 `huru_test` 的用法见 `text-test.md`。
 
 | 工具 | 用途 | 关键参数 |
 | --- | --- | --- |
@@ -12,6 +12,17 @@ huru 插件的 MCP 服务器提供 8 个工具，只做接口转发和参数校�
 | `huru_delete_scene` | 删除场景及其全部配置 | `scene`、`confirm` |
 | `huru_mode` | 查看 / 切换读取来源 | `read: "live" \| "local"` |
 | `huru_test` | 文本测试：probe / clean / run_case | 见 `text-test.md` |
+| `huru_davinci` | 达芬奇模型链路日志：whoami / list / detail | `sessionId`（测试编号）、`startTime`、`endTime`、`dbId`、`createTime` |
+
+## huru_davinci（达芬奇模型链路日志）
+
+只读。请求由扩展从机器人配置页发到 `https://gate.netease.com/davinci/api/v2`，带同一个 Chrome 里的登录 Cookie。
+
+- `whoami`：检查达芬奇登录态。
+- `list`：`GET /model/log/list`，参数 `startTime`、`endTime`（毫秒，必填）、`page`、`pageSize`，可选 `appKey`、`agentId`、`robotToken`、`sessionId`、`messageId`。`sessionId` 填测试编号（`recordId`）。返回 `{ ok, data: { code, message, result: { dataCount, pageIndex, pageSize, data: [...] } } }`，每条有 `dbId`、`createTime`、`createDate`、`bizType`、`taskId`、`modelName`、`cost`、`firstCharDelay`、`totalTokens`、`totalFeeFen`、`status`、`sessionId`、`businessId`、`agentId`。
+- `detail`：`GET /model/log/detail?dbId=…&createTime=…`，返回 `{ ok, data: { code, message, result: [ { dbId, payload: { request: { messages, business_body, ... }, response: {...} }, payloadUrl, ... } ] } }`，看单条调用的模型输入和输出。
+
+未登录时网关返回 `code: 302`，工具会报「达芬奇未登录或登录态没有带上」；让用户在 Chrome 里打开并登录 `https://gate.netease.com/davinci/v2/model/monitor/logs` 后重试。排障流程见 `/huru:davinci`。
 
 ## 连接
 

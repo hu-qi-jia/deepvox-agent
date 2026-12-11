@@ -831,6 +831,18 @@ async function toolTest(args) {
   return bridge.call('huru_test', { ...args, action, totalTimeoutMs }, { timeoutMs: totalTimeoutMs + 90000 });
 }
 
+/**
+ * 达芬奇模型链路日志：list / detail / whoami。
+ * 请求由扩展从机器人配置页发出（带 gate.netease.com 的登录 Cookie），这里只做转发。
+ */
+async function toolDavinci(args) {
+  const action = String(args.action || '').trim();
+  if (action !== 'list' && action !== 'detail' && action !== 'whoami') {
+    return { ok: false, error: 'action 只能是 list、detail 或 whoami。' };
+  }
+  return bridge.call('davinci_logs', { ...args, action }, { timeoutMs: 30000 });
+}
+
 const TOOLS = [
   {
     name: 'huru_status',
@@ -984,6 +996,30 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'huru_davinci',
+    description:
+      '达芬奇模型链路日志（gate.netease.com）：list 按会话（测试编号）或时间窗查模型调用列表，detail 按 dbId 查单条的输入输出，whoami 检查登录态。只读，不改任何配置；需要 Chrome 里已登录达芬奇。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'detail', 'whoami'], description: '要执行的动作' },
+        sessionId: { type: 'string', description: '会话 ID，等于平台「测试记录」的测试编号（recordId）' },
+        messageId: { type: 'string', description: '消息 ID，可选' },
+        robotToken: { type: 'string', description: '机器人 id，可选' },
+        agentId: { type: 'string', description: '智能体 id，可选' },
+        appKey: { type: 'string', description: '调用方；文本测试和真实来电都是 incall_real_deepvox' },
+        startTime: { type: 'number', description: '开始时间，毫秒时间戳；list 必填' },
+        endTime: { type: 'number', description: '结束时间，毫秒时间戳；list 必填' },
+        page: { type: 'number', description: '页码，默认 1' },
+        pageSize: { type: 'number', description: '每页条数，默认 50' },
+        dbId: { type: 'string', description: '日志条目的 dbId；detail 必填' },
+        createTime: { type: 'number', description: '日志条目的 createTime（毫秒）；detail 必填' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const rpc = createRpc({
@@ -999,6 +1035,7 @@ const rpc = createRpc({
     if (name === 'huru_delete_scene') return toolDeleteScene(args || {});
     if (name === 'huru_mode') return toolMode(args || {});
     if (name === 'huru_test') return toolTest(args || {});
+    if (name === 'huru_davinci') return toolDavinci(args || {});
     throw new Error(`Unknown tool: ${name}`);
   },
 });

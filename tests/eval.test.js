@@ -64,6 +64,12 @@ test('build 和 eval 收尾时更新台账', () => {
   assert.match(reference('eval-expect.md'), /台账\.md/);
 });
 
+test('eval 出报告后每次都问是否走达芬奇排查', () => {
+  assert.match(reference('eval-run.md'), /询问是否走达芬奇排查（每次都问）/);
+  const router = fs.readFileSync(path.join(plugin, 'skills', 'eval', 'SKILL.md'), 'utf8');
+  assert.match(router, /每次都用 AskUserQuestion 问用户是否通过达芬奇排查/);
+});
+
 test('示例评测集校验通过，没有 error 和 warning', () => {
   const result = run('validate-dataset.mjs', [example]);
   assert.equal(result.status, 0);

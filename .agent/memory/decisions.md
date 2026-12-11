@@ -381,3 +381,13 @@
   - 现有路径不变，家乐园、九阳不需要迁移。
 - **为什么**：文档在知识库里写、插件只读副本，编辑入口只有一个；台账回答「现在是什么、去哪找」，归档让活跃目录只留当前和最近。
 - **代价 / 影响**：改了同步文档要记得跑同步，否则 `npm test` 会失败；台账靠技能收尾时更新，手工改配置不会反映进去。框架模板在知识库里是只读文件，要改得先去掉只读属性。`02-整合后材料/已定稿/场景配置`（家乐园 982 个文件，混着配置快照和临时导出）和配置三处拷贝的问题这次没动。
+
+## 2026-12-11 — 达芬奇排查做成独立命令，扩展从配置页跨域调达芬奇接口
+
+- **背景**：使用者要在评测未通过时按测试编号直接到达芬奇（gate.netease.com 模型链路观测）排障。调研确认：日志列表是 `GET /davinci/api/v2/model/log/list`（参数 `startTime`、`endTime`、`page`、`pageSize`，可选 `appKey`、`agentId` / `robotToken`、`sessionId`、`messageId`），详情是 `/model/log/detail?dbId=…&createTime=…`；鉴权走网易 OpenID 登录后的 gate.netease.com 会话 Cookie，未登录时接口返回 `{"code":302,"data":"<登录地址>"}`；网关对 `Origin: https://b.163.com` 返回 `Access-Control-Allow-Origin` 和 `Allow-Credentials: true`。实测一次文本测试（机器人 10303，测试编号 14480662）在达芬奇里的会话 SessionId 就是 14480662，业务 BusinessId 是 `callId`，AppKey 是 `incall_real_deepvox`。
+- **决定**：
+  - 插件新增第五个技能 `/huru:davinci`：按测试编号查模型链路并定位原因；报告里不常驻达芬奇链接。
+  - MCP 新增 `huru_davinci`（`whoami` / `list` / `detail`），转发到扩展内容脚本的 `davinci_logs`；内容脚本从机器人配置页用 `credentials: "include"` 跨域调达芬奇接口。
+  - `/huru:eval` 出完报告后每次都用 AskUserQuestion 问是否走达芬奇排查。
+- **为什么**：认证只能在使用者自己的浏览器会话里完成，不碰 Cookie；复用现有扩展桥接，不新增主机权限。
+- **代价 / 影响**：跨域请求会不会带上 Cookie 取决于 gate 会话 Cookie 的 SameSite；带不上时内容脚本会收到 `code: 302` 并提示登录，那时需要改成在 gate.netease.com 上注入内容脚本。扩展 0.2.11，插件 0.2.3。

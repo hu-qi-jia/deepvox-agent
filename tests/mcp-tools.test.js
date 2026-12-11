@@ -1200,3 +1200,56 @@ test('huru_test run_case：只有承接语气泡不算正式回复', async () =>
   assert.equal(result.turns[1].status, 'not_run');
   assert.equal(calls.filter((url) => url.indexOf('userSpeak') >= 0).length, 1, '承接语之后不能提前发送第二轮');
 });
+
+test('davinci_logs list：按会话查日志列表，参数拼进 URL 并带凭据', async () => {
+  const calls = [];
+  const { tools } = setup({
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return jsonResponse({ code: 200, data: { list: [{ dbId: '2130945634542391297', sessionId: '14480662' }], total: 1 } });
+    },
+  });
+
+  const result = await tools.call('davinci_logs', {
+    action: 'list',
+    startTime: 1796954400000,
+    endTime: 1796955200000,
+    sessionId: '14480662',
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.total, 1);
+  assert.equal(
+    calls[0].url,
+    'https://gate.netease.com/davinci/api/v2/model/log/list?startTime=1796954400000&endTime=1796955200000&sessionId=14480662&page=1&pageSize=50',
+  );
+  assert.equal(calls[0].init.credentials, 'include');
+});
+
+test('davinci_logs detail：按 dbId 和 createTime 查单条', async () => {
+  const calls = [];
+  const { tools } = setup({
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return jsonResponse({ code: 0, data: { dbId: '1', rawOutput: 'x' } });
+    },
+  });
+  const result = await tools.call('davinci_logs', { action: 'detail', dbId: 1, createTime: 1796892004975 });
+  assert.equal(result.ok, true);
+  assert.equal(result.data.rawOutput, 'x');
+  assert.equal(calls[0], 'https://gate.netease.com/davinci/api/v2/model/log/detail?dbId=1&createTime=1796892004975');
+});
+
+test('davinci_logs：未登录时给出可读提示，缺参数时拒绝', async () => {
+  const { tools } = setup({
+    fetchImpl: async () => jsonResponse({ code: 302, data: 'https://login.netease.com/openid/?...' }),
+  });
+  await assert.rejects(() => tools.call('davinci_logs', { action: 'list', startTime: 1, endTime: 2 }), /达芬奇未登录/);
+
+  const missing = await tools.call('davinci_logs', { action: 'list', sessionId: '1' });
+  assert.equal(missing.ok, false);
+  assert.match(missing.error, /startTime/);
+  const missingDetail = await tools.call('davinci_logs', { action: 'detail', dbId: '1' });
+  assert.equal(missingDetail.ok, false);
+  assert.match(missingDetail.error, /createTime/);
+});

@@ -36,3 +36,7 @@ description: 生成评测集并执行按轮评测。
 
 - 评测集：`03-测试记录/评测集/DS-<YYYYMMDD>-<序号>.json`；项目里没有 `03-测试记录/` 时用 `.eval/`。
 - 运行：`03-测试记录/评测运行/<run_id>/`；没有 `03-测试记录/` 时用 `.eval/<run_id>/`。
+
+## 报告之后
+
+阶段三出完报告后，每次都用 AskUserQuestion 问用户是否通过达芬奇排查；选排查就按 `${CLAUDE_PLUGIN_ROOT}/skills/davinci/SKILL.md`（`/huru:davinci`）的流程，按测试编号查未通过用例的模型链路。
