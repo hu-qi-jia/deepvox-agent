@@ -28,6 +28,7 @@
     modelClear: $('model-clear'),
     modelStatus: $('model-status'),
     mcpState: $('mcp-state'),
+    mcpPage: $('mcp-page'),
     status: $('save-status'),
   };
 
@@ -292,14 +293,25 @@
   // ---- Claude Code 连接状态 ----
 
   function renderMcp(state) {
+    // 两段链路分开显示：后台和本地 MCP 服务器；后台和配置页。
     const connected = !!state && state.connected === true;
     els.mcpState.textContent = connected ? '已连接' : '未连接';
     els.mcpState.className = `bridge-status ${connected ? 'is-ok' : 'is-bad'}`;
     els.mcpState.title = connected
-      ? state.pageUrl
-        ? `页面：${state.pageUrl}`
-        : '本地 MCP 服务器已连接'
+      ? '扩展后台已连上本地 MCP 服务器'
       : (state && state.error) || '在 Claude Code 里打开本项目，本地服务会自动启动；打开配置页后扩展会自动重连';
+
+    const page = state && state.page ? state.page : null;
+    const onConfig = !!page && !!page.robotId;
+    els.mcpPage.textContent = onConfig
+      ? `机器人 ${page.robotId}${page.scene ? ` · ${page.scene}` : ''}`
+      : page
+        ? '已连接，但不是配置页'
+        : '未连接';
+    els.mcpPage.className = `bridge-status ${onConfig ? 'is-ok' : 'is-bad'}`;
+    els.mcpPage.title = page
+      ? `页面：${page.url}`
+      : '没有配置页连着扩展。在 Chrome 里打开 b.163.com/deepvox/agentbot 页面。';
   }
 
   async function refreshMcp() {

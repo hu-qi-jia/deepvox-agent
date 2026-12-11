@@ -58,6 +58,7 @@ function buildDocument() {
   add('BUTTON', 'model-clear');
   add('P', 'model-status');
   add('SPAN', 'mcp-state');
+  add('SPAN', 'mcp-page');
   add('SPAN', 'save-status');
   return doc;
 }
@@ -127,6 +128,13 @@ test('下拉：点菜单外面才关闭', async () => {
   doc.emit('mousedown', { type: 'mousedown', target: outside });
   assert.equal(menu.hidden, true);
   assert.equal(doc.listenerCount('mousedown'), 0, '关闭后撤掉文档级监听');
+});
+
+test('连接状态分两行：本地服务和配置页', async () => {
+  await ready;
+  // 测试里的后台只报「本地服务已连接」，没有页面。
+  assert.equal(doc.getElementById('mcp-state').textContent, '已连接');
+  assert.equal(doc.getElementById('mcp-page').textContent, '未连接');
 });
 
 test('已删除的开关不再出现在配置页里', async () => {

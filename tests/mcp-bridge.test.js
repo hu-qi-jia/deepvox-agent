@@ -148,19 +148,79 @@ test('没有打开的配置页时，直接返回可读错误', async () => {
   assert.match(result.error, /没有打开的配置页/);
 });
 
-test('配置页查连接状态：同步返回快照', () => {
+test('配置页查连接状态：后台状态 + 页面当前所在位置', async () => {
   const { chrome, ws } = setup();
   ws.open();
   ws.receive({ type: 'ready' });
-  chrome.__connect[0](fakePort(9));
+  const port = fakePort(9);
+  chrome.__connect[0](port);
 
   let answered = null;
   const handled = chrome.__message[0]({ type: messages.MCP_STATUS }, {}, (value) => {
     answered = value;
   });
-  assert.equal(handled, false);
+  assert.equal(handled, true, '要等页面回话，异步回包');
+  await tick();
+  assert.equal(port.__sent.length, 1);
+  assert.equal(port.__sent[0].method, 'status');
+  assert.equal(port.__sent[0].params.light, true);
+  port.__listeners[0]({
+    type: 'result',
+    id: port.__sent[0].id,
+    ok: true,
+    robotId: '10312',
+    sceneName: '其他问题',
+    page: { url: 'https://b.163.com/deepvox/agentbot?id=10312', title: 'AgentBot' },
+  });
+  await tick();
+
   assert.equal(answered.connected, true);
   assert.equal(answered.tabs, 1);
+  assert.deepEqual(answered.page, { url: 'https://b.163.com/deepvox/agentbot?id=10312', robotId: '10312', scene: '其他问题' });
+});
+
+test('配置页查连接状态：页面跳到了机器人列表页时，如实报告它不在配置页', async () => {
+  const { chrome, ws } = setup();
+  ws.open();
+  ws.receive({ type: 'ready' });
+  const port = fakePort(10);
+  chrome.__connect[0](port);
+
+  let answered = null;
+  chrome.__message[0]({ type: messages.MCP_STATUS }, {}, (value) => {
+    answered = value;
+  });
+  await tick();
+  port.__listeners[0]({ type: 'result', id: port.__sent[0].id, ok: true, robotId: '', sceneName: '', page: { url: 'https://b.163.com/deepvox/robotsList' } });
+  await tick();
+
+  assert.equal(answered.connected, true, '本地服务那一段还是通的');
+  assert.deepEqual(answered.page, { url: 'https://b.163.com/deepvox/robotsList', robotId: '', scene: '' });
+});
+
+test('配置页查连接状态：没有页面或页面不回话时，page 为空', async () => {
+  const { chrome, ws } = setup();
+  ws.open();
+  ws.receive({ type: 'ready' });
+
+  let answered = null;
+  chrome.__message[0]({ type: messages.MCP_STATUS }, {}, (value) => {
+    answered = value;
+  });
+  await tick();
+  assert.equal(answered.connected, true);
+  assert.equal(answered.tabs, 0);
+  assert.equal(answered.page, null);
+
+  const port = fakePort(11);
+  chrome.__connect[0](port);
+  chrome.__message[0]({ type: messages.MCP_STATUS }, {}, (value) => {
+    answered = value;
+  });
+  await tick();
+  port.__listeners[0]({ type: 'result', id: port.__sent[0].id, ok: false, error: '页面没有响应' });
+  await tick();
+  assert.equal(answered.page, null);
 });
 
 test('服务端的 ping 会回 pong', () => {

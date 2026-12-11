@@ -16,6 +16,7 @@
 
   const ALARM_NAME = 'promptKit:mcp-bridge';
   const CALL_TIMEOUT_MS = 20000;
+  const PAGE_STATUS_TIMEOUT_MS = 2500;
   const LONG_CALL_TIMEOUT_MS = 10 * 60 * 1000;
   const RECONNECT_MS = 3000;
   const READY_TIMEOUT_MS = 5000;
@@ -293,11 +294,31 @@
       connect();
     }
 
+    /**
+     * 配置页查连接状态：除了后台自己的状态，再问一次页面当前在哪（机器人、场景、地址）。
+     * 页面地址可能在后台连上之后又变了（比如跳到了机器人列表页），所以现问，不记旧值。
+     */
+    async function liveSnapshot() {
+      const base = snapshot();
+      const tab = pickTab();
+      if (!tab) return { ...base, page: null };
+      const result = await callPort(tab.tabId, 'status', { light: true }, PAGE_STATUS_TIMEOUT_MS);
+      if (!result || result.ok === false) return { ...base, page: null };
+      return {
+        ...base,
+        page: {
+          url: (result.page && result.page.url) || '',
+          robotId: result.robotId || '',
+          scene: result.sceneName || '',
+        },
+      };
+    }
+
     /** 配置页查连接状态。 */
     function onRuntimeMessage(message, sender, sendResponse) {
       if (!message || message.type !== messages.MCP_STATUS) return false;
-      sendResponse(snapshot());
-      return false;
+      liveSnapshot().then(sendResponse, () => sendResponse(snapshot()));
+      return true;
     }
 
     function start() {
