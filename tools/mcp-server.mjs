@@ -570,6 +570,19 @@ const pushScene = (scene, entries, note, source) =>
 const pushGlobal = (entries, note, source) =>
   pushViaApi({ method: 'write_global', params: { fields: entries }, scene: '全局配置', target: 'global', note, source });
 
+/** 当前页面走接口写入后的统一提示：页面表单不会自动更新。 */
+function markCurrentPage(result, args) {
+  if (!result.ok) return result;
+  const refresh = '当前页面的表单不会自动更新：请先刷新页面再继续编辑，否则页面保存会覆盖这次写入。';
+  result.warning = `${result.warning ? `${result.warning}；` : ''}${refresh}`;
+  result.note = `已通过页面接口写入服务器（全局配置和列表类字段不写页面表单）；${refresh}`;
+  result.currentPage = true;
+  if (args.save === false) {
+    result.warning = `${result.warning}；save: false 对全局配置和列表类字段无效：它们直接写服务器。`;
+  }
+  return result;
+}
+
 async function pushInternal(args) {
   const targetScene = typeof args.scene === 'string' ? args.scene.trim() : '';
   const target = typeof args.target === 'string' ? args.target.trim() : '';
@@ -646,35 +659,25 @@ async function pushInternal(args) {
   if (targetScene) return pushScene(targetScene, entries, note, source);
   if (wantGlobal) return pushGlobal(entries, note, source);
 
-  // 当前页面：只要带列表类字段，整批改走接口（页面表单的「添加」按钮没法可靠地自动化）。
+  // 当前页面：全局配置一律走接口——页面表单里的输入框不一定渲染（空列表字段只有「添加」按钮），
+  // 页面自己的保存也会被接口拦；场景只有带列表类字段时才整批改走接口。
+  if (!page) {
+    try {
+      page = await bridge.call('status', { light: true });
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+    if (!page || page.ok === false) return { ok: false, error: (page && page.error) || '页面没有响应' };
+  }
+  if (page.target === 'global') return markCurrentPage(await pushGlobal(entries, note, source), args);
+
   const hasList = entries.some((entry) => {
     const field = resolveField(entry.key);
     return !!field && isListKind(field.kind);
   });
   if (hasList) {
-    if (!page) {
-      try {
-        page = await bridge.call('status', { light: true });
-      } catch (error) {
-        return { ok: false, error: error.message };
-      }
-      if (!page || page.ok === false) return { ok: false, error: (page && page.error) || '页面没有响应' };
-    }
     if (!page.sceneName) return { ok: false, error: page.warning || '无法确定当前场景' };
-    const result =
-      page.target === 'global'
-        ? await pushGlobal(entries, note, source)
-        : await pushScene(page.sceneName, entries, note, source);
-    if (result.ok) {
-      const refresh = '当前页面的表单不会自动更新：请先刷新页面再继续编辑，否则页面保存会覆盖这次写入。';
-      result.warning = `${result.warning ? `${result.warning}；` : ''}${refresh}`;
-      result.note = `已通过页面接口写入服务器（列表类字段不能写页面表单）；${refresh}`;
-      result.currentPage = true;
-      if (args.save === false) {
-        result.warning = `${result.warning}；save: false 对列表类字段无效：它们直接写服务器。`;
-      }
-    }
-    return result;
+    return markCurrentPage(await pushScene(page.sceneName, entries, note, source), args);
   }
 
   const written = await bridge.call('write_fields', { fields: entries });
@@ -890,7 +893,7 @@ const TOOLS = [
   {
     name: 'huru_push',
     description:
-      '把内容写进场景。默认写扩展当前打开的场景：先写页面表单，写完自动点页面自己的「保存」按钮（传 save:false 可只改表单不保存）。传 scene 则跨场景写入：不切换页面，走页面接口把指定字段写进服务器（带 rowVersion 防并发，写完回读核对，前后各存一版快照）；传 target:"global" 写全局配置。标签 / 列表类字段（完成条件、场景红线、转人工条件、全局红线、意图调教）只走接口：跨场景和全局直接写服务器；写当前页面时整批改走接口，返回里会提示刷新页面。读取开关是 local 时仍然写服务器，以本地内容为准。推荐传 file：版本文件的路径，工具直接读文件；也可以传 fields（字段中文名 → 文本）。写入前会校验每个字段的上限、条数和 {{变量名}}；全部通过才写。',
+      '把内容写进场景。默认写扩展当前打开的场景：先写页面表单，写完自动点页面自己的「保存」按钮（传 save:false 可只改表单不保存）。传 scene 则跨场景写入：不切换页面，走页面接口把指定字段写进服务器（带 rowVersion 防并发，写完回读核对，前后各存一版快照）；传 target:"global" 写全局配置。全局配置一律走接口（当前页面停在「全局配置」时也是）；标签 / 列表类字段（完成条件、场景红线、转人工条件、全局红线、意图调教）只走接口：跨场景直接写服务器，写当前页面时整批改走接口；返回里会提示刷新页面。读取开关是 local 时仍然写服务器，以本地内容为准。推荐传 file：版本文件的路径，工具直接读文件；也可以传 fields（字段中文名 → 文本）。写入前会校验每个字段的上限、条数和 {{变量名}}；全部通过才写。',
     inputSchema: {
       type: 'object',
       properties: {

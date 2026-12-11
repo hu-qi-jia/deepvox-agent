@@ -151,22 +151,30 @@ test('跨场景接口字段：三个列表类字段只走接口不走页面表�
   assert.equal(resolve('场景红线'), null);
 });
 
-test('全局接口字段：全局红线和意图调教', () => {
+test('全局接口字段：全局红线、意图调教和三个数字字段', () => {
   assert.deepEqual(
     GLOBAL_API_FIELDS.map((field) => [field.id, field.label, field.kind, field.max]),
     [
       ['roleAndStyle_globalRedLines', '全局红线', 'list', 30],
       ['intentExamples_examples', '意图调教', 'examples', 100],
+      ['fallback_maxRounds', '兜底触发轮数', 'number', 10],
+      ['silenceReminder_intervalSec', '沉默触发间隔（秒）', 'number', 60],
+      ['silenceReminder_maxCount', '沉默最大提醒次数', 'number', 5],
     ],
   );
   assert.equal(resolveGlobalApi('全局红线').id, 'roleAndStyle_globalRedLines');
   assert.equal(resolveGlobalApi('意图调教').id, 'intentExamples_examples');
   assert.equal(resolveGlobalApi('开场白话术').id, 'greeting');
+  assert.equal(resolveGlobalApi('兜底触发轮数').id, 'fallback_maxRounds');
+  assert.equal(resolveGlobalApi('沉默触发间隔（秒）').kind, 'number');
+  assert.equal(resolveGlobalApi('沉默最大提醒次数').min, 1);
   assert.equal(resolveGlobalApi('完成条件'), null);
   assert.equal(resolveGlobalApi('不存在的'), null);
   assert.equal(resolveAny('全局红线').id, 'roleAndStyle_globalRedLines');
   assert.equal(resolveAny('意图调教').id, 'intentExamples_examples');
   assert.equal(resolveAny('转人工条件').id, 'completionConfig_handoffRuleGroups');
+  assert.deepEqual(pathOf('fallback_maxRounds'), ['fallback', 'maxRounds']);
+  assert.deepEqual(pathOf('silenceReminder_intervalSec'), ['silenceReminder', 'intervalSec']);
 });
 
 test('字段 id → 配置路径：按 _ 切开，纯数字的段是数组下标', () => {

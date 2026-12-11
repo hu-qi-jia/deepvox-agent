@@ -3,9 +3,9 @@
 // - 场景字段（scene）：选中某个场景时表单里的字段
 // - 全局字段（global）：选中「全局配置」卡片时表单里的字段
 //
-// 都不含列表类控件（完成条件、场景红线、转人工条件、全局红线、意图调教）、
-// 数字输入框和下拉框——那些不是「整段文本」。列表类字段只走接口，定义在下面的
-// SCENE_API_FIELDS / GLOBAL_API_FIELDS 里。
+// 都不含列表类控件（完成条件、场景红线、转人工条件、全局红线、意图调教）和下拉框——
+// 那些不是「整段文本」。列表类字段只走接口，定义在下面的 SCENE_API_FIELDS /
+// GLOBAL_API_FIELDS 里；全局另有三个数字输入框也只走接口。
 //
 // 场景字段的上限来自页面自己的表单规则（2026-12-05 从页面脚本确认）：
 // knowledge / systemPrompt 20000，processFlow 4000，boundaryConditions 500，
@@ -64,6 +64,10 @@
     [
       { id: 'roleAndStyle_globalRedLines', label: '全局红线', kind: 'list', max: 30, minItems: 0, maxItems: 6 },
       { id: 'intentExamples_examples', label: '意图调教', kind: 'examples', max: 100, maxItems: 10 },
+      // 页面上的三个数字输入框（InputNumber）；范围来自页面脚本 js/23.*.chunk.js（2026-12-11 确认）。
+      { id: 'fallback_maxRounds', label: '兜底触发轮数', kind: 'number', min: 1, max: 10 },
+      { id: 'silenceReminder_intervalSec', label: '沉默触发间隔（秒）', kind: 'number', min: 1, max: 60 },
+      { id: 'silenceReminder_maxCount', label: '沉默最大提醒次数', kind: 'number', min: 1, max: 5 },
     ].map((item) => Object.freeze(item)),
   );
 

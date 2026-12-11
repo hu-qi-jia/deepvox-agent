@@ -242,7 +242,7 @@ function responder(method, params) {
   return { ok: false, error: `假扩展不认识 ${method}` };
 }
 
-async function startServer() {
+async function startServer(options = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'huru-mcp-e2e-'));
   let lastError = null;
   for (let attempt = 0; attempt < 6; attempt += 1) {
@@ -257,7 +257,10 @@ async function startServer() {
         const message = JSON.parse(String(raw));
         if (message.type !== 'call') return;
         calls.push({ method: message.method, params: message.params || {} });
-        const result = responder(message.method, message.params || {});
+        let result = responder(message.method, message.params || {});
+        if (options.pageTarget === 'global' && (message.method === 'status' || message.method === 'read_all')) {
+          result = { ...result, target: 'global', sceneName: '全局配置', sceneId: null };
+        }
         extension.ws.send(JSON.stringify({ type: 'result', id: message.id, ...result }));
       });
       return { server, extension, home, port, calls };
@@ -670,6 +673,24 @@ test('MCP 服务器：当前页面带列表类字段时整批改走接口，并�
   const write = calls.find((call) => call.method === 'write_scene');
   assert.equal(write.params.scene, '门店信息查询');
   assert.deepEqual(write.params.fields, [{ key: '完成条件', text: '已确认用户没有其他问题' }]);
+  assert.equal(calls.some((call) => call.method === 'write_fields'), false, '没有写页面表单');
+  assert.equal(calls.some((call) => call.method === 'save_page'), false, '没有点页面保存');
+});
+
+test('MCP 服务器：当前页面是全局配置时一律走接口，不写页面表单', async (t) => {
+  const started = await startServer({ pageTarget: 'global' });
+  cleanup(t, started);
+  const { server, calls } = started;
+
+  const pushed = await server.call(1, 'huru_push', { fields: { 沉默提醒话术: '您好，还在吗', 兜底触发轮数: '3' } });
+  assert.equal(pushed.ok, true, JSON.stringify(pushed));
+  assert.equal(pushed.currentPage, true);
+  assert.match(pushed.warning, /刷新页面/);
+  const write = calls.find((call) => call.method === 'write_global');
+  assert.deepEqual(write.params.fields, [
+    { key: '沉默提醒话术', text: '您好，还在吗' },
+    { key: '兜底触发轮数', text: '3' },
+  ]);
   assert.equal(calls.some((call) => call.method === 'write_fields'), false, '没有写页面表单');
   assert.equal(calls.some((call) => call.method === 'save_page'), false, '没有点页面保存');
 });

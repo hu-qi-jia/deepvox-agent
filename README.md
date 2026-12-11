@@ -125,7 +125,7 @@ claude plugin install huru@huru-marketplace --scope user
 | `huru_status` | 连接状态、机器人 / 场景、14 个字段的字数与上限 |
 | `huru_scan` | 列出页面上所有带 id 的可填控件（用来找全局配置等额外字段） |
 | `huru_pull` | 读当前场景全部字段，存成 `<项目>/.huru/<机器人id>/<场景名>/<时间>.md`；传 `scene` 可读任意场景、传 `target: "global"` 读全局配置（都走页面接口，不用打开）；传 `fields` 只把指定字段写进快照（省 Token，推送时也只写它们）。读取来源由开关决定，见 `huru_mode` |
-| `huru_push` | 传文件路径或字段内容，整批校验后写回。写当前页面时自动点页面「保存」（`save:false` 可关）；传 `scene` 可跨场景直接写服务器、传 `target: "global"` 写全局配置（带 `rowVersion` 防并发、写完回读核对） |
+| `huru_push` | 传文件路径或字段内容，整批校验后写回。写当前页面时自动点页面「保存」（`save:false` 可关）；传 `scene` 可跨场景直接写服务器；全局配置一律走接口（带 `rowVersion` 防并发、写完回读核对） |
 | `huru_create_scene` | 新建一个只有名称的空场景（走页面接口，写完回读场景列表确认） |
 | `huru_delete_scene` | 删除一个场景及其全部配置（走页面接口）。不可撤销；必须传 `confirm: true`；删除前自动存一版本地快照 |
 | `huru_mode` | 查看 / 切换读取来源：`live` 读页面上的最新配置，`local` 只读本地最新快照、不读页面（写入照常写服务器）。开关存在 `.huru/config.json` |

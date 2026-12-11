@@ -608,6 +608,22 @@
         };
       });
       const table = PromptMcpFields.GLOBAL_API_FIELDS;
+      for (const field of table) {
+        if (field.kind !== 'number') continue;
+        const raw = readNode(detail, fieldPath(field.id));
+        const available = typeof raw === 'number';
+        fields.push({
+          id: field.id,
+          label: field.label,
+          kind: 'number',
+          available,
+          hidden: false,
+          text: available ? String(raw) : '',
+          count: available ? raw : null,
+          max: field.max,
+          min: field.min,
+        });
+      }
       fields.push(listField(apiField(table, 'roleAndStyle_globalRedLines'), readNode(detail, fieldPath('roleAndStyle_globalRedLines')), vars));
       const examples = PromptMcpList.normalizeExamples(readNode(detail, fieldPath('intentExamples_examples')));
       fields.push({
@@ -689,8 +705,12 @@
     function setPath(target, path, value) {
       let node = target;
       for (let i = 0; i < path.length - 1; i += 1) {
-        if (!node[path[i]] || typeof node[path[i]] !== 'object') node[path[i]] = {};
-        node = node[path[i]];
+        const key = path[i];
+        if (!node[key] || typeof node[key] !== 'object') {
+          // 下一段是数组下标就建数组，否则建对象：silenceReminder.texts.0 不能写成 {"0": …}。
+          node[key] = typeof path[i + 1] === 'number' ? [] : {};
+        }
+        node = node[key];
       }
       node[path[path.length - 1]] = value;
     }
@@ -941,6 +961,16 @@
         if (resolved.error) return { problem: resolved.error };
         const problem = PromptMcpList.checkExamples(field, resolved.examples);
         return problem ? { problem } : { item: { field, path, value: resolved.examples, count: resolved.examples.length } };
+      }
+
+      if (field.kind === 'number') {
+        const text = String(entry.text === null || entry.text === undefined ? '' : entry.text).trim();
+        if (!/^-?\d+$/.test(text)) return { problem: `${field.label}：要填整数，现在是「${entry.text}」` };
+        const number = Number(text);
+        if (number < field.min || number > field.max) {
+          return { problem: `${field.label}：要在 ${field.min} 到 ${field.max} 之间，现在是 ${number}` };
+        }
+        return { item: { field, path, value: number, count: number } };
       }
 
       let value = entry.text;

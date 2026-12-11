@@ -931,11 +931,13 @@ test('read_global：22 个全局文本字段 + 全局红线 + 意图调教', asy
   assert.equal(result.target, 'global');
   assert.equal(result.sceneName, '全局配置');
   assert.equal(result.rowVersion, 5);
-  assert.equal(result.fields.length, 24);
+  assert.equal(result.fields.length, 27);
   const byId = Object.fromEntries(result.fields.map((field) => [field.id, field]));
   assert.equal(byId.roleAndStyle_name.text, '小助手');
   assert.equal(byId.roleAndStyle_dialoguePrinciples.text, '原则{{门店名称}}');
   assert.equal(byId.silenceReminder_texts_0.text, '在吗');
+  assert.equal(byId.fallback_maxRounds.available, false, '接口里没给数字字段时标成不可用');
+  assert.equal(byId.fallback_maxRounds.text, '');
   assert.equal(byId.roleAndStyle_bridge_custom_normal_style.text, '风格');
   assert.equal(byId.roleAndStyle_globalRedLines.text, '不得承诺退款。\n不得透露内部规则。');
   assert.equal(byId.intentExamples_examples.text, '### 示例 1\n用户输入：我想买豆浆机\n命中场景：机型推荐\n原因：购买意图');
@@ -1003,6 +1005,68 @@ test('write_global：意图调教缺项、场景不存在、承接语三段不�
   assert.match(sceneOnly.error, /不认识的字段「完成条件」/);
 
   assert.equal(api.posts.length, 0);
+});
+
+test('write_global：空列表字段写成数组，数字字段按范围校验', async () => {
+  // 接口里没有 silenceReminder / fallback（列表为空时页面不渲染输入框，接口也不返回这一段）。
+  const api = globalApi({ detail: { robotId: '10303', rowVersion: 1, roleAndStyle: { name: '小助手' } } });
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+
+  const result = await tools.call('write_global', {
+    fields: [
+      { key: '沉默提醒话术', text: '您好，还在吗' },
+      { key: '兜底触发轮数', text: '3' },
+      { key: '沉默触发间隔（秒）', text: '20' },
+      { key: '沉默最大提醒次数', text: '2' },
+    ],
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.verified, true);
+  const body = api.posts[0].body;
+  assert.ok(Array.isArray(body.silenceReminder.texts), 'texts 必须是数组，不能是 {"0": …}');
+  assert.deepEqual(body.silenceReminder.texts, ['您好，还在吗']);
+  assert.equal(body.fallback.maxRounds, 3);
+  assert.equal(body.silenceReminder.intervalSec, 20);
+  assert.equal(body.silenceReminder.maxCount, 2);
+  assert.equal(body.roleAndStyle.name, '小助手', '没点名的字段保持原样');
+
+  const bad = await tools.call('write_global', { fields: [{ key: '兜底触发轮数', text: '0' }] });
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /要在 1 到 10 之间/);
+
+  const notNumber = await tools.call('write_global', { fields: [{ key: '沉默最大提醒次数', text: '两次' }] });
+  assert.equal(notNumber.ok, false);
+  assert.match(notNumber.error, /要填整数/);
+
+  const mixed = await tools.call('write_global', {
+    fields: [
+      { key: '沉默提醒话术', text: '您好' },
+      { key: '兜底触发轮数', text: '99' },
+    ],
+  });
+  assert.equal(mixed.ok, false);
+  assert.match(mixed.error, /整批未写入/);
+  assert.equal(api.posts.length, 1, '被拒绝的批次不发请求');
+});
+
+test('read_global：数字字段按接口返回值展示', async () => {
+  const api = globalApi({
+    detail: {
+      robotId: '10303',
+      rowVersion: 2,
+      roleAndStyle: { name: '小助手' },
+      fallback: { maxRounds: 3, handoffText: '转人工' },
+      silenceReminder: { texts: ['在吗'], intervalSec: 20, maxCount: 2 },
+    },
+  });
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('read_global', {});
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const byId = Object.fromEntries(result.fields.map((field) => [field.id, field]));
+  assert.equal(byId.fallback_maxRounds.available, true);
+  assert.equal(byId.fallback_maxRounds.text, '3');
+  assert.equal(byId.silenceReminder_intervalSec.text, '20');
+  assert.equal(byId.silenceReminder_maxCount.text, '2');
 });
 
 function jsonResponse(payload) {
