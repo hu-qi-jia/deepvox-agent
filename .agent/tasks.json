@@ -425,7 +425,7 @@
       "spec_ref": "AC-35",
       "acceptance": "huru_push（当前页面、跨场景、全局）、huru_create_scene、huru_delete_scene、huru_variable 的写入成功后，扩展在结果返回之后自动刷新配置页，并重新选中刚写入的场景或「全局配置」；refresh: false 不刷新；npm test 通过。",
       "deps": ["T33"],
-      "note": "2026-12-11 完成。刷新由后台在结果送出之后用 chrome.tabs.reload 发起；内容脚本收到 restore 后点回原来的卡片。save: false 或自动保存失败时不刷新。未在真实页面上验证。"
+      "note": "2026-12-11 完成。刷新由后台在结果送出之后用 chrome.tabs.reload 发起。save: false 或自动保存失败时不刷新。已在机器人 10312 上验证：新建变量后页面自动刷新。页面刷新后固定停在「全局配置」（手动刷新也一样），回不到原来的场景，使用者确认不用修。"
     },
     {
       "id": "T35",

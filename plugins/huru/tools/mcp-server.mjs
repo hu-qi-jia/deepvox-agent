@@ -604,7 +604,8 @@ async function withRefresh(result, args, restore) {
   if (!result || !result.ok) return result;
   const refresh = await refreshPage(args, restore);
   result.refreshed = refresh.refreshed;
-  result.note = `${result.note ? `${result.note} ` : ''}${refresh.text}`;
+  const back = restore && restore.target === 'scene' && restore.sceneName ? `页面刷新后固定停在「全局配置」，要查看「${restore.sceneName}」请在左侧点一下。` : '';
+  result.note = `${result.note ? `${result.note} ` : ''}${refresh.text}${back}`;
   return result;
 }
 
@@ -812,7 +813,7 @@ async function toolCreateScene(args) {
     sceneId: created.sceneId,
     refreshed: refresh.refreshed,
     warning: created.warning || undefined,
-    note: `已新建场景（只有名称，其余字段是空的）。${refresh.text}`,
+    note: `已新建场景（只有名称，其余字段是空的）。${refresh.text}页面刷新后固定停在「全局配置」，新场景要在左侧点一下才能看到。`,
   };
 }
 
@@ -1025,7 +1026,7 @@ const TOOLS = [
   {
     name: 'huru_push',
     description:
-      '把内容写进场景。默认写扩展当前打开的场景：先写页面表单，写完自动点页面自己的「保存」按钮（传 save:false 可只改表单不保存）。传 scene 则跨场景写入：不切换页面，走页面接口把指定字段写进服务器（带 rowVersion 防并发，写完回读核对，前后各存一版快照）；传 target:"global" 写全局配置。全局配置一律走接口（当前页面停在「全局配置」时也是）；标签 / 列表类字段（完成条件、场景红线、转人工条件、全局红线、意图调教）只走接口：跨场景直接写服务器，写当前页面时整批改走接口。写完后自动刷新配置页，并停在刚写入的场景或「全局配置」上（传 refresh: false 不刷新）。读取开关是 local 时仍然写服务器，以本地内容为准。推荐传 file：版本文件的路径，工具直接读文件；也可以传 fields（字段中文名 → 文本）。写入前会校验每个字段的上限、条数和 {{变量名}}；全部通过才写。',
+      '把内容写进场景。默认写扩展当前打开的场景：先写页面表单，写完自动点页面自己的「保存」按钮（传 save:false 可只改表单不保存）。传 scene 则跨场景写入：不切换页面，走页面接口把指定字段写进服务器（带 rowVersion 防并发，写完回读核对，前后各存一版快照）；传 target:"global" 写全局配置。全局配置一律走接口（当前页面停在「全局配置」时也是）；标签 / 列表类字段（完成条件、场景红线、转人工条件、全局红线、意图调教）只走接口：跨场景直接写服务器，写当前页面时整批改走接口。写完后自动刷新配置页（传 refresh: false 不刷新）；页面刷新后固定停在「全局配置」，改的是场景时要手动点回该场景。读取开关是 local 时仍然写服务器，以本地内容为准。推荐传 file：版本文件的路径，工具直接读文件；也可以传 fields（字段中文名 → 文本）。写入前会校验每个字段的上限、条数和 {{变量名}}；全部通过才写。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1063,7 +1064,7 @@ const TOOLS = [
   {
     name: 'huru_create_scene',
     description:
-      '在当前机器人下新建一个只有名称的空场景（走页面接口，写完回读场景列表确认）。名称必填、最多 20 个字符、不能和现有场景重名。新建后其余字段是空的。写完自动刷新配置页并停在新场景上（传 refresh: false 不刷新）。',
+      '在当前机器人下新建一个只有名称的空场景（走页面接口，写完回读场景列表确认）。名称必填、最多 20 个字符、不能和现有场景重名。新建后其余字段是空的。写完自动刷新配置页（传 refresh: false 不刷新）；页面刷新后固定停在「全局配置」。',
     inputSchema: {
       type: 'object',
       properties: {
