@@ -1,6 +1,6 @@
 {
   "name": "huru",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "呼入机器人：脚手架、配置、评测、知识库、达芬奇排查、发布六个技能 + 本地 MCP 中台。",
   "author": {
     "name": "hu-qi-jia"

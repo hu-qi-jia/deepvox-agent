@@ -2293,8 +2293,17 @@
       const id = robotId();
       if (!id) return { ok: false, error: '当前页面不是机器人配置页。' };
       const text = (value) => (typeof value === 'string' ? value.trim() : '');
-      const versionName = text(opts.versionName);
-      const updateNote = text(opts.updateNote);
+      let versionName = text(opts.versionName);
+      let updateNote = text(opts.updateNote);
+      // 没填的用默认值：版本名「12月12日 22:35 发布」，更新内容「通过 huru 发布（12月12日 22:35），未填写更新说明」。
+      const usedDefaults = { versionName: !versionName, updateNote: !updateNote };
+      if (usedDefaults.versionName || usedDefaults.updateNote) {
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const stamp = `${now.getMonth() + 1}月${now.getDate()}日 ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+        if (usedDefaults.versionName) versionName = `${stamp} 发布`;
+        if (usedDefaults.updateNote) updateNote = `通过 huru 发布（${stamp}），未填写更新说明`;
+      }
       if ([...versionName].length > 20) return { ok: false, error: '版本名最多 20 个字。' };
       if ([...updateNote].length > 100) return { ok: false, error: '更新内容最多 100 个字。' };
 
@@ -2305,7 +2314,7 @@
         return { ok: false, error: `机器人状态读取失败：${error && error.message ? error.message : String(error)}` };
       }
       const statusText = { '-1': '未初始化', 0: '草稿', 1: '发布中', 2: '就绪', 3: '有更新' }[String(state.status)] || '未知';
-      const base = { robotId: id, status: state.status, statusText, draftRevision: state.draftRevision, versionName, updateNote };
+      const base = { robotId: id, status: state.status, statusText, draftRevision: state.draftRevision, versionName, updateNote, usedDefaults };
 
       const problems = await publishCheck(id);
       if (opts.confirm !== true) {

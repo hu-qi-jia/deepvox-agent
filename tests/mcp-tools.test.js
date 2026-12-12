@@ -2117,3 +2117,40 @@ test('publish：就绪不重复发布；草稿变化（70002）提示重新检�
   assert.equal(longName.ok, false);
   assert.match(longName.error, /版本名最多 20 个字/);
 });
+
+test('publish：版本名和更新内容没填时自动用默认值', async () => {
+  const api = publishApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const check = await tools.call('publish', {});
+  assert.equal(check.ok, true);
+  assert.match(check.versionName, /^\d{1,2}月\d{1,2}日 \d{2}:\d{2} 发布$/);
+  assert.match(check.updateNote, /^通过 huru 发布（\d{1,2}月\d{1,2}日 \d{2}:\d{2}），未填写更新说明$/);
+  assert.deepEqual(check.usedDefaults, { versionName: true, updateNote: true });
+  assert.ok([...check.versionName].length <= 20);
+  assert.ok([...check.updateNote].length <= 100);
+  assert.equal(api.posts.length, 0, '只检查不发布');
+
+  const result = await tools.call('publish', { confirm: true });
+  assert.equal(result.ok, true);
+  assert.equal(result.published, true);
+  assert.match(api.posts[0].init.body.versionName, /发布$/);
+  assert.match(api.posts[0].init.body.updateNote, /未填写更新说明$/);
+  assert.deepEqual(result.usedDefaults, { versionName: true, updateNote: true });
+});
+
+test('publish：只填一项时，另一项用默认值', async () => {
+  const first = publishApi();
+  const tools = setup({ fetchImpl: first.fetchImpl }).tools;
+  const result = await tools.call('publish', { confirm: true, versionName: '只改完成条件' });
+  assert.equal(result.ok, true);
+  assert.equal(result.versionName, '只改完成条件');
+  assert.match(result.updateNote, /未填写更新说明$/);
+  assert.deepEqual(result.usedDefaults, { versionName: false, updateNote: true });
+
+  const second = publishApi();
+  const tools2 = setup({ fetchImpl: second.fetchImpl }).tools;
+  const other = await tools2.call('publish', { confirm: true, updateNote: '补了红线' });
+  assert.equal(other.updateNote, '补了红线');
+  assert.match(other.versionName, / 发布$/);
+  assert.deepEqual(other.usedDefaults, { versionName: true, updateNote: false });
+});

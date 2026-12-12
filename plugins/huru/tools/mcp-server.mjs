@@ -954,6 +954,8 @@ async function toolVariable(args) {
 /**
  * 发布机器人：走 robot/release。发布影响线上通话，所以不传 confirm 只做检查和预演，不真正发布。
  * 发布前检查由扩展在页面里做（和页面点「发布」时的检查同源）。
+ * 版本名 / 更新内容没填时由扩展补默认值（「12月12日 22:35 发布」/「通过 huru 发布（…），未填写更新说明」），
+ * 返回里的 usedDefaults 标明哪一项用的是默认值。
  */
 async function toolPublish(args) {
   const versionName = typeof args.versionName === 'string' ? args.versionName.trim() : '';
@@ -993,6 +995,7 @@ async function toolPublish(args) {
     published: true,
     versionName: result.versionName,
     updateNote: result.updateNote,
+    usedDefaults: result.usedDefaults,
     before: { statusText: result.statusText, draftRevision: result.draftRevision },
     after: result.after || null,
     refreshed: refresh.refreshed,
@@ -1216,12 +1219,12 @@ const TOOLS = [
   {
     name: 'huru_publish',
     description:
-      '发布机器人（接口 robot/release，写操作，影响线上通话）。不传 confirm: true 只做发布前检查和预演：返回机器人状态、草稿版本号，以及全局和每个场景的未通过项（必填账、转接对象、转人工条件等，和页面点「发布」时的检查同源）。传 confirm: true 且检查通过才真正发布，版本名最多 20 字、更新内容最多 100 字，都选填。草稿在别处改过会返回 70002，需要重新读取再发布。发布后回读机器人状态和版本历史。',
+      '发布机器人（接口 robot/release，写操作，影响线上通话）。不传 confirm: true 只做发布前检查和预演：返回机器人状态、草稿版本号，以及全局和每个场景的未通过项（必填账、转接对象、转人工条件等，和页面点「发布」时的检查同源）。传 confirm: true 且检查通过才真正发布，版本名最多 20 字、更新内容最多 100 字，都选填：没填时自动用「12月12日 22:35 发布」和「通过 huru 发布（12月12日 22:35），未填写更新说明」，返回里的 usedDefaults 标明哪一项用了默认值。草稿在别处改过会返回 70002，需要重新读取再发布。发布后回读机器人状态和版本历史。',
     inputSchema: {
       type: 'object',
       properties: {
-        versionName: { type: 'string', description: '版本名，选填，最多 20 个字' },
-        updateNote: { type: 'string', description: '更新内容（描述），选填，最多 100 个字' },
+        versionName: { type: 'string', description: '版本名，选填，最多 20 个字；不填用「M月D日 HH:mm 发布」' },
+        updateNote: { type: 'string', description: '更新内容（描述），选填，最多 100 个字；不填用「通过 huru 发布（M月D日 HH:mm），未填写更新说明」' },
         confirm: { type: 'boolean', description: '确认发布，传 true 才真正发布；不传只检查' },
         refresh: { type: 'boolean', description: '发布成功后是否自动刷新配置页，默认 true' },
       },
