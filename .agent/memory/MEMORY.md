@@ -24,9 +24,9 @@
 
 （每次收尾都更新这一节。）
 
-- 当前里程碑：v1、v2、v3 完成；2026-12-11 统一插件 `huru`（`/huru:init`、`/huru:build`、`/huru:eval`、`/huru:kb`、`/huru:davinci` 五个技能 + MCP 中台 + 外挂）；远端最新是扩展 0.2.13 / 插件 0.3.2（提交 431fe46，tag v0.2.13）。之后在工作区 `claude/loving-taussig-bce5d9`（未提交）加了写入后自动刷新、变量管理、全局沉默提醒方式和承接语、场景配置模式 / 启用 / 转人工方式 / 采集变量；扩展 0.2.14，插件 0.4.0
-- 进行中：无。T34 ~ T37 代码完成、测试通过，未提交，未在真实页面上验证；T38（关联工具）未做。
-- 下一步：提交推送 → `claude plugin marketplace update huru-marketplace` → 重载扩展、重开会话 → 在真实机器人上逐个验证（先建一个测试变量，再验证刷新和各个字段）
+- 当前里程碑：v1、v2、v3 完成；2026-12-11 统一插件 `huru`（`/huru:init`、`/huru:build`、`/huru:eval`、`/huru:kb`、`/huru:davinci` 五个技能 + MCP 中台 + 外挂）。远端 main 是 `998bf2b`（扩展 0.2.15、插件 0.4.0，GitHub Release v0.2.15）。工作区 `claude/loving-taussig-bce5d9` 里未提交的改动：评测脚本只采集不判分（T39）、评测标准补「不重复追问」（T40）、机器人 10312 故障报修流程修正（T41）、弹窗分栏和机器人概览（T42）
+- 进行中：无。T39 ~ T42 代码完成、测试通过，未提交。T42 的扩展 0.2.16 已构建到工作区 `dist/` 和 `release/`，未在真实扩展里人工验收；T38（关联工具）未做。
+- 下一步：提交推送 → `claude plugin marketplace update huru-marketplace` → 重开会话；弹窗由使用者重新加载扩展后验收
 - 备注：标签 / 列表类字段（完成条件、场景红线、转人工条件、全局红线、意图调教）只走接口：场景 `scene/detail` + `scene/save`，全局 `config/global/detail` + `config/global/save`；条数和每条字数由插件按页面规则校验，不依赖后端。写当前打开的页面时整批走接口并提示刷新页面。格式与规则见 `research/FINDINGS.md`「标签 / 列表类字段」和 `src/lib/mcp-list.js`。
 - 备注：后端保存场景时要求场景意图、场景目标、完成条件、处理流程四项都非空（code 1010「场景配置不完整」）；新建的空场景只写列表类字段会被拒。
 - 备注：版本文件里，正文里和字段小节重名的 `##` 标题会加一个零宽空格转义（`tools/lib/version-doc.mjs`），读文件时还原；`###` 和不重名的标题原样写。

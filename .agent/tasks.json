@@ -424,7 +424,9 @@
       "size": "M",
       "spec_ref": "AC-35",
       "acceptance": "huru_push（当前页面、跨场景、全局）、huru_create_scene、huru_delete_scene、huru_variable 的写入成功后，扩展在结果返回之后自动刷新配置页，并重新选中刚写入的场景或「全局配置」；refresh: false 不刷新；npm test 通过。",
-      "deps": ["T33"],
+      "deps": [
+        "T33"
+      ],
       "note": "2026-12-11 完成。刷新由后台在结果送出之后用 chrome.tabs.reload 发起。save: false 或自动保存失败时不刷新。已在机器人 10312 上验证：新建变量后页面自动刷新。页面刷新后固定停在「全局配置」（手动刷新也一样），回不到原来的场景，使用者确认不用修。"
     },
     {
@@ -434,7 +436,9 @@
       "size": "M",
       "spec_ref": "AC-36",
       "acceptance": "huru_variable 的 list / create / update / delete 走 variable/page、save、edit、remove；按页面规则校验；删除要 confirm；编辑和删除前存快照；npm test 通过。",
-      "deps": ["T34"],
+      "deps": [
+        "T34"
+      ],
       "note": "2026-12-11 完成。变量是账号级的，所有机器人共用。新增 src/lib/mcp-variable.js。未在真实页面上验证；新建的变量能否在场景里被选到还没实测。"
     },
     {
@@ -444,7 +448,9 @@
       "size": "M",
       "spec_ref": "AC-37",
       "acceptance": "read_global / write_global 支持沉默提醒方式、启用承接语、承接语模式、启用智能承接、固定承接组；按页面规则做联动校验；npm test 通过。",
-      "deps": ["T33"],
+      "deps": [
+        "T33"
+      ],
       "note": "2026-12-11 完成。固定承接组的正文格式和校验在 src/lib/mcp-list.js。未在真实页面上验证。"
     },
     {
@@ -454,7 +460,9 @@
       "size": "M",
       "spec_ref": "AC-38、AC-39",
       "acceptance": "read_scene / write_scene 支持配置模式、场景启用（单独接口）、场景级转人工方式、采集变量；按页面规则校验；npm test 通过。",
-      "deps": ["T33"],
+      "deps": [
+        "T33"
+      ],
       "note": "2026-12-11 完成。未在真实页面上验证。"
     },
     {
@@ -464,8 +472,52 @@
       "size": "L",
       "spec_ref": "待补",
       "acceptance": "待调研后补 SPEC：工具分「接口调用」和「集成调用」两种，接口调用要配请求 / 响应变量映射。",
-      "deps": ["T37"],
+      "deps": [
+        "T37"
+      ],
       "note": "2026-12-11 未做。页面脚本显示工具来自机器人已开启的集成或接口清单，结构还没摸清，先不猜。"
+    },
+    {
+      "id": "T39",
+      "title": "评测脚本只采集不判分，判分全部交给模型",
+      "status": "done",
+      "size": "M",
+      "spec_ref": "AC-40",
+      "acceptance": "run-cases.mjs 不再给出通过/失败/待人工；机械检查只作参考；分块数据带 final_expected、是否最后一轮、机械检查结果；apply 写回子代理的 overall 并做一致性校验；npm test 通过。",
+      "deps": [],
+      "note": "2026-12-12 完成。脚本只采集、记录、机械检查（作参考），有正式回复的用例一律待判；apply 写回子代理的 overall 并做一致性校验。npm test 516 条通过 515、失败 0、跳过 1。已在机器人 10312 上用原样例验证：9 条全部交子代理，脚本未淘汰任何一条。未提交。"
+    },
+    {
+      "id": "T40",
+      "title": "评测标准补「不重复追问」",
+      "status": "done",
+      "size": "S",
+      "spec_ref": "AC-41",
+      "acceptance": "judge-prompt.md 主判定和 build-dataset-doc.mjs 的通用口径都写明：用户已说明的信息不得再问，已说明来意后泛泛追问算失败；npm test 通过。",
+      "deps": [
+        "T39"
+      ],
+      "note": "2026-12-12 完成。judge-prompt.md 主判定和 build-dataset-doc.mjs 的通用口径都加了「不重复追问」；样例 CASE-004 的预期同步更新并重新生成文档。npm test 516 条通过 515、失败 0、跳过 1。未提交。"
+    },
+    {
+      "id": "T41",
+      "title": "机器人 10312 故障报修流程修正",
+      "status": "done",
+      "size": "S",
+      "spec_ref": "AC-42",
+      "acceptance": "流程4 在用户此前任一轮说过设备坏了/故障/报修时直接进入流程5；流程5 询问型号时同一句请用户提供故障代码或现象；处理流程不超过 4000 字；推送后用 CASE-004 重跑验证。",
+      "deps": [],
+      "note": "2026-12-12 完成并推送机器人 10312（rowVersion 54→56）：处理流程 3986/4000 字，流程4 不再问来意、流程5 询问型号时同一句请用户提供故障代码或现象；场景知识「询问设备型号话术」同步修改（19982/20000 字）。CASE-004 重跑第 2、3 轮均由子代理判为通过。第二个 case（家用又问商用还是家用）使用者确认没问题，未改。"
+    },
+    {
+      "id": "T42",
+      "title": "弹窗分栏和机器人概览",
+      "status": "done",
+      "size": "M",
+      "spec_ref": "AC-43",
+      "acceptance": "弹窗高度统一；状态条 + 「概览」「设置」两栏；概览栏显示场景名称、启用、完整性、流程和知识字数、修改时间，悬停显示空字段和版本号；打开时读一次、缓存 30 秒；npm test 通过。",
+      "deps": [],
+      "note": "2026-12-12 完成。弹窗固定 340×560；状态条 + 概览/设置两栏；概览读场景列表和每个场景详情（内容脚本 overview 方法，后台 OVERVIEW 消息转发），缓存 30 秒。npm test 524 条通过 523、失败 0、跳过 1（另一次全量运行里 mcp-server 有一条「服务器没有启动」偶发失败，单独重跑通过）。扩展 0.2.16 已构建到工作区 dist/ 和 release/。未提交，未在真实扩展里人工验收。"
     }
   ]
 }
