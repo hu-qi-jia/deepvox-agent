@@ -1950,3 +1950,99 @@ test('write_scene：采集变量按名称或 id 绑定变量，并按页面规�
   assert.match(badSwitch.error, /第 2 行只能填 是 或 否/);
   assert.equal(api.posts.length, 3);
 });
+
+test('overview：场景列表 + 每个场景的摘要（完整性、字数、空字段、修改时间）', async () => {
+  const detail = () => ({
+    complete: true,
+    incompleteReasons: [],
+    configMode: 'STANDARD',
+    rowVersion: 7,
+    dbUpdateTime: 1797068375000,
+    entryIntentDesc: '意图',
+    completionGoalDesc: '目标',
+    promptConfig: {
+      processFlow: '流程正文',
+      knowledge: '知识正文',
+      systemPrompt: '',
+      roleExtension: '职责',
+      boundaryConditions: '',
+      dialoguePrinciples: '',
+      expressionConstraints: '表达',
+      emotionGuide: '',
+      completeTextPolicy: '',
+      operatorExamples: '正例',
+      operatorAntiExamples: '反例',
+      redLines: ['红线'],
+    },
+    completionConfig: { criteria: ['完成'], handoffRuleGroups: [] },
+  });
+  const fetchImpl = async (url) => {
+    if (url.indexOf('scene/list') >= 0) {
+      return {
+        ok: true,
+        json: async () => ({
+          data: [
+            { sceneId: 's1', sceneName: '故障报修问答', enabled: 1, rowVersion: 7 },
+            { sceneId: 's2', sceneName: '停用的场景', enabled: 0, rowVersion: 1 },
+          ],
+        }),
+      };
+    }
+    if (url.indexOf('scene/detail') >= 0 && url.indexOf('s2') >= 0) return { ok: false, status: 500, json: async () => ({}) };
+    return { ok: true, json: async () => ({ data: detail() }) };
+  };
+  const { tools } = setup({ fetchImpl });
+  const result = await tools.call('overview', {});
+  assert.equal(result.ok, true);
+  assert.equal(result.robotId, '10303');
+  assert.equal(result.scenes.length, 2);
+
+  const first = result.scenes[0];
+  assert.equal(first.name, '故障报修问答');
+  assert.equal(first.enabled, true);
+  assert.equal(first.complete, true);
+  assert.deepEqual(first.reasons, []);
+  assert.deepEqual(first.flow, { count: 4, max: 4000 });
+  assert.deepEqual(first.knowledge, { count: 4, max: 20000 });
+  // 普通模式下专家 Prompt 空着不算空字段。
+  assert.deepEqual(first.empty, ['边界条件', '对话原则', '情绪安抚', '完成话术策略', '转人工条件']);
+  assert.equal(first.updated, 1797068375000);
+  assert.equal(first.rowVersion, 7);
+
+  const second = result.scenes[1];
+  assert.equal(second.name, '停用的场景');
+  assert.equal(second.enabled, false);
+  assert.match(second.error, /HTTP 500/);
+});
+
+test('overview：场景未完成时带上原因；场景列表读不到时返回错误', async () => {
+  const fetchImpl = async (url) => {
+    if (url.indexOf('scene/list') >= 0) {
+      return { ok: true, json: async () => ({ data: [{ sceneId: 's1', sceneName: '半成品', enabled: 1, rowVersion: 2 }] }) };
+    }
+    return {
+      ok: true,
+      json: async () => ({
+        data: {
+          complete: false,
+          incompleteReasons: ['完成条件为空'],
+          configMode: 'EXPERT',
+          rowVersion: 2,
+          promptConfig: { systemPrompt: '专家提示词', processFlow: '', knowledge: '' },
+          completionConfig: {},
+        },
+      }),
+    };
+  };
+  const { tools } = setup({ fetchImpl });
+  const result = await tools.call('overview', {});
+  assert.equal(result.ok, true);
+  assert.equal(result.scenes[0].complete, false);
+  assert.deepEqual(result.scenes[0].reasons, ['完成条件为空']);
+  assert.deepEqual(result.scenes[0].empty, ['场景意图', '场景目标', '处理流程', '场景职责', '边界条件', '场景知识', '对话原则', '表达约束', '情绪安抚', '完成话术策略', '正例', '反例', '完成条件', '场景红线', '转人工条件']);
+
+  const failed = setup({ fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({}) }) });
+  const error = await failed.tools.call('overview', {});
+  assert.equal(error.ok, false);
+  assert.match(error.error, /场景列表读取失败：HTTP 401/);
+});

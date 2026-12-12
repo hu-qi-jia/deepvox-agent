@@ -10,7 +10,7 @@
   'use strict';
 
   const { getStore } = PromptConfig;
-  const { MODEL_CHAT, MCP_STATUS } = PromptMessages;
+  const { MODEL_CHAT, MCP_STATUS, OVERVIEW } = PromptMessages;
   const { KNOWN_FIELDS, fieldLabel } = PromptFields;
   const client = PromptModelClient;
 
@@ -28,12 +28,24 @@
     modelClear: $('model-clear'),
     modelStatus: $('model-status'),
     mcpState: $('mcp-state'),
+    mcpStateDot: $('mcp-state-dot'),
     mcpPage: $('mcp-page'),
+    mcpPageDot: $('mcp-page-dot'),
+    tabs: [$('tab-overview'), $('tab-settings')],
+    overviewSum: $('overview-sum'),
+    overviewNote: $('overview-note'),
+    sceneList: $('scene-list'),
     status: $('save-status'),
   };
 
+  const OVERVIEW_TTL_MS = 30000;
+
   let config = null;
   let statusTimer = null;
+  let mcpState = null;
+  let pageKey = null; // null：还没渲染过连接状态，第一次渲染时一定刷一次概览
+  let overviewCache = null; // { key, at, scenes }
+  let overviewLoading = false;
 
   function el(tagName, className, text) {
     const node = document.createElement(tagName);
@@ -294,9 +306,11 @@
 
   function renderMcp(state) {
     // 两段链路分开显示：后台和本地 MCP 服务器；后台和配置页。
+    mcpState = state;
     const connected = !!state && state.connected === true;
     els.mcpState.textContent = connected ? '已连接' : '未连接';
-    els.mcpState.className = `bridge-status ${connected ? 'is-ok' : 'is-bad'}`;
+    els.mcpState.className = `status-value${connected ? '' : ' is-bad'}`;
+    els.mcpStateDot.className = `dot${connected ? ' is-ok' : ' is-bad'}`;
     els.mcpState.title = connected
       ? '扩展后台已连上本地 MCP 服务器'
       : (state && state.error) || '在 Claude Code 里打开本项目，本地服务会自动启动；打开配置页后扩展会自动重连';
@@ -308,10 +322,18 @@
       : page
         ? '已连接，但不是配置页'
         : '未连接';
-    els.mcpPage.className = `bridge-status ${onConfig ? 'is-ok' : 'is-bad'}`;
+    els.mcpPage.className = `status-value${onConfig ? '' : ' is-bad'}`;
+    els.mcpPageDot.className = `dot${onConfig ? ' is-ok' : ' is-bad'}`;
     els.mcpPage.title = page
       ? `页面：${page.url}`
       : '没有配置页连着扩展。在 Chrome 里打开 b.163.com/deepvox/agentbot 页面。';
+
+    // 配置页换了机器人（或断开、连上）才重读概览；平时靠缓存。
+    const key = onConfig ? page.robotId : '';
+    if (key !== pageKey) {
+      pageKey = key;
+      refreshOverview(true);
+    }
   }
 
   async function refreshMcp() {
@@ -322,6 +344,115 @@
       state = null;
     }
     renderMcp(state);
+  }
+
+  // ---- 分栏：概览 / 设置 ----
+
+  function selectTab(tab) {
+    for (const item of els.tabs) {
+      const on = item === tab;
+      item.setAttribute('aria-selected', on ? 'true' : 'false');
+      item.tabIndex = on ? 0 : -1;
+      $(item.getAttribute('aria-controls')).hidden = !on;
+    }
+    if (tab === els.tabs[0]) refreshOverview(false);
+  }
+
+  // ---- 机器人概览（只读） ----
+
+  function formatTime(ts) {
+    const pad = (n) => String(n).padStart(2, '0');
+    const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+    const date = new Date(ts);
+    const now = new Date();
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const hm = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    if (sameDay(date, now)) return `今天 ${hm}`;
+    if (sameDay(date, yesterday)) return `昨天 ${hm}`;
+    return `${date.getMonth() + 1}-${pad(date.getDate())} ${hm}`;
+  }
+
+  function showOverviewNote(text) {
+    els.overviewNote.textContent = text;
+    els.overviewNote.hidden = !text;
+  }
+
+  function renderOverview(scenes) {
+    els.sceneList.textContent = '';
+    const failed = scenes.filter((scene) => scene.error).length;
+    const enabled = scenes.filter((scene) => scene.enabled).length;
+    const incomplete = scenes.filter((scene) => !scene.error && scene.enabled && !scene.complete).length;
+    const parts = [`${scenes.length} 个场景`];
+    if (enabled !== scenes.length) parts.push(`${enabled} 个启用`);
+    if (incomplete) parts.push(`${incomplete} 个未完成`);
+    else if (failed) parts.push(`${failed} 个读取失败`);
+    else parts.push('全部完整');
+    els.overviewSum.textContent = parts.join(' · ');
+
+    for (const scene of scenes) {
+      const row = el('li', 'scene-row');
+      const tips = [];
+      let dot = '';
+      let meta = '';
+      if (scene.error) {
+        dot = ' is-warn';
+        meta = '读取失败';
+        tips.push(`读取失败：${scene.error}`);
+      } else {
+        dot = !scene.enabled ? '' : scene.complete ? ' is-ok' : ' is-warn';
+        meta = `流程 ${scene.flow.count}/${scene.flow.max} · 知识 ${scene.knowledge.count}/${scene.knowledge.max}`;
+        tips.push(scene.enabled ? '已启用' : '已停用');
+        tips.push(scene.complete ? '配置完整' : `未完成：${scene.reasons.join('、') || '（接口没给原因）'}`);
+        if (scene.empty.length) tips.push(`空字段：${scene.empty.join('、')}`);
+        tips.push(`版本 ${scene.rowVersion}`);
+      }
+      row.appendChild(el('span', `dot${dot}`));
+      row.appendChild(el('span', 'scene-name', scene.name));
+      row.appendChild(el('span', 'scene-time', scene.updated ? formatTime(scene.updated) : ''));
+      row.appendChild(el('span', 'scene-meta', meta));
+      row.title = tips.join('\n');
+      els.sceneList.appendChild(row);
+    }
+  }
+
+  /** force 为 false 时，缓存没过期就不重读。 */
+  async function refreshOverview(force) {
+    const page = mcpState && mcpState.page ? mcpState.page : null;
+    const key = page && page.robotId ? page.robotId : '';
+    if (!key) {
+      overviewCache = null;
+      els.overviewSum.textContent = '';
+      els.sceneList.textContent = '';
+      showOverviewNote('打开机器人配置页后显示场景概况。');
+      return;
+    }
+    if (overviewLoading) return;
+    if (!force && overviewCache && overviewCache.key === key && Date.now() - overviewCache.at < OVERVIEW_TTL_MS) return;
+
+    overviewLoading = true;
+    // 换了机器人：旧机器人的场景先清掉，免得读取期间或失败后还显示着。
+    if (!overviewCache || overviewCache.key !== key) {
+      els.overviewSum.textContent = '';
+      els.sceneList.textContent = '';
+    }
+    showOverviewNote('正在读取…');
+    let result = null;
+    try {
+      result = await chrome.runtime.sendMessage({ type: OVERVIEW });
+    } catch (error) {
+      result = null;
+    }
+    overviewLoading = false;
+    if (!result || result.ok !== true) {
+      overviewCache = null;
+      els.overviewSum.textContent = '';
+      els.sceneList.textContent = '';
+      showOverviewNote(`读取失败：${(result && result.error) || '后台没有响应'}`);
+      return;
+    }
+    overviewCache = { key, at: Date.now(), scenes: Array.isArray(result.scenes) ? result.scenes : [] };
+    showOverviewNote('');
+    renderOverview(overviewCache.scenes);
   }
 
   // ---- 公共 ----
@@ -344,6 +475,17 @@
 
   // createMenu 自己绑按钮的开合。
   createMenu({ root: els.select, button: els.selectButton, menu: els.selectMenu });
+
+  for (const tab of els.tabs) {
+    tab.addEventListener('click', () => selectTab(tab));
+    tab.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      const index = els.tabs.indexOf(tab);
+      const next = els.tabs[(index + (event.key === 'ArrowRight' ? 1 : els.tabs.length - 1)) % els.tabs.length];
+      selectTab(next);
+      next.focus();
+    });
+  }
 
   (async () => {
     config = await getStore().load();

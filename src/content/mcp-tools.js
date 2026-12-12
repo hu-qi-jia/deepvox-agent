@@ -2118,11 +2118,78 @@
       return { ok: true, restored: false, name };
     }
 
+    /** 机器人搭建概况（只读）：场景列表 + 每个场景的详情摘要。弹窗「概览」栏用。 */
+    function sceneSummary(scene, detail) {
+      const prompt = detail.promptConfig || {};
+      const completion = detail.completionConfig || {};
+      const fields = PromptMcpFields.SCENE_FIELDS;
+      const countOf = (field) => {
+        const raw = readPath(detail, fieldPath(field.id));
+        return field.kind === 'rich' ? PromptKit.countText(raw) : raw.length;
+      };
+      const byId = (id) => fields.find((field) => field.id === id);
+      const flow = byId('promptConfig_processFlow');
+      const knowledge = byId('promptConfig_knowledge');
+      const standard = String(detail.configMode || 'STANDARD').toUpperCase() !== 'EXPERT';
+      const empty = [];
+      for (const field of fields) {
+        // 场景名称不会为空；普通模式不用专家 Prompt，它空着是正常的。
+        if (field.id === 'sceneName') continue;
+        if (standard && field.id === 'promptConfig_systemPrompt') continue;
+        if (!countOf(field)) empty.push(field.label);
+      }
+      if (!Array.isArray(completion.criteria) || !completion.criteria.length) empty.push('完成条件');
+      if (!Array.isArray(prompt.redLines) || !prompt.redLines.length) empty.push('场景红线');
+      if (!PromptMcpList.normalizeGroups(completion.handoffRuleGroups).length) empty.push('转人工条件');
+      return {
+        sceneId: scene.sceneId,
+        name: scene.sceneName,
+        enabled: scene.enabled !== false,
+        complete: detail.complete === true,
+        reasons: Array.isArray(detail.incompleteReasons) ? detail.incompleteReasons.map((item) => String(item)) : [],
+        configMode: String(detail.configMode || ''),
+        rowVersion: detail.rowVersion,
+        updated: Number(detail.dbUpdateTime) || 0,
+        flow: { count: countOf(flow), max: flow.max },
+        knowledge: { count: countOf(knowledge), max: knowledge.max },
+        empty,
+      };
+    }
+
+    async function overview() {
+      const id = robotId();
+      if (!id) return { ok: false, error: '当前页面不是机器人配置页。' };
+      let scenes;
+      try {
+        scenes = await listScenes(id);
+      } catch (error) {
+        return { ok: false, error: `场景列表读取失败：${error && error.message ? error.message : String(error)}` };
+      }
+      const items = await Promise.all(
+        scenes.map(async (scene) => {
+          try {
+            const detail = await apiFetch(apiUrl(SCENE_DETAIL_API, { robotId: id, sceneId: scene.sceneId }), { timeoutMs: 8000 });
+            return sceneSummary(scene, detail && typeof detail === 'object' ? detail : {});
+          } catch (error) {
+            return {
+              sceneId: scene.sceneId,
+              name: scene.sceneName,
+              enabled: scene.enabled !== false,
+              error: error && error.message ? error.message : String(error),
+            };
+          }
+        }),
+      );
+      return { ok: true, robotId: id, scenes: items, fetchedAt: Date.now() };
+    }
+
     async function call(method, params) {
       const args = params || {};
       switch (method) {
         case 'status':
           return status(args);
+        case 'overview':
+          return overview();
         case 'read_all':
           return readAll();
         case 'scan_fields':

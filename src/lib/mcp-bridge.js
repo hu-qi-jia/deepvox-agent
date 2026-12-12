@@ -316,7 +316,15 @@
 
     /** 配置页查连接状态。 */
     function onRuntimeMessage(message, sender, sendResponse) {
-      if (!message || message.type !== messages.MCP_STATUS) return false;
+      if (!message) return false;
+      if (message.type === messages.OVERVIEW) {
+        // 弹窗要机器人概况：转给页面读，只读，不改配置。
+        route('overview', {}).then(sendResponse, (error) => {
+          sendResponse({ ok: false, error: error && error.message ? error.message : String(error) });
+        });
+        return true;
+      }
+      if (message.type !== messages.MCP_STATUS) return false;
       liveSnapshot().then(sendResponse, () => sendResponse(snapshot()));
       return true;
     }

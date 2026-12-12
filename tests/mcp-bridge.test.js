@@ -291,3 +291,40 @@ test('没有 tabs.reload 可用时不刷新，结果里如实报告', async () =
 
   assert.equal(ws.sent.find((item) => item.id === 'm11').reloaded, false);
 });
+
+test('弹窗查机器人概览：转给页面读，原样回给弹窗', async () => {
+  const { chrome, ws } = setup();
+  ws.open();
+  ws.receive({ type: 'ready' });
+  const port = fakePort(20);
+  chrome.__connect[0](port);
+
+  let answered = null;
+  const handled = chrome.__message[0]({ type: messages.OVERVIEW }, {}, (value) => {
+    answered = value;
+  });
+  assert.equal(handled, true, '要等页面回话，异步回包');
+  await tick();
+  assert.equal(port.__sent.length, 1);
+  assert.equal(port.__sent[0].method, 'overview');
+
+  port.__listeners[0]({ type: 'result', id: port.__sent[0].id, ok: true, robotId: '10312', scenes: [{ name: '其他问题' }] });
+  await tick();
+  assert.equal(answered.ok, true);
+  assert.equal(answered.robotId, '10312');
+  assert.equal(answered.scenes[0].name, '其他问题');
+});
+
+test('弹窗查机器人概览：没有配置页时返回可读错误', async () => {
+  const { chrome, ws } = setup();
+  ws.open();
+  ws.receive({ type: 'ready' });
+
+  let answered = null;
+  chrome.__message[0]({ type: messages.OVERVIEW }, {}, (value) => {
+    answered = value;
+  });
+  await tick();
+  assert.equal(answered.ok, false);
+  assert.match(answered.error, /没有打开的配置页/);
+});

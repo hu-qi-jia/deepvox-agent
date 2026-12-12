@@ -60,6 +60,8 @@
 body {
   margin: 0;
   width: 340px;
+  /* 高度固定：切换分栏、连接状态变化时弹窗不跳动 */
+  height: 560px;
   background: var(--surface);
   color: var(--text);
   font: 13px/1.45 var(--font);
@@ -67,10 +69,11 @@ body {
 }
 
 .wrap {
+  height: 100%;
   padding: 14px 16px 16px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 /* 标题 */
@@ -366,6 +369,12 @@ h1 {
   padding: 0;
 }
 
+.row-actions .text-btn.is-plain {
+  flex: none;
+  margin-left: auto;
+  padding: 0 10px;
+}
+
 .field-input {
   flex: 1;
   min-width: 0;
@@ -484,6 +493,183 @@ h1 {
 
 .bridge-status.is-bad {
   color: var(--red);
+}
+
+/* 连接状态条：两行，状态点 + 名称 + 值 */
+.status-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--raised);
+}
+
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  font-size: 12px;
+}
+
+.status-label {
+  flex: none;
+  color: var(--text-2);
+}
+
+.status-value {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-value.is-bad {
+  color: var(--red);
+}
+
+.dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.dot.is-ok { background: var(--green); }
+.dot.is-warn { background: var(--amber); }
+.dot.is-bad { background: var(--red); }
+
+/* 分栏：概览 / 设置 */
+.tabs {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--raised);
+}
+
+.tab {
+  flex: 1;
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: 13px/1 var(--font);
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab[aria-selected="true"] {
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .08);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* 栏内容占满剩余高度，超出时在栏内滚动，弹窗本身高度不变 */
+.tab-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scrollbar-width: thin;
+}
+
+.tab-panel[hidden] {
+  display: none;
+}
+
+/* 机器人概览 */
+.overview-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.overview-sum {
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.scene-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.scene-list:empty {
+  display: none;
+}
+
+.scene-row {
+  display: grid;
+  grid-template-columns: 6px minmax(0, 1fr) auto;
+  column-gap: 8px;
+  row-gap: 1px;
+  align-items: center;
+  padding: 6px 0;
+}
+
+.scene-row + .scene-row {
+  border-top: 1px solid var(--border);
+}
+
+.scene-row .dot {
+  grid-row: 1 / span 2;
+  align-self: start;
+  margin-top: 6px;
+}
+
+.scene-name {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene-time {
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.scene-meta {
+  grid-column: 2 / span 2;
+  font-size: 11px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-empty {
+  margin: 0;
+  padding: 2px 0 4px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.overview-empty[hidden] {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

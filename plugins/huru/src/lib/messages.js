@@ -19,6 +19,9 @@
     /** 配置页 → 后台：查 MCP 连接状态（后台同步回 { connected, error, tabs, pageUrl }） */
     MCP_STATUS: 'promptKit/mcp-status',
 
+    /** 弹窗 → 后台：读机器人搭建概况（场景列表和每个场景的摘要，只读） */
+    OVERVIEW: 'promptKit/overview',
+
     /** 本地 MCP 服务器的端口（只监听 127.0.0.1，服务器与扩展共用这个常量） */
     MCP_PORT: 47820,
 
