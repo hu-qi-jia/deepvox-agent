@@ -24,9 +24,9 @@
 
 （每次收尾都更新这一节。）
 
-- 当前里程碑：v1、v2、v3 完成；2026-12-11 统一插件 `huru`（`/huru:init`、`/huru:build`、`/huru:eval`、`/huru:kb`、`/huru:davinci` 五个技能 + MCP 中台 + 外挂）。主目录 main 是 `43f71da`（扩展 0.2.17、插件 0.4.0）；远端 main 还在 `998bf2b`。工作区 `claude/loving-taussig-bce5d9` 里未提交的改动：弹窗概览改成两个指标 + 发布记录（T42），新增 `huru_publish` 和 `/huru:publish`（T43），扩展 0.2.19、插件 0.4.1
-- 进行中：无。T42、T43 代码完成、测试通过，已构建到工作区 `dist/` 和 `release/huru-robot-assistant-v0.2.19.zip`，未提交，未在真实扩展 / 真实发布上验收；T38（关联工具）未做。
-- 下一步：提交并合并到 main、在主目录构建 → 使用者刷新扩展验收；插件要 `claude plugin marketplace update huru-marketplace` 后重开会话才有 `/huru:publish`
+- 当前里程碑：v1、v2、v3 完成；2026-12-11 统一插件 `huru`（`/huru:init`、`/huru:build`、`/huru:eval`、`/huru:kb`、`/huru:davinci` 五个技能 + MCP 中台 + 外挂）。主目录 main 是 `c3e55be`（扩展 0.2.19、插件 0.4.1），包含发布工具 `huru_publish` 和 `/huru:publish`、弹窗发布记录；远端 main 还在 `998bf2b`
+- 进行中：无。T42、T43 已合并 main 并在主目录构建；未在真实扩展 / 真实发布上验收；T38（关联工具）未做。
+- 下一步：使用者刷新扩展验收；插件要 `claude plugin marketplace update huru-marketplace` 后重开会话才有 `/huru:publish`；需要时推送远端
 - 备注：标签 / 列表类字段（完成条件、场景红线、转人工条件、全局红线、意图调教）只走接口：场景 `scene/detail` + `scene/save`，全局 `config/global/detail` + `config/global/save`；条数和每条字数由插件按页面规则校验，不依赖后端。写当前打开的页面时整批走接口并提示刷新页面。格式与规则见 `research/FINDINGS.md`「标签 / 列表类字段」和 `src/lib/mcp-list.js`。
 - 备注：后端保存场景时要求场景意图、场景目标、完成条件、处理流程四项都非空（code 1010「场景配置不完整」）；新建的空场景只写列表类字段会被拒。
 - 备注：版本文件里，正文里和字段小节重名的 `##` 标题会加一个零宽空格转义（`tools/lib/version-doc.mjs`），读文件时还原；`###` 和不重名的标题原样写。
