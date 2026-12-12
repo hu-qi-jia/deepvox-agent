@@ -1951,32 +1951,10 @@ test('write_scene：采集变量按名称或 id 绑定变量，并按页面规�
   assert.equal(api.posts.length, 3);
 });
 
-test('overview：场景列表 + 每个场景的摘要（完整性、字数、空字段、修改时间）', async () => {
-  const detail = () => ({
-    complete: true,
-    incompleteReasons: [],
-    configMode: 'STANDARD',
-    rowVersion: 7,
-    dbUpdateTime: 1797068375000,
-    entryIntentDesc: '意图',
-    completionGoalDesc: '目标',
-    promptConfig: {
-      processFlow: '流程正文',
-      knowledge: '知识正文',
-      systemPrompt: '',
-      roleExtension: '职责',
-      boundaryConditions: '',
-      dialoguePrinciples: '',
-      expressionConstraints: '表达',
-      emotionGuide: '',
-      completeTextPolicy: '',
-      operatorExamples: '正例',
-      operatorAntiExamples: '反例',
-      redLines: ['红线'],
-    },
-    completionConfig: { criteria: ['完成'], handoffRuleGroups: [] },
-  });
+test('overview：场景数量 + 发布记录（机器人状态、版本历史）', async () => {
+  const urls = [];
   const fetchImpl = async (url) => {
+    urls.push(url);
     if (url.indexOf('scene/list') >= 0) {
       return {
         ok: true,
@@ -1988,61 +1966,154 @@ test('overview：场景列表 + 每个场景的摘要（完整性、字数、空
         }),
       };
     }
-    if (url.indexOf('scene/detail') >= 0 && url.indexOf('s2') >= 0) return { ok: false, status: 500, json: async () => ({}) };
-    return { ok: true, json: async () => ({ data: detail() }) };
+    if (url.indexOf('robot/detail') >= 0) return { ok: true, json: async () => ({ data: { status: 3, name: '测试机器人' } }) };
+    if (url.indexOf('config/history') >= 0) {
+      return {
+        ok: true,
+        json: async () => ({
+          data: {
+            draftRevision: 12,
+            historyDays: 30,
+            list: [
+              { versionNo: 12, versionName: '售后分流优化', publishedAt: 1797068375000, updateNote: '修流程4', releaseId: 101 },
+              { versionNo: 11, versionName: null, publishedAt: 1796958562000, updateNote: null, releaseId: 100 },
+            ],
+          },
+        }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
   };
   const { tools } = setup({ fetchImpl });
   const result = await tools.call('overview', {});
   assert.equal(result.ok, true);
   assert.equal(result.robotId, '10303');
-  assert.equal(result.scenes.length, 2);
-
-  const first = result.scenes[0];
-  assert.equal(first.name, '故障报修问答');
-  assert.equal(first.enabled, true);
-  assert.equal(first.complete, true);
-  assert.deepEqual(first.reasons, []);
-  assert.deepEqual(first.flow, { count: 4, max: 4000 });
-  assert.deepEqual(first.knowledge, { count: 4, max: 20000 });
-  // 普通模式下专家 Prompt 空着不算空字段。
-  assert.deepEqual(first.empty, ['边界条件', '对话原则', '情绪安抚', '完成话术策略', '转人工条件']);
-  assert.equal(first.updated, 1797068375000);
-  assert.equal(first.rowVersion, 7);
-
-  const second = result.scenes[1];
-  assert.equal(second.name, '停用的场景');
-  assert.equal(second.enabled, false);
-  assert.match(second.error, /HTTP 500/);
+  assert.deepEqual(result.scenes, [
+    { sceneId: 's1', name: '故障报修问答', enabled: true },
+    { sceneId: 's2', name: '停用的场景', enabled: false },
+  ]);
+  assert.equal(result.releaseError, '');
+  assert.equal(result.release.status, 3);
+  assert.equal(result.release.draftRevision, 12);
+  assert.equal(result.release.historyDays, 30);
+  assert.deepEqual(result.release.list[0], { versionNo: 12, versionName: '售后分流优化', publishedAt: 1797068375000, updateNote: '修流程4', releaseId: 101 });
+  assert.deepEqual(result.release.list[1], { versionNo: 11, versionName: '', publishedAt: 1796958562000, updateNote: '', releaseId: 100 });
+  assert.equal(urls.some((url) => url.indexOf('scene/detail') >= 0), false, '不再逐个场景读详情');
+  assert.equal(urls.filter((url) => url.indexOf('robot/detail') >= 0).length, 1);
+  assert.equal(urls.filter((url) => url.indexOf('config/history') >= 0).length, 1);
 });
 
-test('overview：场景未完成时带上原因；场景列表读不到时返回错误', async () => {
+test('overview：版本信息读不到时单独报错；场景列表读不到才整体失败', async () => {
   const fetchImpl = async (url) => {
-    if (url.indexOf('scene/list') >= 0) {
-      return { ok: true, json: async () => ({ data: [{ sceneId: 's1', sceneName: '半成品', enabled: 1, rowVersion: 2 }] }) };
-    }
-    return {
-      ok: true,
-      json: async () => ({
-        data: {
-          complete: false,
-          incompleteReasons: ['完成条件为空'],
-          configMode: 'EXPERT',
-          rowVersion: 2,
-          promptConfig: { systemPrompt: '专家提示词', processFlow: '', knowledge: '' },
-          completionConfig: {},
-        },
-      }),
-    };
+    if (url.indexOf('scene/list') >= 0) return { ok: true, json: async () => ({ data: [{ sceneId: 's1', sceneName: '半成品', enabled: 1 }] }) };
+    return { ok: false, status: 500, json: async () => ({}) };
   };
   const { tools } = setup({ fetchImpl });
   const result = await tools.call('overview', {});
   assert.equal(result.ok, true);
-  assert.equal(result.scenes[0].complete, false);
-  assert.deepEqual(result.scenes[0].reasons, ['完成条件为空']);
-  assert.deepEqual(result.scenes[0].empty, ['场景意图', '场景目标', '处理流程', '场景职责', '边界条件', '场景知识', '对话原则', '表达约束', '情绪安抚', '完成话术策略', '正例', '反例', '完成条件', '场景红线', '转人工条件']);
+  assert.equal(result.scenes.length, 1);
+  assert.equal(result.release, null);
+  assert.match(result.releaseError, /HTTP 500/);
 
   const failed = setup({ fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({}) }) });
   const error = await failed.tools.call('overview', {});
   assert.equal(error.ok, false);
   assert.match(error.error, /场景列表读取失败：HTTP 401/);
+});
+
+function publishApi(overrides = {}) {
+  const posts = [];
+  const fetchImpl = async (url, init = {}) => {
+    const reply = (data) => ({ ok: true, json: async () => ({ data }) });
+    if (url.indexOf('config/global/detail') >= 0) {
+      return reply(overrides.global || {
+        roleAndStyle: { name: '小九', styleDesc: '亲切', transferType: 2 },
+        greeting: '您好',
+        fallback: { action: 'HANDOFF', firstTokenTimeoutText: '稍等一下' },
+        silenceReminder: { reminderMode: 'FIXED', texts: ['还在吗'] },
+      });
+    }
+    if (url.indexOf('scene/list') >= 0) return reply([{ sceneId: 's1', sceneName: '故障报修问答', enabled: 1, rowVersion: 7 }]);
+    if (url.indexOf('scene/detail') >= 0) {
+      return reply(overrides.scene || {
+        sceneName: '故障报修问答',
+        entryIntentDesc: '意图',
+        completionGoalDesc: '目标',
+        configMode: 'STANDARD',
+        promptConfig: { processFlow: '流程' },
+        completionConfig: { criteria: ['完成'], transferType: 10, handoffRuleGroups: [] },
+      });
+    }
+    if (url.indexOf('robot/release') >= 0) {
+      posts.push({ url, init: { ...init, body: JSON.parse(init.body || '{}') } });
+      if (overrides.releaseError) throw new Error(overrides.releaseError);
+      return reply({ status: 1 });
+    }
+    if (url.indexOf('robot/detail') >= 0) {
+      // 发布成功后接口回读到的状态是「就绪」（2）；发布前是「有更新」（3）。
+      const status = overrides.status !== undefined ? overrides.status : posts.length ? 2 : 3;
+      return reply({ status });
+    }
+    if (url.indexOf('config/history') >= 0) return reply(overrides.history || { draftRevision: 12, historyDays: 30, list: [{ versionNo: 13, versionName: '售后分流优化', publishedAt: 1797068375000, updateNote: '修流程4' }, { versionNo: 12, versionName: '', publishedAt: 1796958562000, updateNote: '' }] });
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  return { fetchImpl, posts };
+}
+
+test('publish：不带 confirm 只检查，不调发布接口', async () => {
+  const api = publishApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('publish', { versionName: '售后分流优化', updateNote: '修流程4' });
+  assert.equal(result.ok, true);
+  assert.equal(result.dryRun, true);
+  assert.equal(result.published, false);
+  assert.equal(result.statusText, '有更新');
+  assert.equal(result.draftRevision, 12);
+  assert.deepEqual(result.problems, []);
+  assert.equal(api.posts.length, 0, '只检查不发布');
+});
+
+test('publish：检查不通过时 confirm 也拒绝发布，并列出问题', async () => {
+  const api = publishApi({ global: { roleAndStyle: { name: '', styleDesc: '亲切', transferType: 0 }, greeting: '您好', fallback: { action: 'HANDOFF', firstTokenTimeoutText: '稍等' }, silenceReminder: { reminderMode: 'FIXED', texts: ['还在吗'] } } });
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const check = await tools.call('publish', {});
+  assert.deepEqual(check.problems, ['全局配置：角色名称未填写', '全局配置：转接对象未选择']);
+  const result = await tools.call('publish', { confirm: true, versionName: '优化' });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /发布前检查未通过/);
+  assert.deepEqual(result.problems, ['全局配置：角色名称未填写', '全局配置：转接对象未选择']);
+  assert.equal(api.posts.length, 0, '检查不通过不发请求');
+});
+
+test('publish：检查通过且 confirm 后发布，带草稿版本号和版本说明，发布后回读', async () => {
+  const api = publishApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('publish', { confirm: true, versionName: '售后分流优化', updateNote: '修流程4' });
+  assert.equal(result.ok, true);
+  assert.equal(result.published, true);
+  assert.equal(result.after.status, 2);
+  assert.equal(result.after.statusText, '就绪');
+  assert.equal(result.after.version.versionNo, 13);
+  assert.equal(api.posts.length, 1);
+  assert.deepEqual(api.posts[0].init.body, { id: '10303', expectedDraftRevision: 12, versionName: '售后分流优化', updateNote: '修流程4' });
+  assert.equal(api.posts[0].init.method, 'POST');
+});
+
+test('publish：就绪不重复发布；草稿变化（70002）提示重新检查', async () => {
+  const ready = publishApi({ status: 2 });
+  const first = setup({ fetchImpl: ready.fetchImpl });
+  const skipped = await first.tools.call('publish', { confirm: true });
+  assert.equal(skipped.ok, false);
+  assert.match(skipped.error, /就绪/);
+  assert.equal(ready.posts.length, 0);
+
+  const changed = publishApi({ releaseError: '接口返回 code 70002：草稿已变化' });
+  const second = setup({ fetchImpl: changed.fetchImpl });
+  const stale = await second.tools.call('publish', { confirm: true, versionName: '优化' });
+  assert.equal(stale.ok, false);
+  assert.match(stale.error, /70002/);
+
+  const longName = await second.tools.call('publish', { confirm: true, versionName: '一'.repeat(21) });
+  assert.equal(longName.ok, false);
+  assert.match(longName.error, /版本名最多 20 个字/);
 });

@@ -952,6 +952,55 @@ async function toolVariable(args) {
 }
 
 /**
+ * 发布机器人：走 robot/release。发布影响线上通话，所以不传 confirm 只做检查和预演，不真正发布。
+ * 发布前检查由扩展在页面里做（和页面点「发布」时的检查同源）。
+ */
+async function toolPublish(args) {
+  const versionName = typeof args.versionName === 'string' ? args.versionName.trim() : '';
+  const updateNote = typeof args.updateNote === 'string' ? args.updateNote.trim() : '';
+  if ([...versionName].length > 20) return { ok: false, error: '版本名最多 20 个字。' };
+  if ([...updateNote].length > 100) return { ok: false, error: '更新内容最多 100 个字。' };
+  if (!bridge.status().connected) return { ok: false, ...NOT_CONNECTED };
+
+  let result;
+  try {
+    result = await bridge.call('publish', { ...args, versionName, updateNote }, { timeoutMs: 180000 });
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+  if (!result || result.ok === false) {
+    return {
+      ok: false,
+      error: (result && result.error) || '发布失败',
+      problems: (result && result.problems) || undefined,
+      statusText: result && result.statusText,
+    };
+  }
+  const problems = Array.isArray(result.problems) ? result.problems : [];
+  if (result.published !== true) {
+    return {
+      ok: true,
+      published: false,
+      statusText: result.statusText,
+      draftRevision: result.draftRevision,
+      problems,
+      note: problems.length ? '发布前检查有未通过项，未发布。' : '检查通过，还没有发布（传 confirm: true 才真正发布）。',
+    };
+  }
+  const refresh = await refreshPage(args, await currentTarget());
+  return {
+    ok: true,
+    published: true,
+    versionName: result.versionName,
+    updateNote: result.updateNote,
+    before: { statusText: result.statusText, draftRevision: result.draftRevision },
+    after: result.after || null,
+    refreshed: refresh.refreshed,
+    note: `${result.note || '已发布。'}${refresh.text}`,
+  };
+}
+
+/**
  * 文本测试：probe / clean / run_case。
  * run_case 可能跑多轮，按轮数估算桥接超时，避免 25 秒默认值把长用例截断。
  */
@@ -1165,6 +1214,21 @@ const TOOLS = [
     },
   },
   {
+    name: 'huru_publish',
+    description:
+      '发布机器人（接口 robot/release，写操作，影响线上通话）。不传 confirm: true 只做发布前检查和预演：返回机器人状态、草稿版本号，以及全局和每个场景的未通过项（必填账、转接对象、转人工条件等，和页面点「发布」时的检查同源）。传 confirm: true 且检查通过才真正发布，版本名最多 20 字、更新内容最多 100 字，都选填。草稿在别处改过会返回 70002，需要重新读取再发布。发布后回读机器人状态和版本历史。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        versionName: { type: 'string', description: '版本名，选填，最多 20 个字' },
+        updateNote: { type: 'string', description: '更新内容（描述），选填，最多 100 个字' },
+        confirm: { type: 'boolean', description: '确认发布，传 true 才真正发布；不传只检查' },
+        refresh: { type: 'boolean', description: '发布成功后是否自动刷新配置页，默认 true' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'huru_variable',
     description:
       '管理账号级变量（知识管理 → 变量，接口 /api/deepvox/console/variable/*）：list 列出全部变量；create 新建；update 编辑（按 id 或 code 定位，只改传了的字段，code 不能改）；delete 删除（必须传 confirm: true）。变量是账号级的，所有机器人共用，删除会影响引用它的场景。写完自动刷新配置页（refresh: false 不刷新）。',
@@ -1203,6 +1267,7 @@ const rpc = createRpc({
     if (name === 'huru_mode') return toolMode(args || {});
     if (name === 'huru_test') return toolTest(args || {});
     if (name === 'huru_davinci') return toolDavinci(args || {});
+    if (name === 'huru_publish') return toolPublish(args || {});
     if (name === 'huru_variable') return toolVariable(args || {});
     throw new Error(`Unknown tool: ${name}`);
   },

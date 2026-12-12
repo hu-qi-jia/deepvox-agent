@@ -269,6 +269,18 @@ function responder(method, params) {
   if (method === 'reload_page') {
     return { ok: true, reload: true, restore: params };
   }
+  if (method === 'publish') {
+    const base = { robotId: '10303', status: 3, statusText: '有更新', draftRevision: 12, versionName: params.versionName || '', updateNote: params.updateNote || '' };
+    if (params.confirm !== true) {
+      return { ok: true, dryRun: true, published: false, ...base, problems: params.versionName === '要检查' ? ['全局配置：角色名称未填写'] : [] };
+    }
+    return {
+      ok: true,
+      published: true,
+      ...base,
+      after: { status: 2, statusText: '就绪', version: { versionNo: 13, versionName: params.versionName || '', publishedAt: 1 } },
+    };
+  }
   if (method === 'huru_variable') {
     const variable = {
       id: 7,
@@ -354,7 +366,7 @@ test('MCP 服务器：初始化、状态、拉取、推送、版本文件', asyn
   server.write({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const list = await server.next();
   const names = list.result.tools.map((tool) => tool.name);
-  assert.deepEqual(names, ['huru_status', 'huru_scan', 'huru_pull', 'huru_push', 'huru_create_scene', 'huru_delete_scene', 'huru_mode', 'huru_test', 'huru_davinci', 'huru_variable']);
+  assert.deepEqual(names, ['huru_status', 'huru_scan', 'huru_pull', 'huru_push', 'huru_create_scene', 'huru_delete_scene', 'huru_mode', 'huru_test', 'huru_davinci', 'huru_publish', 'huru_variable']);
 
   const status = await server.call(3, 'huru_status');
   assert.equal(status.connected, true);
@@ -1041,4 +1053,39 @@ test('MCP 服务器：变量管理——列表、新建、编辑存快照、删�
   const unknown = await server.call(6, 'huru_variable', { action: 'rename' });
   assert.equal(unknown.ok, false);
   assert.match(unknown.error, /action 只能是 list、create、update 或 delete/);
+});
+
+test('MCP 服务器：发布——不带 confirm 只检查，带 confirm 才发布并刷新', async (t) => {
+  const started = await startServer();
+  cleanup(t, started);
+  const { server, calls } = started;
+
+  const check = await server.call(1, 'huru_publish', { versionName: '要检查', updateNote: '说明' });
+  assert.equal(check.ok, true, JSON.stringify(check));
+  assert.equal(check.published, false);
+  assert.deepEqual(check.problems, ['全局配置：角色名称未填写']);
+  assert.equal(check.draftRevision, 12);
+  assert.equal(check.statusText, '有更新');
+  assert.match(check.note, /未发布/);
+  assert.equal(calls.some((call) => call.method === 'reload_page'), false, '只检查不刷新');
+
+  const fetched = calls.find((call) => call.method === 'publish');
+  assert.equal(fetched.params.confirm, undefined, '没确认就不传 confirm');
+
+  const published = await server.call(2, 'huru_publish', { versionName: '售后分流优化', updateNote: '修流程4', confirm: true });
+  assert.equal(published.ok, true, JSON.stringify(published));
+  assert.equal(published.published, true);
+  assert.equal(published.after.statusText, '就绪');
+  assert.equal(published.after.version.versionNo, 13);
+  assert.equal(published.after.version.versionName, '售后分流优化');
+  assert.equal(published.refreshed, true);
+  assert.ok(calls.some((call) => call.method === 'publish' && call.params.confirm === true));
+
+  const tooLong = await server.call(3, 'huru_publish', { versionName: '一'.repeat(21), confirm: true });
+  assert.equal(tooLong.ok, false);
+  assert.match(tooLong.error, /版本名最多 20 个字/);
+
+  const noteLong = await server.call(4, 'huru_publish', { updateNote: '说'.repeat(101), confirm: true });
+  assert.equal(noteLong.ok, false);
+  assert.match(noteLong.error, /更新内容最多 100 个字/);
 });

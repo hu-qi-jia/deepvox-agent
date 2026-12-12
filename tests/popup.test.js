@@ -78,10 +78,17 @@ function buildDocument() {
   add('DIV', 'summary-strip');
   add('DIV', 'sum-scenes');
   add('DIV', 'sum-enabled');
-  add('DIV', 'sum-incomplete');
   const note = add('P', 'overview-note');
   note.hidden = true;
-  add('UL', 'scene-list');
+  const release = add('DIV', 'release');
+  release.hidden = true;
+  const releaseStatus = add('SPAN', 'release-status');
+  releaseStatus.hidden = true;
+  add('SPAN', 'release-status-dot');
+  add('SPAN', 'release-status-text');
+  const releaseNote = add('P', 'release-note');
+  releaseNote.hidden = true;
+  add('UL', 'version-list');
   return doc;
 }
 
@@ -140,44 +147,24 @@ const at = (daysAgo, hours, minutes) => {
   date.setHours(hours, minutes, 0, 0);
   return date.getTime();
 };
-const SCENES = [
-  {
-    sceneId: 's1',
-    name: '故障报修问答',
-    enabled: true,
-    complete: true,
-    reasons: [],
-    rowVersion: 56,
-    updated: at(0, 0, 1),
-    flow: { count: 3986, max: 4000 },
-    knowledge: { count: 19982, max: 20000 },
-    empty: ['对话原则', '情绪安抚'],
+const OVERVIEW = {
+  ok: true,
+  robotId: '10312',
+  scenes: [
+    { sceneId: 's1', name: '故障报修问答', enabled: true },
+    { sceneId: 's2', name: '停用的场景', enabled: false },
+  ],
+  release: {
+    status: 3,
+    draftRevision: 12,
+    historyDays: 30,
+    list: [
+      { versionNo: 12, versionName: '售后分流优化', publishedAt: at(0, 0, 1), updateNote: '修流程4', releaseId: 101 },
+      { versionNo: 11, versionName: '', publishedAt: at(1, 12, 0), updateNote: '', releaseId: 100 },
+    ],
   },
-  {
-    sceneId: 's2',
-    name: '未完成的场景',
-    enabled: true,
-    complete: false,
-    reasons: ['完成条件为空'],
-    rowVersion: 3,
-    updated: at(1, 12, 0),
-    flow: { count: 620, max: 4000 },
-    knowledge: { count: 0, max: 20000 },
-    empty: ['场景知识'],
-  },
-  {
-    sceneId: 's3',
-    name: '停用的场景',
-    enabled: false,
-    complete: true,
-    reasons: [],
-    rowVersion: 1,
-    updated: at(3, 9, 5),
-    flow: { count: 10, max: 4000 },
-    knowledge: { count: 20, max: 20000 },
-    empty: [],
-  },
-];
+  releaseError: '',
+};
 
 test('下拉：点选项不会被当成点外面，选中后立刻保存', async () => {
   await ready;
@@ -258,9 +245,9 @@ test('分栏：点「设置」切换面板，方向键也能切', async () => {
   assert.equal(tabOverview.getAttribute('aria-selected'), 'true');
 });
 
-test('机器人概览：配置页连上时读一次，渲染指标和场景卡片', async () => {
+test('机器人概览：配置页连上时读一次，渲染指标和版本卡片', async () => {
   await ready;
-  runtime.handler = (message) => (message.type === 'promptKit/overview' ? { ok: true, robotId: '10312', scenes: SCENES } : CONNECTED_PAGE);
+  runtime.handler = (message) => (message.type === 'promptKit/overview' ? OVERVIEW : CONNECTED_PAGE);
 
   await poll();
   await flush();
@@ -268,45 +255,27 @@ test('机器人概览：配置页连上时读一次，渲染指标和场景卡�
   assert.equal(runtime.overviewCalls, 1);
   assert.equal(byId('overview-note').hidden, true);
   assert.equal(byId('summary-strip').hidden, false);
-  assert.equal(byId('sum-scenes').textContent, '3');
-  assert.equal(byId('sum-enabled').textContent, '2');
-  assert.equal(byId('sum-incomplete').textContent, '1');
+  assert.equal(byId('sum-scenes').textContent, '2');
+  assert.equal(byId('sum-enabled').textContent, '1');
+  assert.equal(byId('release').hidden, false);
 
-  const rows = byId('scene-list').children;
-  assert.equal(rows.length, 3);
-  const tops = rows.map((row) => row.children[0]);
-  assert.deepEqual(tops.map((top) => top.children[1].textContent), ['故障报修问答', '未完成的场景', '停用的场景']);
-  assert.deepEqual(tops.map((top) => top.children[0].className), ['dot is-ok', 'dot is-warn', 'dot']);
+  // 机器人状态：有更新（草稿有改动还没发布）。
+  assert.equal(byId('release-status').hidden, false);
+  assert.equal(byId('release-status-text').textContent, '有更新');
+  assert.equal(byId('release-status-dot').className, 'dot is-warn');
+  assert.match(byId('release-status').title, /草稿有改动/);
 
-  // 卡片第一行：状态点、名称、「N 项未填」、时间；异常场景多一个标签。
-  assert.deepEqual(tops[0].children.map((node) => node.className), ['dot is-ok', 'scene-name', 'scene-unfilled', 'scene-time']);
-  assert.equal(tops[0].children[2].textContent, '2 项未填');
-  assert.match(tops[0].children[3].textContent, /^今天 \d{2}:\d{2}$/);
-  assert.deepEqual(tops[1].children.map((node) => node.className), ['dot is-warn', 'scene-name', 'scene-tag', 'scene-unfilled', 'scene-time']);
-  assert.equal(tops[1].children[2].textContent, '未完成');
-  assert.match(tops[1].children[4].textContent, /^昨天 \d{2}:\d{2}$/);
-  assert.deepEqual(tops[2].children.map((node) => node.className), ['dot', 'scene-name', 'scene-tag is-off', 'scene-time']);
-  assert.equal(tops[2].children[2].textContent, '已停用');
-  assert.match(tops[2].children[3].textContent, /^\d{1,2}-\d{2} \d{2}:\d{2}$/);
-
-  // 卡片下面两行：流程和知识的字数进度；用量 95% 以上变黄。
-  const stats = rows[0].children.slice(1).map((stat) => ({
-    text: stat.textContent,
-    width: stat.children[1].children[0].style.width,
-    near: stat.children[1].children[0].classList.contains('is-near'),
-  }));
-  assert.deepEqual(stats, [
-    { text: '流程3986/4000', width: '99.7%', near: true },
-    { text: '知识19982/20000', width: '99.9%', near: true },
-  ]);
-  assert.equal(rows[1].children[2].children[1].children[0].style.width, '0.0%');
-  assert.equal(rows[1].children[2].children[1].children[0].classList.contains('is-near'), false);
-
-  assert.match(rows[0].title, /配置完整/);
-  assert.match(rows[0].title, /空字段：对话原则、情绪安抚/);
-  assert.match(rows[0].title, /版本 56/);
-  assert.match(rows[1].title, /未完成：完成条件为空/);
-  assert.match(rows[2].title, /已停用/);
+  // 发布记录卡片：V 号 + 版本名、发布时间、描述；没有描述不占行，不显示发布人。
+  const rows = byId('version-list').children;
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0].children.map((node) => node.className), ['version-top', 'version-note']);
+  assert.equal(rows[0].children[0].children[0].textContent, 'V12 售后分流优化');
+  assert.match(rows[0].children[0].children[1].textContent, /^今天 \d{2}:\d{2}$/);
+  assert.equal(rows[0].children[1].textContent, '修流程4');
+  assert.equal(rows[0].textContent.includes('张三'), false, '不显示发布人');
+  assert.deepEqual(rows[1].children.map((node) => node.className), ['version-top']);
+  assert.equal(rows[1].children[0].children[0].textContent, 'V11');
+  assert.match(rows[1].children[0].children[1].textContent, /^昨天 \d{2}:\d{2}$/);
 });
 
 test('机器人概览：30 秒内不重读，换了机器人才重读', async () => {
@@ -321,16 +290,33 @@ test('机器人概览：30 秒内不重读，换了机器人才重读', async ()
 
   runtime.handler = (message) =>
     message.type === 'promptKit/overview'
-      ? { ok: true, robotId: '10313', scenes: [{ ...SCENES[0], name: '别的机器人', error: 'HTTP 500' }] }
+      ? { ok: true, robotId: '10313', scenes: [{ sceneId: 's9', name: '别的机器人', enabled: true }], release: { status: 2, historyDays: 30, list: [] }, releaseError: '' }
       : { connected: true, page: { url: 'https://b.163.com/deepvox/agentbot?id=10313', robotId: '10313', scene: '' } };
   await poll();
   await flush();
   assert.equal(runtime.overviewCalls, 2, '换了机器人要重读');
   assert.equal(byId('sum-scenes').textContent, '1');
-  assert.equal(byId('sum-incomplete').textContent, '1', '读不到详情的场景也算待完善');
-  const failedRow = byId('scene-list').children[0];
-  assert.equal(failedRow.children[1].textContent, '读取失败');
-  assert.match(failedRow.title, /读取失败：HTTP 500/);
+  assert.equal(byId('release-status-text').textContent, '就绪');
+  assert.equal(byId('release-status-dot').className, 'dot is-ok');
+  assert.equal(byId('release-note').hidden, false);
+  assert.equal(byId('release-note').textContent, '暂无版本历史。');
+  assert.equal(byId('version-list').children.length, 0);
+});
+
+test('机器人概览：版本信息读失败时只提示版本区，场景数量照常显示', async () => {
+  await ready;
+  runtime.handler = (message) =>
+    message.type === 'promptKit/overview'
+      ? { ok: true, robotId: '10315', scenes: [{ sceneId: 's1', name: '故障报修问答', enabled: true }], release: null, releaseError: 'HTTP 500' }
+      : { connected: true, page: { url: 'https://b.163.com/deepvox/agentbot?id=10315', robotId: '10315', scene: '' } };
+  await poll();
+  await flush();
+  assert.equal(byId('summary-strip').hidden, false);
+  assert.equal(byId('sum-scenes').textContent, '1');
+  assert.equal(byId('release').hidden, false);
+  assert.equal(byId('release-status').hidden, true);
+  assert.equal(byId('release-note').hidden, false);
+  assert.equal(byId('release-note').textContent, '版本信息读取失败：HTTP 500');
 });
 
 test('机器人概览：读取失败时显示原因', async () => {
@@ -342,5 +328,5 @@ test('机器人概览：读取失败时显示原因', async () => {
   assert.equal(byId('overview-note').hidden, false);
   assert.equal(byId('overview-note').textContent, '读取失败：场景列表读取失败：HTTP 500');
   assert.equal(byId('summary-strip').hidden, true, '读取失败时不显示旧指标');
-  assert.equal(byId('scene-list').children.length, 0);
+  assert.equal(byId('release').hidden, true, '读取失败时不显示旧版本');
 });

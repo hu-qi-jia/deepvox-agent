@@ -621,7 +621,7 @@ h1 {
   display: none;
 }
 
-/* 机器人概览：标题和三个指标固定，场景多时只有列表滚动 */
+/* 机器人概览：标题和两个指标固定，版本多时只有列表滚动 */
 #panel-overview {
   overflow: hidden;
 }
@@ -639,7 +639,7 @@ h1 {
 
 .summary-strip {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   margin-bottom: 6px;
 }
@@ -676,7 +676,39 @@ h1 {
   display: none;
 }
 
-.scene-list {
+.release {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.release[hidden] {
+  display: none;
+}
+
+.release-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.release-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.release-status[hidden] {
+  display: none;
+}
+
+.version-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -689,105 +721,50 @@ h1 {
   gap: 6px;
 }
 
-.scene-list:empty {
+.version-list:empty {
   display: none;
 }
 
-/* 场景卡片：和指标卡同一种灰底圆角卡片 */
-.scene-row {
+/* 版本卡片：和指标卡同一种灰底圆角卡片 */
+.version-row {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 7px 10px;
+  padding: 8px 10px;
   border-radius: 8px;
   background: var(--raised);
 }
 
-.scene-top {
+.version-top {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
-  min-height: 20px;
 }
 
-.scene-name {
-  flex: 0 1 auto;
+.version-name {
+  flex: 1;
   min-width: 0;
   font-size: 13px;
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.scene-time {
-  margin-left: auto;
+.version-time {
   flex: none;
   font-size: 11px;
   color: var(--text-3);
   white-space: nowrap;
 }
 
-.scene-tag {
-  flex: none;
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-size: 11px;
-  color: var(--amber);
-  background: var(--amber-tint);
-}
-
-.scene-tag.is-off {
-  color: var(--text-2);
-  background: var(--surface);
-}
-
-.scene-unfilled {
-  flex: none;
-  font-size: 11px;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-
-.scene-stat {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 16px;
-  font-size: 11px;
-  color: var(--text-3);
-}
-
-.stat-label {
-  flex: none;
-  width: 26px;
-}
-
-.stat-bar {
-  flex: 1;
-  min-width: 0;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--border);
-  overflow: hidden;
-}
-
-.stat-fill {
-  display: block;
-  height: 100%;
-  border-radius: 2px;
-  background: var(--text-2);
-}
-
-.stat-fill.is-near {
-  background: var(--amber);
-}
-
-.stat-num {
-  flex: none;
-  min-width: 74px;
-  text-align: right;
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
+.version-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 @media (prefers-reduced-motion: reduce) {

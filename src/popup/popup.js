@@ -37,9 +37,13 @@
     summaryStrip: $('summary-strip'),
     sumScenes: $('sum-scenes'),
     sumEnabled: $('sum-enabled'),
-    sumIncomplete: $('sum-incomplete'),
     overviewNote: $('overview-note'),
-    sceneList: $('scene-list'),
+    release: $('release'),
+    releaseStatus: $('release-status'),
+    releaseStatusDot: $('release-status-dot'),
+    releaseStatusText: $('release-status-text'),
+    releaseNote: $('release-note'),
+    versionList: $('version-list'),
     status: $('save-status'),
   };
 
@@ -366,10 +370,20 @@
 
   // ---- 机器人概览（只读） ----
 
-  function formatTime(ts) {
+  // 机器人状态（robot/detail 的 status）：-1 未初始化、0 草稿、1 发布中、2 就绪、3 有更新。
+  const RELEASE_STATUS = {
+    '-1': { text: '未初始化', dot: '', tip: '机器人还没发布过' },
+    0: { text: '草稿', dot: '', tip: '草稿还没发布过' },
+    1: { text: '发布中', dot: '', tip: '正在发布' },
+    2: { text: '就绪', dot: ' is-ok', tip: '草稿和线上版本一致' },
+    3: { text: '有更新', dot: ' is-warn', tip: '草稿有改动，还没发布' },
+  };
+
+  function formatTime(value) {
+    const date = new Date(value);
+    if (!value || Number.isNaN(date.getTime())) return '';
     const pad = (n) => String(n).padStart(2, '0');
     const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-    const date = new Date(ts);
     const now = new Date();
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
     const hm = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
@@ -383,66 +397,51 @@
     els.overviewNote.hidden = !text;
   }
 
-  /** 一行字数进度：标签 + 进度条 + 已用 / 上限。用量到 95% 以上时进度条变黄。 */
-  function statRow(label, stat) {
-    const row = el('div', 'scene-stat');
-    const count = stat && Number.isFinite(stat.count) ? stat.count : 0;
-    const max = stat && Number.isFinite(stat.max) ? stat.max : 0;
-    const ratio = max ? Math.min(100, (count / max) * 100) : 0;
-    const bar = el('span', 'stat-bar');
-    const fill = el('span', `stat-fill${ratio >= 95 ? ' is-near' : ''}`);
-    fill.style.width = `${ratio.toFixed(1)}%`;
-    bar.appendChild(fill);
-    row.appendChild(el('span', 'stat-label', label));
-    row.appendChild(bar);
-    row.appendChild(el('span', 'stat-num', `${count}/${max}`));
-    return row;
+  function showReleaseNote(text) {
+    els.releaseNote.textContent = text;
+    els.releaseNote.hidden = !text;
   }
 
-  /** 场景卡片：状态点、名称、异常标签、未填项数、更新时间；下面两行是流程和知识的字数进度。 */
-  function sceneCard(scene) {
-    const row = el('li', 'scene-row');
-    const top = el('div', 'scene-top');
-    const tips = [];
-    let dot = '';
-    if (scene.error) {
-      dot = ' is-warn';
-      tips.push(`读取失败：${scene.error}`);
-    } else {
-      dot = !scene.enabled ? '' : scene.complete ? ' is-ok' : ' is-warn';
-      tips.push(scene.enabled ? '已启用' : '已停用');
-      tips.push(scene.complete ? '配置完整' : `未完成：${scene.reasons.join('、') || '（接口没给原因）'}`);
-      if (scene.empty.length) tips.push(`空字段：${scene.empty.join('、')}`);
-      tips.push(`版本 ${scene.rowVersion}`);
-    }
-    top.appendChild(el('span', `dot${dot}`));
-    top.appendChild(el('span', 'scene-name', scene.name));
-    if (!scene.error && !(scene.complete && scene.enabled)) {
-      top.appendChild(el('span', scene.enabled ? 'scene-tag' : 'scene-tag is-off', scene.enabled ? '未完成' : '已停用'));
-    }
-    if (!scene.error && scene.empty.length) top.appendChild(el('span', 'scene-unfilled', `${scene.empty.length} 项未填`));
-    top.appendChild(el('span', 'scene-time', scene.updated ? formatTime(scene.updated) : ''));
+  /** 发布记录卡片：版本号 + 版本名、发布时间、更新内容（描述）。 */
+  function versionCard(item) {
+    const row = el('li', 'version-row');
+    const top = el('div', 'version-top');
+    const no = item.versionNo === null || item.versionNo === undefined ? '' : `V${item.versionNo}`;
+    top.appendChild(el('span', 'version-name', [no, item.versionName].filter(Boolean).join(' ')));
+    top.appendChild(el('span', 'version-time', formatTime(item.publishedAt)));
     row.appendChild(top);
-    if (scene.error) row.appendChild(el('div', 'scene-stat', '读取失败'));
-    else {
-      row.appendChild(statRow('流程', scene.flow));
-      row.appendChild(statRow('知识', scene.knowledge));
-    }
-    row.title = tips.join('\n');
+    if (item.updateNote) row.appendChild(el('p', 'version-note', item.updateNote));
     return row;
   }
 
-  function renderOverview(scenes) {
-    els.sceneList.textContent = '';
-    const failed = scenes.filter((scene) => scene.error).length;
-    const enabled = scenes.filter((scene) => scene.enabled).length;
-    const incomplete = scenes.filter((scene) => !scene.error && scene.enabled && !scene.complete).length;
+  function renderRelease(release, error) {
+    els.versionList.textContent = '';
+    if (!release) {
+      els.releaseStatus.hidden = true;
+      showReleaseNote(`版本信息读取失败：${error || '后台没有响应'}`);
+      return;
+    }
+    const status = RELEASE_STATUS[String(release.status)] || { text: '未知', dot: '', tip: '' };
+    els.releaseStatus.hidden = false;
+    els.releaseStatusDot.className = `dot${status.dot}`;
+    els.releaseStatusText.textContent = status.text;
+    els.releaseStatus.title = status.tip;
+    const list = Array.isArray(release.list) ? release.list : [];
+    if (!list.length) {
+      showReleaseNote(release.historyDays > 0 ? '暂无版本历史。' : '暂无可展示的版本。');
+      return;
+    }
+    showReleaseNote('');
+    for (const item of list) els.versionList.appendChild(versionCard(item));
+  }
+
+  function renderOverview(result) {
+    const scenes = Array.isArray(result.scenes) ? result.scenes : [];
     els.sumScenes.textContent = String(scenes.length);
-    els.sumEnabled.textContent = String(enabled);
-    // 读不到详情的场景也算「待完善」：不知道它缺什么。
-    els.sumIncomplete.textContent = String(incomplete + failed);
+    els.sumEnabled.textContent = String(scenes.filter((scene) => scene.enabled).length);
     els.summaryStrip.hidden = false;
-    for (const scene of scenes) els.sceneList.appendChild(sceneCard(scene));
+    els.release.hidden = false;
+    renderRelease(result.release || null, result.releaseError || '');
   }
 
   /** force 为 false 时，缓存没过期就不重读。 */
@@ -452,7 +451,7 @@
     if (!key) {
       overviewCache = null;
       els.summaryStrip.hidden = true;
-      els.sceneList.textContent = '';
+      els.release.hidden = true;
       showOverviewNote('打开机器人配置页后显示场景概况。');
       return;
     }
@@ -460,10 +459,10 @@
     if (!force && overviewCache && overviewCache.key === key && Date.now() - overviewCache.at < OVERVIEW_TTL_MS) return;
 
     overviewLoading = true;
-    // 换了机器人：旧机器人的场景先清掉，免得读取期间或失败后还显示着。
+    // 换了机器人：旧机器人的内容先清掉，免得读取期间或失败后还显示着。
     if (!overviewCache || overviewCache.key !== key) {
       els.summaryStrip.hidden = true;
-      els.sceneList.textContent = '';
+      els.release.hidden = true;
     }
     showOverviewNote('正在读取…');
     let result = null;
@@ -476,13 +475,13 @@
     if (!result || result.ok !== true) {
       overviewCache = null;
       els.summaryStrip.hidden = true;
-      els.sceneList.textContent = '';
+      els.release.hidden = true;
       showOverviewNote(`读取失败：${(result && result.error) || '后台没有响应'}`);
       return;
     }
-    overviewCache = { key, at: Date.now(), scenes: Array.isArray(result.scenes) ? result.scenes : [] };
+    overviewCache = { key, at: Date.now(), result };
     showOverviewNote('');
-    renderOverview(overviewCache.scenes);
+    renderOverview(result);
   }
 
   // ---- 公共 ----

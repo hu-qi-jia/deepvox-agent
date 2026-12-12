@@ -23,6 +23,10 @@
   const GLOBAL_DETAIL_API = '/api/deepvox/console/v3/agent/config/global/detail';
   const GLOBAL_SAVE_API = '/api/deepvox/console/v3/agent/config/global/save';
   const SCENE_ENABLED_API = '/api/deepvox/console/v3/agent/config/scene/enabled/update';
+  // 发布相关（只读）：机器人状态和版本历史。发布接口是 robot/release，写入前要单独确认。
+  const ROBOT_DETAIL_API = '/api/deepvox/console/robot/detail';
+  const RELEASE_HISTORY_API = '/api/deepvox/console/v3/agent/config/history';
+  const RELEASE_API = '/api/deepvox/console/robot/release';
   const VARIABLE_PAGE_API = '/api/deepvox/console/variable/page';
   const VARIABLE_SAVE_API = '/api/deepvox/console/variable/save';
   const VARIABLE_EDIT_API = '/api/deepvox/console/variable/edit';
@@ -2118,41 +2122,22 @@
       return { ok: true, restored: false, name };
     }
 
-    /** 机器人搭建概况（只读）：场景列表 + 每个场景的详情摘要。弹窗「概览」栏用。 */
-    function sceneSummary(scene, detail) {
-      const prompt = detail.promptConfig || {};
-      const completion = detail.completionConfig || {};
-      const fields = PromptMcpFields.SCENE_FIELDS;
-      const countOf = (field) => {
-        const raw = readPath(detail, fieldPath(field.id));
-        return field.kind === 'rich' ? PromptKit.countText(raw) : raw.length;
-      };
-      const byId = (id) => fields.find((field) => field.id === id);
-      const flow = byId('promptConfig_processFlow');
-      const knowledge = byId('promptConfig_knowledge');
-      const standard = String(detail.configMode || 'STANDARD').toUpperCase() !== 'EXPERT';
-      const empty = [];
-      for (const field of fields) {
-        // 场景名称不会为空；普通模式不用专家 Prompt，它空着是正常的。
-        if (field.id === 'sceneName') continue;
-        if (standard && field.id === 'promptConfig_systemPrompt') continue;
-        if (!countOf(field)) empty.push(field.label);
-      }
-      if (!Array.isArray(completion.criteria) || !completion.criteria.length) empty.push('完成条件');
-      if (!Array.isArray(prompt.redLines) || !prompt.redLines.length) empty.push('场景红线');
-      if (!PromptMcpList.normalizeGroups(completion.handoffRuleGroups).length) empty.push('转人工条件');
+    /** 机器人概况（只读）：场景数量 + 发布记录。弹窗「概览」栏用。 */
+    function releaseSummary(detail, history) {
+      const info = detail && typeof detail === 'object' ? detail : {};
+      const data = history && typeof history === 'object' ? history : {};
+      const list = Array.isArray(data.list) ? data.list : [];
       return {
-        sceneId: scene.sceneId,
-        name: scene.sceneName,
-        enabled: scene.enabled !== false,
-        complete: detail.complete === true,
-        reasons: Array.isArray(detail.incompleteReasons) ? detail.incompleteReasons.map((item) => String(item)) : [],
-        configMode: String(detail.configMode || ''),
-        rowVersion: detail.rowVersion,
-        updated: Number(detail.dbUpdateTime) || 0,
-        flow: { count: countOf(flow), max: flow.max },
-        knowledge: { count: countOf(knowledge), max: knowledge.max },
-        empty,
+        status: Number.isFinite(Number(info.status)) ? Number(info.status) : null,
+        draftRevision: data.draftRevision === undefined ? null : data.draftRevision,
+        historyDays: Number(data.historyDays) || 0,
+        list: list.map((item) => ({
+          versionNo: item && item.versionNo !== undefined ? item.versionNo : null,
+          versionName: item && item.versionName ? String(item.versionName) : '',
+          publishedAt: item ? item.publishedAt : null,
+          updateNote: item && item.updateNote ? String(item.updateNote) : '',
+          releaseId: item ? item.releaseId : null,
+        })),
       };
     }
 
@@ -2165,22 +2150,206 @@
       } catch (error) {
         return { ok: false, error: `场景列表读取失败：${error && error.message ? error.message : String(error)}` };
       }
-      const items = await Promise.all(
-        scenes.map(async (scene) => {
-          try {
-            const detail = await apiFetch(apiUrl(SCENE_DETAIL_API, { robotId: id, sceneId: scene.sceneId }), { timeoutMs: 8000 });
-            return sceneSummary(scene, detail && typeof detail === 'object' ? detail : {});
-          } catch (error) {
-            return {
-              sceneId: scene.sceneId,
-              name: scene.sceneName,
-              enabled: scene.enabled !== false,
-              error: error && error.message ? error.message : String(error),
-            };
-          }
-        }),
-      );
-      return { ok: true, robotId: id, scenes: items, fetchedAt: Date.now() };
+      // 版本发布信息读不到不影响场景数量：单独报错，弹窗分开显示。
+      let release = null;
+      let releaseError = '';
+      try {
+        const [detail, history] = await Promise.all([
+          apiFetch(apiUrl(ROBOT_DETAIL_API, { id }), { timeoutMs: 8000 }),
+          apiFetch(apiUrl(RELEASE_HISTORY_API, { robotId: id }), { timeoutMs: 20000 }),
+        ]);
+        release = releaseSummary(detail, history);
+      } catch (error) {
+        releaseError = error && error.message ? error.message : String(error);
+      }
+      return {
+        ok: true,
+        robotId: id,
+        scenes: scenes.map((scene) => ({ sceneId: scene.sceneId, name: scene.sceneName, enabled: scene.enabled !== false })),
+        release,
+        releaseError,
+        fetchedAt: Date.now(),
+      };
+    }
+
+    // ---- 发布（写操作，影响线上通话） ----
+
+    /** 发布前检查：照页面脚本的规则核对全局和每个场景的必填项。页面不通过就不给发布。 */
+    function transferProblems(scope, transferType, transferTargetId, allowDefaultGlobal) {
+      const problems = [];
+      const fallback = allowDefaultGlobal ? 10 : 2;
+      const type = transferType === undefined || transferType === null || transferType === '' ? fallback : Number(transferType);
+      const valid = allowDefaultGlobal ? [0, 1, 2, 3, 10] : [0, 1, 2, 3];
+      if (!valid.includes(type)) {
+        problems.push(`${scope}：转人工方式不合法`);
+      } else if ([0, 1, 3].includes(type)) {
+        const target = transferTargetId === undefined || transferTargetId === null ? '' : String(transferTargetId).trim();
+        if (!target) problems.push(`${scope}：转接对象未选择`);
+      }
+      return problems;
+    }
+
+    function globalPublishProblems(detail) {
+      const info = detail && typeof detail === 'object' ? detail : {};
+      const role = info.roleAndStyle || {};
+      const fallback = info.fallback || {};
+      const silence = info.silenceReminder || {};
+      const problems = [];
+      const text = (value) => (typeof value === 'string' ? value.trim() : '');
+      if (!text(role.name)) problems.push('全局配置：角色名称未填写');
+      if (!text(role.styleDesc)) problems.push('全局配置：话术风格未填写');
+      if (!text(info.greeting)) problems.push('全局配置：开场白话术未填写');
+      if (!text(fallback.action)) problems.push('全局配置：兜底动作未选择');
+      const timeoutText = text(fallback.firstTokenTimeoutText);
+      if (!timeoutText) problems.push('全局配置：模型异常兜底话术未填写');
+      else if ([...timeoutText].length > 200) problems.push('全局配置：模型异常兜底话术最多200个字符');
+      problems.push(...transferProblems('全局配置', role.transferType, role.transferTargetId, false));
+      const mode = String(silence.reminderMode || 'FIXED').toUpperCase();
+      if (mode === 'INTELLIGENT') {
+        if (!text(silence.intelligentPrompt)) problems.push('全局配置：沉默提醒智能提示词未填写');
+        if (!text(silence.exceedIntelligentPrompt)) problems.push('全局配置：沉默超时智能提示词未填写');
+      } else if (!(Array.isArray(silence.texts) && silence.texts.some((item) => text(item)))) {
+        problems.push('全局配置：沉默提醒话术未填写');
+      }
+      return problems;
+    }
+
+    function scenePublishProblems(scene, detail) {
+      const info = detail && typeof detail === 'object' ? detail : {};
+      const prompt = info.promptConfig || {};
+      const completion = info.completionConfig || {};
+      const scope = `「${scene.sceneName || '未命名场景'}」`;
+      const problems = [];
+      const text = (value) => (typeof value === 'string' ? value.trim() : '');
+      const mode = String(info.configMode || 'STANDARD').toUpperCase();
+      if (!text(info.sceneName)) problems.push(`${scope}：场景名称未填写`);
+      if (!text(info.entryIntentDesc)) problems.push(`${scope}：场景意图未填写`);
+      if (!text(info.completionGoalDesc)) problems.push(`${scope}：场景目标未填写`);
+      if (mode === 'ADVANCED' || mode === 'EXPERT') {
+        if (!text(prompt.systemPrompt)) problems.push(`${scope}：专家 Prompt 未填写`);
+      } else {
+        if (!text(prompt.processFlow)) problems.push(`${scope}：处理流程未填写`);
+        if (!(Array.isArray(completion.criteria) && completion.criteria.some((item) => text(item)))) problems.push(`${scope}：完成条件未填写`);
+      }
+      problems.push(...transferProblems(scope, completion.transferType, completion.transferTargetId, true));
+      const groups = Array.isArray(completion.handoffRuleGroups) ? completion.handoffRuleGroups : [];
+      if (groups.length > 5) problems.push(`${scope}：转人工条件组最多配置 5 组`);
+      groups.forEach((group, index) => {
+        const label = `${scope}转人工条件组 ${index + 1}`;
+        const conditions = Array.isArray(group && group.conditions) ? group.conditions : [];
+        if (!conditions.length) problems.push(`${label}至少需要 1 条条件`);
+        else if (conditions.length > 10) problems.push(`${label}最多配置 10 条条件`);
+        for (const condition of conditions) {
+          if (!text(condition)) problems.push(`${label}有未填写的条件`);
+          else if ([...text(condition)].length > 40) problems.push(`${label}的条件最多 40 字`);
+        }
+        problems.push(...transferProblems(label, group && group.transferType, group && group.transferTargetId, true));
+      });
+      return problems;
+    }
+
+    /** 读全局和每个场景，返回发布前检查的问题清单。 */
+    async function publishCheck(id) {
+      const problems = [];
+      try {
+        const global = await apiFetch(apiUrl(GLOBAL_DETAIL_API, { robotId: id }), { timeoutMs: 15000 });
+        problems.push(...globalPublishProblems(global));
+      } catch (error) {
+        problems.push(`全局配置读取失败：${error && error.message ? error.message : String(error)}`);
+      }
+      let scenes;
+      try {
+        scenes = await listScenes(id);
+      } catch (error) {
+        problems.push(`场景列表读取失败：${error && error.message ? error.message : String(error)}`);
+        return problems;
+      }
+      if (!scenes.length) problems.push('机器人还没有场景');
+      for (const scene of scenes) {
+        try {
+          const detail = await apiFetch(apiUrl(SCENE_DETAIL_API, { robotId: id, sceneId: scene.sceneId }), { timeoutMs: 15000 });
+          problems.push(...scenePublishProblems(scene, detail));
+        } catch (error) {
+          problems.push(`「${scene.sceneName}」读取失败：${error && error.message ? error.message : String(error)}`);
+        }
+      }
+      return problems;
+    }
+
+    async function readReleaseState(id) {
+      const [detail, history] = await Promise.all([
+        apiFetch(apiUrl(ROBOT_DETAIL_API, { id }), { timeoutMs: 8000 }),
+        apiFetch(apiUrl(RELEASE_HISTORY_API, { robotId: id }), { timeoutMs: 20000 }),
+      ]);
+      return { status: Number((detail && detail.status) ?? null), draftRevision: history && history.draftRevision, history };
+    }
+
+    /**
+     * 发布机器人：先做发布前检查，通过后调 robot/release。
+     * 不传 confirm 只检查、不发布；发布影响线上通话，必须显式确认。
+     */
+    async function publish(args) {
+      const opts = args || {};
+      const id = robotId();
+      if (!id) return { ok: false, error: '当前页面不是机器人配置页。' };
+      const text = (value) => (typeof value === 'string' ? value.trim() : '');
+      const versionName = text(opts.versionName);
+      const updateNote = text(opts.updateNote);
+      if ([...versionName].length > 20) return { ok: false, error: '版本名最多 20 个字。' };
+      if ([...updateNote].length > 100) return { ok: false, error: '更新内容最多 100 个字。' };
+
+      let state;
+      try {
+        state = await readReleaseState(id);
+      } catch (error) {
+        return { ok: false, error: `机器人状态读取失败：${error && error.message ? error.message : String(error)}` };
+      }
+      const statusText = { '-1': '未初始化', 0: '草稿', 1: '发布中', 2: '就绪', 3: '有更新' }[String(state.status)] || '未知';
+      const base = { robotId: id, status: state.status, statusText, draftRevision: state.draftRevision, versionName, updateNote };
+
+      const problems = await publishCheck(id);
+      if (opts.confirm !== true) {
+        return { ok: true, dryRun: true, published: false, ...base, problems };
+      }
+      if (state.status === 1) return { ok: false, error: '机器人正在发布中，等它发布完再试。', ...base, problems };
+      if (state.status === 2) return { ok: false, error: '当前是「就绪」，草稿和线上版本一致，没有需要发布的改动。', ...base, problems };
+      if (problems.length) return { ok: false, error: '发布前检查未通过，先把这些问题解决再发布。', ...base, problems };
+
+      try {
+        await apiFetch(RELEASE_API, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id, expectedDraftRevision: state.draftRevision, versionName, updateNote }),
+          timeoutMs: 60000,
+        });
+      } catch (error) {
+        const message = error && error.message ? error.message : String(error);
+        if (message.includes('70002')) {
+          return { ok: false, error: '草稿在别处改过了（70002），重新读取后再发布。', ...base, problems };
+        }
+        return { ok: false, error: `发布失败：${message}`, ...base, problems };
+      }
+
+      // 回读确认：状态应从「草稿 / 有更新」变成「发布中」或「就绪」，版本历史里出现这一版。
+      let after = null;
+      try {
+        const latest = await readReleaseState(id);
+        const list = latest.history && Array.isArray(latest.history.list) ? latest.history.list : [];
+        after = {
+          status: latest.status,
+          statusText: { 0: '草稿', 1: '发布中', 2: '就绪', 3: '有更新' }[String(latest.status)] || '未知',
+          version: list.length ? { versionNo: list[0].versionNo, versionName: list[0].versionName || '', publishedAt: list[0].publishedAt } : null,
+        };
+      } catch (error) {
+        after = null;
+      }
+      return {
+        ok: true,
+        published: true,
+        ...base,
+        after,
+        note: after ? `已发布，机器人状态：${after.statusText}。` : '发布请求已提交，状态回读失败，请刷新页面核对。',
+      };
     }
 
     async function call(method, params) {
@@ -2190,6 +2359,8 @@
           return status(args);
         case 'overview':
           return overview();
+        case 'publish':
+          return publish(args);
         case 'read_all':
           return readAll();
         case 'scan_fields':

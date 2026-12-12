@@ -39,10 +39,16 @@
         <div id="summary-strip" class="summary-strip" hidden>
           <div class="summary-cell"><div id="sum-scenes" class="summary-num">0</div><div class="summary-label">场景</div></div>
           <div class="summary-cell"><div id="sum-enabled" class="summary-num">0</div><div class="summary-label">已启用</div></div>
-          <div class="summary-cell"><div id="sum-incomplete" class="summary-num">0</div><div class="summary-label">待完善</div></div>
         </div>
         <p id="overview-note" class="overview-empty">正在读取…</p>
-        <ul id="scene-list" class="scene-list"></ul>
+        <div id="release" class="release" hidden>
+          <div class="release-head">
+            <h2 class="group-title">发布记录</h2>
+            <span id="release-status" class="release-status" hidden><span id="release-status-dot" class="dot"></span><span id="release-status-text"></span></span>
+          </div>
+          <p id="release-note" class="overview-empty" hidden></p>
+          <ul id="version-list" class="version-list"></ul>
+        </div>
       </div>
     </section>
 

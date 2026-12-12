@@ -1,6 +1,6 @@
 # MCP 工具参考
 
-huru 插件的 MCP 服务器提供 10 个工具，只做接口转发和参数校验，不含业务判断。Claude Code 里的全名是 `mcp__plugin_huru_huru__<工具名>`；其他客户端按工具列表里的名字调用。文本测试工具 `huru_test` 的用法见 `text-test.md`。
+huru 插件的 MCP 服务器提供 11 个工具，只做接口转发和参数校验，不含业务判断。Claude Code 里的全名是 `mcp__plugin_huru_huru__<工具名>`；其他客户端按工具列表里的名字调用。文本测试工具 `huru_test` 的用法见 `text-test.md`。
 
 | 工具 | 用途 | 关键参数 |
 | --- | --- | --- |
@@ -13,7 +13,17 @@ huru 插件的 MCP 服务器提供 10 个工具，只做接口转发和参数校
 | `huru_mode` | 查看 / 切换读取来源 | `read: "live" \| "local"` |
 | `huru_test` | 文本测试：probe / clean / run_case | 见 `text-test.md` |
 | `huru_davinci` | 达芬奇模型链路日志：whoami / list / detail | `sessionId`（测试编号）、`startTime`、`endTime`、`dbId`、`createTime` |
+| `huru_publish` | 发布机器人：不带 `confirm` 只检查，带 `confirm: true` 才发布 | `versionName`、`updateNote`、`confirm`、`refresh` |
 | `huru_variable` | 账号级变量管理：list / create / update / delete | `action`、`id`、`code`、`name`、`varType`、`confirm`、`refresh` |
+
+## huru_publish（发布机器人）
+
+发布走平台接口 `robot/release`，写操作，影响线上通话。
+
+- `huru_publish({ versionName?, updateNote? })`：只检查、不发布。返回机器人状态（`statusText`：未初始化 / 草稿 / 发布中 / 就绪 / 有更新）、草稿版本号 `draftRevision`，以及 `problems`（全局和每个场景的未通过项，和页面点「发布」时的检查同源）。
+- `huru_publish({ versionName, updateNote, confirm: true })`：检查通过才发布。版本名最多 20 字，更新内容（描述）最多 100 字，都选填。返回 `after.statusText` 和 `after.version`（新版本号和版本名）。
+- 草稿在别处改过时接口回 `70002`，重新检查后再发布。
+- 状态「就绪」表示草稿和线上一致，没有可发布的改动。
 
 ## huru_variable（变量管理）
 
