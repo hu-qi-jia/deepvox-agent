@@ -109,7 +109,7 @@ v3（Claude Code 直写）：
 
 v4（统一插件，2026-12-10）：
 
-- [ ] AC-30：发布时的默认命名和描述。`huru_publish` 不传或留空 `versionName` 时自动用「M月D日 HH:mm 发布」，留空 `updateNote` 时自动用「通过 huru 发布（M月D日 HH:mm），未填写更新说明」；只填一项时另一项用默认值；返回 `usedDefaults` 标明哪一项是默认值；默认值不超过 20 / 100 字；`/huru:publish` 技能里写明默认规则并让用户选择；`npm test` 通过。
+- [ ] AC-30：发布时的默认命名和描述。扩展在 `versionName` / `updateNote` 留空时补兜底默认值（「M月D日 HH:mm 发布」/「通过 huru 发布（…），未填写更新说明」），返回 `usedDefaults`；`/huru:publish` 技能要求先根据本次发布实际改了哪些场景 / 字段生成概括，作为更新内容默认值，并把概括好的描述显式传给 `huru_publish`，不允许把 `updateNote` 留空交给扩展；判断不出改动时才退回「未填写更新说明」；`npm test` 通过。
 - [ ] AC-27：仓库只发布一个 Claude Code 插件 `huru`，命令是 `/huru:init`、`/huru:build`、`/huru:eval`、`/huru:kb` 四个，描述各一句话；`plugins/hurutest/`、五个 `huru-*` 包装技能、仓库根 `.claude/skills/` 副本都已移除；MCP 服务器和 8 个 `huru_*` 工具不变；`npm test` 通过。
 - [ ] AC-28：`/huru:eval` 一个技能覆盖评测集生成、补预期、按轮执行三段；每次执行前必弹表单（含续跑）；生成后展示对话轮次表，结束时展示非通过用例的轮次；`npm test` 通过。
 - [ ] AC-29：规则文档以插件 references 为准：配置手册、框架模板、系统提示词参考标准、评测 SOP 四份在 `plugins/huru/references/`；WTF 技能里抄写的规则正文和 Codex 派活模板已删除；知识库四份文档的 frontmatter 标明 `plugin_mirror`。
