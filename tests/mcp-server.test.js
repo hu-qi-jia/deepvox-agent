@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { WebSocket } = require('ws');
@@ -68,11 +69,37 @@ async function connectExtension(port) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}`, { origin: 'chrome-extension://fake-extension' });
   const received = [];
   ws.on('message', (raw) => received.push(JSON.parse(String(raw))));
-  await new Promise((resolve, reject) => {
-    ws.once('open', resolve);
-    ws.once('error', reject);
-  });
+  try {
+    await new Promise((resolve, reject) => {
+      // 端口被别人占着时，对方可能接受连接却不应答握手；没有超时就会一直卡住。
+      const timer = setTimeout(() => reject(new Error('WebSocket 握手超时')), 2000);
+      ws.once('open', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      ws.once('error', (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+    });
+  } catch (error) {
+    ws.on('error', () => {});
+    ws.terminate();
+    throw error;
+  }
   return { ws, received };
+}
+
+/** 让系统分配一个当前空闲的端口：随机端口可能撞上别的进程正在听的端口（实测撞过 svchost）。 */
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
 }
 
 async function connectWithRetry(port, exited) {
@@ -272,7 +299,7 @@ async function startServer(options = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'huru-mcp-e2e-'));
   let lastError = null;
   for (let attempt = 0; attempt < 6; attempt += 1) {
-    const port = 49000 + Math.floor(Math.random() * 800);
+    const port = await freePort();
     const server = startChild(port, home);
     try {
       const extension = await connectWithRetry(port, () => server.child.exitCode !== null);
@@ -298,6 +325,15 @@ async function startServer(options = {}) {
   }
   throw lastError || new Error('启动 MCP 服务器失败');
 }
+
+test('MCP 服务器：端口被不会应答的监听占用时，握手超时不卡死', async () => {
+  const blackHole = net.createServer(() => {});
+  await new Promise((resolve) => blackHole.listen(0, '127.0.0.1', resolve));
+  const started = Date.now();
+  await assert.rejects(() => connectExtension(blackHole.address().port), /握手超时/);
+  assert.ok(Date.now() - started < 4000);
+  blackHole.close();
+});
 
 test('MCP 服务器：初始化、状态、拉取、推送、版本文件', async (t) => {
   const { server, extension, home } = await startServer();
@@ -560,7 +596,7 @@ test('MCP 服务器：非扩展来源的连接会被拒绝', async (t) => {
   let opened = false;
 
   for (let attempt = 0; attempt < 6 && !opened; attempt += 1) {
-    const port = 49900 + Math.floor(Math.random() * 90);
+    const port = await freePort();
     server = startChild(port, home);
     await new Promise((resolve) => setTimeout(resolve, 300));
     ws = new WebSocket(`ws://127.0.0.1:${port}`, { origin: 'https://evil.example' });
@@ -600,7 +636,7 @@ test('MCP 服务器：非扩展来源的连接会被拒绝', async (t) => {
 test('MCP 服务器：端口被占用时代理到已有实例', async (t) => {
   const homeA = fs.mkdtempSync(path.join(os.tmpdir(), 'huru-proxy-a-'));
   const homeB = fs.mkdtempSync(path.join(os.tmpdir(), 'huru-proxy-b-'));
-  const port = 49000 + Math.floor(Math.random() * 800);
+  const port = await freePort();
   const a = startChild(port, homeA);
   let extension = null;
   try {
