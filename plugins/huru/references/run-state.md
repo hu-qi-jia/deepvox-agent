@@ -113,6 +113,10 @@
 
 `note`：可选。`阻塞` 等没有 judge 结果的用例写一句原因（哪一轮、什么错误、重试结果）。
 
+`judged_by`：`rule`（脚本机械判定）或 `semantic`（子代理判分后写回）。
+
+每遍的 `eliminated`：本遍被淘汰的用例清单，每项 `{ "case_id", "round", "status", "reason" }`，取该用例第一次被淘汰的那一轮。由 `run-cases.mjs` 维护。
+
 ## 3. 判定 JSON（judge 子 agent 返回）
 
 ```json
@@ -155,6 +159,9 @@
 ## 4. 写状态的方式
 
 - `node scripts/init-run.mjs --dataset <path> --robot <id> --repeat <n> --target-round <n> --scope '<json>' --notify <mode>`
+- `node scripts/run-cases.mjs <run.json> --round <r> [--pass <p>] [--cases <id,id>] [--rerun]`（跑一轮并机械判定；`--rerun` 才重跑本轮已有记录的用例）
+- `node scripts/run-cases.mjs chunks <run.json> --pass <p> --round <r>`（把本轮 `待判` 的用例切块，每块写一份 judge payload）
+- `node scripts/run-cases.mjs apply <run.json> <评判结果.json> --pass <p> --round <r>`（写回子代理的评判结果）
 - `node scripts/update-run.mjs merge <run.json> <patch.json>`
 - `node scripts/update-run.mjs append-round <run.json> <round.json>`
 - `node scripts/update-run.mjs set-status <run.json> <status>`

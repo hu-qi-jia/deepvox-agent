@@ -14,7 +14,7 @@
 
 ## 前置条件
 
-1. 插件提供 `huru_test` MCP 工具（见 `text-test.md`）。
+1. 插件提供 `huru_test` MCP 工具（见 `text-test.md`）。批量执行脚本 `run-cases.mjs` 通过本机桥接（`http://127.0.0.1:47820/rpc`）调用它；扩展没连上时脚本会停下并报告。
 2. Chrome 扩展已连接，浏览器已登录平台，当前打开的是目标机器人的配置页。
 3. 同一机器人同一时间只有一个文本测试会话，所以用例必须串行执行，不得并行调用 `huru_test`。
 4. 评测集符合 schema 2.x，且已通过 `scripts/validate-dataset.mjs`。
@@ -31,7 +31,7 @@
 5. **`setup_only` 轮照常发送和重放**，但不判定、不淘汰。
 6. **repeat 按遍执行**：表单 repeat 覆盖用例自带的 `repeat`。
 7. **超时重试一次**：采集失败先清理会话再重试一次；仍失败记 `阻塞`。
-8. **每轮一个独立 judge 子 agent**：它只接收本轮证据和预期，不接收执行过程、历史判分或你的推测。
+8. **每块一个独立 judge 子 agent**：需要语义判断的用例按 6 ~ 8 条一块切开（尽量同场景一块），每块交给一个新的子 agent 并行判；每个子 agent 只接收本块证据和预期，不接收执行过程、历史判分或你的推测。分块和写回见 `judge-chunks.md`。
 9. **每轮结束立即落盘**：先写 `run.json`，再做通知或暂停。
 10. **报告只从 `run.json` 生成**，不要手工拼报告。
 11. **每次都弹表单**：任何一次执行（新建运行、复测、续跑）开始前都必须用 AskUserQuestion 问完第 1 步的四项。不得因为上一轮对话里讨论过、评测集里有默认 `repeat`、或 `run.json` 里已有旧值就跳过或自行替用户决定。
@@ -105,6 +105,8 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/validate-dataset.mjs" "<评测集路径>"
 - `auth: "unauthorized"`：停止，让用户刷新页面并确认登录。
 - `auth: "error"` 或其他值：停止，把 `authError` 告诉用户，检查扩展连接后重试。
 
+脚本每轮开始还会再预检一次；这里只是提前确认，避免初始化完才发现没登录。
+
 3. 如果范围是 `scenes` 或 `failed`，先过滤评测集：
    - 读取原评测集，只保留命中的 cases，写一份临时评测集（例如 `<项目>/.eval/.scope-dataset.json`）。
    - 原始评测集不要改动。
@@ -150,197 +152,88 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/update-run.mjs" set-status "<run.json>" runnin
 
 ### 第 3 步：逐遍逐轮执行
 
-外层按 pass，内层按 round。每一遍都从第 1 轮、全部用例重新开始。
+外层按 pass，内层按 round。每一遍都从第 1 轮、全部用例重新开始。每一轮固定四步：**脚本跑一轮 → 脚本规则判 → 剩下的分块交子代理并行判 → 写回**，然后才通知 / 暂停、进入下一轮。
 
 ```
 for pass in 1..repeat:
-  survivors = 范围内所有用例
   for round in 1..effective_target:
-    participants = survivors 中 turns 长度 >= round 的用例
-    if participants 为空: 结束本遍
-    for case in participants:
-      record = runCase(case, round)
-    judgements = judgeRound(pass, round, records)   # 一个独立子 agent
-    merge judgements, 落盘本轮
-    survivors = 本轮通过且 turns 长度 > round 的用例
-    通知/暂停
+    summary = run-cases.mjs <run.json> --round <round> --pass <pass>    # 3.1 采集 + 机械判定 + 落盘
+    if summary.aborted: 按「异常处理」停下
+    if summary.needs_semantic 非空:                                      # 3.2
+      chunks = run-cases.mjs chunks <run.json> --pass <pass> --round <round>
+      每块起一个子 agent，并行判（见 judge-chunks.md）
+      run-cases.mjs apply <run.json> <judge.json> ...
+    通知 / 暂停                                                          # 3.3
 ```
 
-#### 3.1 跑一个用例（当前第 r 轮）
+参与下一轮的用例由脚本按规则算：本轮 `通过` 且 `turns` 长度大于当前轮次的用例进入下一轮；状态为 `失败`、`待人工`、`阻塞`、`重放不稳定` 的用例本遍不再执行。`participants` 为空时本遍结束。
 
-调用一次 `huru_test` 的 `run_case`，一次发送 1..r 轮：
+#### 3.1 脚本跑一轮（由 run-cases.mjs 执行）
 
-```json
-{
-  "action": "run_case",
-  "robotId": "<id>",
-  "turns": [
-    { "turnId": "CASE-001-T1", "userInput": "我家洗衣机坏了，想报修" },
-    { "turnId": "CASE-001-T2", "userInput": "家用的滚筒洗衣机，昨天坏的" }
-  ],
-  "timeoutMs": 30000,
-  "pollIntervalMs": 1000,
-  "quietPolls": 3,
-  "readyDelayMs": 500
-}
-```
-
-- 只发送评测集里的原始 `user_input`，不要改写、不要补充标点。
-- 每轮默认最多等 30 秒；机器人生成慢时可调到 45 秒，不要低于 20 秒。
-- 不要自己另发 `clean` 或 `speak`，`run_case` 内部会清理旧会话、开新会话并等待就绪。
-- 参数、返回结构和“什么算正式回复”见 `text-test.md`。返回里要取的是：每轮的 `status`、`messages`、`ended`、`reminderOnly`、`waitedMs`，以及 `callId` 和测试编号 `recordId`。
-
-把每个 turn 的消息映射成运行记录：
-
-```json
-{
-  "speaker": "BOT",
-  "type": "response_stream",
-  "context": "您好，请问是商用还是家用设备？",
-  "subContext": "场景：故障报修问答 | 类型：正式回复 | 思考耗时：1653ms",
-  "scene": "故障报修问答",
-  "message_type": "正式回复",
-  "thinking_ms": 1653,
-  "reply_part_role": "FIRST"
-}
-```
-
-映射规则：
-
-- `scene`：取 `message.name`；没有时从 `subContext` 里截取 `场景：` 到 ` |` 之间的文本。
-- `message_type`：从 `subContext` 截取 `类型：` 后的值。
-- `thinking_ms`：优先 `message.diagnosis.thinkingTiming.totalMs`，否则从 `subContext` 的 `思考耗时：(\d+)ms` 提取，没有就留空。
-- `reply_part_role`：`message.diagnosis.replyPartRole`，没有就留空。
-- `record_id`：取 `run_case` 返回的 `recordId`，写进每条轮次记录。它是平台「测试记录」里的测试编号（测试记录列表的「通话id」列展示的就是它），`call_id` 则是 `DEEPVOX_...` 的通话 ID，两者都保留。
-- 用户消息也保留（`speaker: "USER"`），供 judge 对齐轮次。
-- 同一轮的 `FIRST` + `CONTINUATION` 是多段正式回复，不要当成两个不同轮次。
-
-采集结果处理：
-
-- `status` 为 `replied` 或 `ended`：正常。
-- `status` 为 `send_failed`、`poll_failed`、`timeout`：
-  - 如果错误是登录失效，直接中止整个运行，状态记 `failed`。
-  - 否则清理后重试整条用例一次（重新调用 `run_case`，从第 1 轮开始）。
-  - 重试仍失败：用例记 `阻塞`，在记录里写 `note`（哪一轮、什么错误、重试结果），本轮不再判它。
-  - `reminderOnly: true` 说明只有沉默提醒，没有正式回复，按采集失败处理。
-- `status` 为 `not_run`：说明会话提前结束或前一轮失败，当前轮没有真正发出；按 `阻塞` 处理。
-- `ended: true` 出现在第 r 轮：正常，机器人用转人工话术结束了会话，继续判第 r 轮。
-- `ended: true` 出现在重放轮（< r）：说明本轮重放提前结束，记 `重放不稳定`，不判。
-
-**重放一致性检查**（只检查第 1..r-1 轮）：
-
-- 对照同一遍第 r-1 轮里同一 `turn_id` 的记录。
-- 出现以下任一情况记 `replay_divergence`：
-  - 实际场景与上一轮记录不同；
-  - 上一轮该轮结束后会话仍在，本轮提前 `ended`，或反之；
-  - 上一轮有正式回复，本轮该轮没有正式回复（在重试后仍然如此）。
-- 不要因为回复文字不同就判重放不稳定：大模型措辞会变，文字差异本身不算，除非场景、动作或会话结束状态变了。
-- 没有上一轮记录（例如异常续跑）时跳过检查，并在 `warnings` 里记一条。
-
-用例本轮记录：
-
-```json
-{
-  "case_id": "CASE-001",
-  "status": "待判",
-  "turns": [
-    {
-      "turn_id": "CASE-001-T1",
-      "turn_no": 1,
-      "user_input": "...",
-      "call_id": "DEEPVOX_...",
-      "record_id": 14355939,
-      "status": "replied",
-      "waited_ms": 4200,
-      "reminder_only": false,
-      "ended": false,
-      "messages": []
-    }
-  ],
-  "replay_divergence": null
-}
-```
-
-#### 3.2 一轮判分
-
-本轮所有采集完成后，先筛出本轮可判用例：`turns[round - 1].setup_only !== true`。
-
-- 当前轮是 `setup_only` 的用例不进入 judge，直接记 `通过`（`judged: false`），有后续轮次就继续。
-- 如果本轮没有可判用例，跳过 judge 调用，直接落盘本轮。
-
-把可判用例一次性交给**一个独立 judge 子 agent**。
-
-构造 payload：
-
-```json
-{
-  "pass": 1,
-  "round": 2,
-  "cases": [
-    {
-      "case_id": "CASE-001",
-      "title": "...",
-      "conversation": { "mode": "single_scene", "expected_scene_path": ["...", "..."] },
-      "turns": [ "评测集里第 1..r 轮的预期，原样传入" ],
-      "history": [ "本轮采集的第 1..r 轮，含每轮消息" ],
-      "current_turn": { "turn_id": "CASE-001-T2", "turn_no": 2 },
-      "replay_divergence": null
-    }
-  ]
-}
-```
-
-- `history[].messages` 用 3.1 映射后的消息。
-- `turns` 传评测集原对象，保留 `required_points`、`forbidden_points`、`critical_checkpoints` 等字段。
-- 用例级 `result_criteria` / `process_criteria` 一并传入；judge 只在最后一轮判它们。
-- 不要把上一轮的判分结果、你的猜测或执行日志放进 payload。
-
-派发方式：
-
-1. 读取 `${CLAUDE_PLUGIN_ROOT}/references/judge-prompt.md` 的完整内容。
-2. 把其中 `{{PAYLOAD}}` 替换成本轮 payload。
-3. 用 Agent 工具起一个**新的** `general-purpose` 子 agent，description 写“第 X 遍第 Y 轮判分”。提示词就是替换后的全文，并要求它只返回 JSON、不写文件、不调用其他工具。
-4. 不要用 fork，也不要复用上一轮的 judge；每轮都必须是独立上下文。
-
-解析返回：
-
-- 返回里可能包着解释或代码围栏，取第一个完整 JSON 对象。
-- 解析失败：重发一次，明确要求“只输出 JSON”。
-- 仍失败：这是判分基础设施故障，中止运行并记 `failed`，不要把用例判成失败。
-
-合并判分：
-
-- 按 `case_id` 和 `turn_id` 把 `turn_judgements` 写进对应轮次记录；每项里的 `ack` 写到该轮次的 `ack` 字段。
-- 用例状态按以下优先级确定：
-  1. `replay_divergence` 非空 → `重放不稳定`；
-  2. 任一非 `setup_only` 轮 `main` 为 `失败` → `失败`；
-  3. 任一非 `setup_only` 轮 `main` 为 `待人工` → `待人工`；
-  4. `case_level.result` 为 `失败` / `待人工` → 同名状态；
-  5. 其余 → `通过`。
-- `setup_only` 轮即使 judge 给了判定也忽略。
-- 用例状态为 `失败`、`待人工`、`阻塞`、`重放不稳定` 时，本遍后续轮次不再执行该用例。
-
-落盘本轮：
+这一步不要自己逐条调用 `huru_test`，交给脚本：
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/scripts/update-run.mjs" append-round "<run.json>" "<round.json>"
+node "$CLAUDE_PLUGIN_ROOT/scripts/run-cases.mjs" "<run.json>" --round <r> --pass <p>
 ```
 
-`round.json`：
+脚本按本文的规则执行，下面这些不要再手工做一遍：
 
-```json
-{
-  "pass": 1,
-  "round": 2,
-  "started_at": "2026-12-08T15:32:00+08:00",
-  "finished_at": "2026-12-08T15:35:10+08:00",
-  "cases": []
-}
-```
+- **轮优先**：每条用例新开一个会话，一次 `run_case` 重放第 1..r 轮，只发送评测集里的原始 `user_input`；一次只跑一个会话，用例顺序执行。
+- **只认正式回复**：`response_stream`、`handoff`、`类型：正式回复`、`类型：转人工话术` 算回复；沉默提醒、开场白、承接语不算。
+- **只判当前轮**：第 1..r-1 轮只用于重放，并和上一轮记录做一致性检查（场景、会话结束状态、有没有正式回复；文字不同不算）。
+- **失败即停**：任何非 `setup_only` 轮失败、待人工、阻塞或重放不稳定，该用例本遍立即淘汰。
+- **重试一次**：某一轮发送 / 轮询失败、超时或没有正式回复时，先 `clean` 再整条重试一次；仍不行记 `阻塞`（重放轮没有正式回复而上一轮有时记 `重放不稳定`）。
+- **登录态失效**（`auth: unauthorized` 或 HTTP 401 / 403）：立刻停下，状态记 `failed`，退出码 3。
+- **每条落盘**：每条用例跑完立即写回 `run.json`；同一遍同一轮重跑时替换旧记录。默认断点续跑：本轮已有记录的用例不重跑，要整轮重采加 `--rerun`。
+- **机械判定**：`required_literal` / `forbidden_literal` 逐字护栏、场景路径（`expected_scene` / `expected_scene_path`）、`setup_only` 轮。没有独立承接语气泡时 `ack` 记 `无独立承接语`。
+- **预检**：每轮开始先 `probe` 一次；登录态不对、扩展没连上、页面机器人 id 与 `run.robot_id` 不一致时停下并报告。
+
+脚本把消息映射成运行记录（`scene`、`message_type`、`thinking_ms`、`reply_part_role`、`record_id`、`call_id`），结构见 `run-state.md`。
+
+可选参数：`--cases <id,id>` 只跑指定用例；`--rpc <url>` 换桥接地址；`--turn-timeout <ms>` 调每轮等待（不低于 20000）；`--no-probe` 跳过预检。
+
+脚本输出一份 JSON 汇总：
+
+| 字段 | 含义 |
+| --- | --- |
+| `participants` | 本轮参与的用例 |
+| `ran` / `resumed` | 本次实际跑的 / 续跑跳过的用例 |
+| `auto_judged` | 脚本已经判完的用例（`case_id`、`turn_id`、`status`、`reason`） |
+| `needs_semantic` | 需要语义判断的用例（`case_id`、`turn_id`、`reasons`） |
+| `eliminated` | 本轮淘汰的用例（`case_id`、`status`、`reason`） |
+| `errors` | 没能跑的用例和原因（例如上一轮还没判完） |
+| `warnings` | 提示（例如跳过重放一致性检查） |
+| `aborted` | 非空表示本轮中止（`reason`、`message`） |
+
+`errors` 非空时先处理，不要当作本轮已完成。
+
+#### 3.2 分块评判与写回
+
+`needs_semantic` 非空时，把这些用例交给子代理判。分块、派发和输出格式见 `${CLAUDE_PLUGIN_ROOT}/references/judge-chunks.md`：
+
+1. 切块：`node "$CLAUDE_PLUGIN_ROOT/scripts/run-cases.mjs" chunks "<run.json>" --pass <p> --round <r>`。脚本按场景切成 6 ~ 8 条一块，每块写一份 payload 文件。
+2. 派发：每块起一个新的 `general-purpose` 子 agent，同一条消息里一起发，并行判。子 agent 拿到 `judge-prompt.md` 的规则、本块 payload 文件路径、`pass`、`round`、本块 `case_id`，只判这些用例的当前轮，逐条独立判。
+3. 写回：把每个子 agent 的返回存成文件，逐个执行 `node "$CLAUDE_PLUGIN_ROOT/scripts/run-cases.mjs" apply "<run.json>" "<judge.json>" --pass <p> --round <r>`。
+
+合并规则（由 `apply` 执行）：
+
+- 按 `case_id` 和 `turn_id` 把 `turn_judgements` 写进当前轮次记录的 `judgement`；每项里的 `ack` 写到该轮次的 `ack`。
+- 用例状态按优先级确定：
+  1. `replay_divergence` 非空 → `重放不稳定`；
+  2. 当前轮 `main` 为 `失败` → `失败`；
+  3. 当前轮 `main` 为 `待人工` → `待人工`；
+  4. 最后一轮 `case_level.result` 为 `失败` / `待人工` → 同名状态；
+  5. 其余 → `通过`。
+- 用例状态以合并规则为准，子 agent 的 `overall` 只作对照；两者不一致时 `apply` 会在 `warnings` 里说明。
+- `setup_only` 轮不进入子 agent，脚本直接记 `通过`。
+- 状态为 `失败`、`待人工`、`阻塞`、`重放不稳定` 的用例记进该遍的 `eliminated`，本遍后续轮次不再执行。
+- 本轮没有 `待判` 用例后 `finished_at` 才写；`apply` 输出的 `survivors` 是下一轮的参与者。
+
+子 agent 返回解析不了时，只重发那一块并要求“只输出 JSON”；仍失败则中止运行并记 `failed`，不要把用例判成失败。`apply` 的 `errors` 非空时先补齐缺的判定，不要进入下一轮。
 
 #### 3.3 通知与暂停
 
-先算本轮摘要：参与数、通过、失败、待人工、阻塞、重放不稳定，以及每条非通过用例的一句话原因（取 judge 的 `reason`）。
+先算本轮摘要：参与数、通过、失败、待人工、阻塞、重放不稳定，以及每条非通过用例的一句话原因（取记录里的 `note` 或判分 `reason`）。
 
 暂停条件：
 
@@ -428,25 +321,27 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/fingerprint.mjs" --check "<run.json>" "<配置
 5. 找到断点：
    - 最后一个已落盘的 pass/round。
    - 如果最后一条 round 已完整，下一轮从 `round + 1` 开始，幸存者取该轮 `通过` 且还有后续轮次的用例。
-   - 如果最后一轮存在但明显不完整（缺 `finished_at` 或有用例仍为 `待判`），重跑该轮。
+   - 如果最后一轮存在但明显不完整（缺 `finished_at` 或有用例仍为 `待判`），重新执行第 3 步的这一轮：脚本会跳过已采集的用例，只把仍为 `待判` 的重新分块评判；要整轮重采加 `--rerun`。
    - 没有任何 pass：从第 1 遍第 1 轮开始。
 6. 弹表单确认：用 AskUserQuestion 问第 1 步的四项，推荐项填 `run.json` 里的原 `options`，用户可以照旧或改成新值。用户确认后把最终 `options` 写回 `run.json`，状态改为 `running`，从断点继续。续跑同样不跳过表单。
 
 ## 异常处理
 
 - **`huru_test` 工具不存在**：停止，让用户重启会话；仍没有则升级插件后再重启。
-- **`unauthorized`**：登录态失效。停止本次运行，状态 `failed`，让用户刷新页面重新登录。
-- **扩展未连接**：停止，让用户打开配置页并确认扩展图标状态。
-- **页面机器人 id 与 `run.robot_id` 不一致**：停止，避免测错机器人。
-- **MCP 调用超时**：先调用 `huru_test {action:"clean"}` 清理可能残留的会话，再重试一次；仍失败记 `阻塞`。
+- **`unauthorized`**：登录态失效。脚本会停下（退出码 3，`aborted.reason = auth_unauthorized`），状态 `failed`；让用户刷新页面重新登录。
+- **扩展未连接**：脚本会停下（`aborted.reason = extension_not_connected` 或 `bridge_unreachable`）；让用户打开配置页并确认扩展图标状态。
+- **页面机器人 id 与 `run.robot_id` 不一致**：脚本预检时停下（`aborted.reason = robot_mismatch`），避免测错机器人。
+- **采集失败或超时**：脚本先 `clean` 再整条重试一次；仍失败记 `阻塞`。
 - **采集只有沉默提醒**：按未回复处理，重试一次；仍只有提醒记 `阻塞`。
-- **judge 输出无法解析**：重发一次；仍失败中止运行，记 `failed`，不要把所有用例判失败。
-- **用户中断**：`run.json` 已按轮落盘，下次可续跑。
+- **桥接只回了一句错误**：某一轮发送 / 轮询失败或超时时，桥接会丢掉逐轮明细，只返回一句错误。脚本照样按采集失败处理（清理后整条重试一次，仍失败记 `阻塞`），但 `note` 里写不出是哪一轮、什么状态。
+- **judge 输出无法解析**：只重发那一块；仍失败中止运行，记 `failed`，不要把所有用例判失败。
+- **用户中断**：`run.json` 已按条落盘，下次可续跑。
 
 ## 不要做的事
 
 - 不要跳过第 1 步的表单直接开跑；不要用旧配置、默认值或自己的推测替用户填表。
 - 不要用 UI 自动化、SIP 或测试页面点击；只走 `huru_test`。
+- 不要自己逐条调用 `huru_test` 跑用例；交给 `run-cases.mjs`，你只负责分块派发、写回和通知。
 - 不要并行跑多个用例；平台只有一个文本测试会话。
 - 不要在评测过程中修改机器人配置。
 - 不要把承接语、沉默提醒、开场白算进主判定。

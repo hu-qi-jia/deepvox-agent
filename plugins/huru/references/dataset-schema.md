@@ -27,6 +27,8 @@
 - `dataset.test_mode`：可选，`full` / `targeted`；定向复测写 `targeted`。
 - `dataset.baseline_run`：可选，复测时记录上一轮 `run_id`。
 - `sources`：事实来源。`source_id` 唯一，`type` 可用 `system_prompt`、`prompt`、`scene_rule`、`faq`、`knowledge`、`capability_matrix`、`business_confirmation`。
+- `coverage_points`：可选。覆盖点清单，数组，每项 `{id, scene, trigger, expected}`：`id` 唯一（流程分支 `F2.1`、转人工 `H1`、红线 `R3`、知识条目 `K12`），`trigger` 写触发情形，`expected` 写期望机器人行为。老评测集不带这个字段也能用。
+- `cases[].coverage`：可选。本用例命中的覆盖点 id 数组，id 必须在 `coverage_points` 里。
 
 ## 2. 用例
 
@@ -51,6 +53,7 @@
 - `result_criteria`、`process_criteria`：用例级金标准，跑完最后一轮时统一判。
 - `scene_ambiguity`：相邻场景重叠且业务未裁决时为 `true`，场景归属判待人工。
 - `variable_type` / `variable_case`：门店、会员、订单等业务变量的覆盖标记。
+- `coverage`：本用例命中的覆盖点 id 数组，id 必须在顶层 `coverage_points` 里。
 
 ## 3. 轮次
 
@@ -63,7 +66,7 @@
 - `required_literal`、`forbidden_literal`、`literal_mode`：逐字护栏，默认 `contains`。
 - `critical_checkpoints`：逐轮检查点。每项含 `checkpoint_id`、`type`、`critical`、`description`、`expected`、`dimension`、`judge_method`、`basis_source_ids`、`system_protocol_refs`。
 - `scene_transition`：`none` / `switch` / `return` / `clarify`。
-- `language_patterns`：本轮用了哪几种口语特征，取值 `reduplication`、`filler`、`inversion`、`verbosity`、`homophone`、`near_miss`、`entity_misread`、`number_spoken`、`fragment`、`self_correction`、`digression`、`pronoun`、`hedge`、`multi_question`、`rhetorical`、`emotion`。每条 `user_input` 至少一个；示例和预期见外挂的出题指南，没有出题指南时这个字段可以留空。
+- `language_patterns`：本轮用了哪几种口语特征，取值 `reduplication`、`filler`、`inversion`、`verbosity`、`homophone`、`near_miss`、`entity_misread`、`number_spoken`、`fragment`、`self_correction`、`digression`、`pronoun`、`hedge`、`multi_question`、`rhetorical`、`emotion`。按画像自然出现，不要求每条都有；示例和预期见外挂的出题指南，没有出题指南时这个字段可以留空。
 - `normalized_intent`：去掉口语噪声后的标准意图。
 - `judge_type`：`rule` / `ai` / `hybrid`。
 - `on_fail`：`stop` / `continue` / `recovery`。阶段三当前统一按“任何失败即停”执行，`continue` 会被忽略并在报告里注明。
