@@ -44,6 +44,9 @@
   // 内容脚本长驻页面，它主动连后台端口；后台被回收后这里会重连，不依赖页面刷新。
   const mcpTools = PromptMcpTools.createMcpTools({ doc: document, fieldIo });
 
+  // 预热机器人名称缓存：弹窗查状态时能直接显示名称，不用先闪一下机器人 ID。
+  mcpTools.call('status', { light: true }).catch(() => {});
+
   function connectMcp() {
     if (typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.connect !== 'function') return;
     let port = null;

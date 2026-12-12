@@ -82,10 +82,6 @@ function buildDocument() {
   note.hidden = true;
   const release = add('DIV', 'release');
   release.hidden = true;
-  const releaseStatus = add('SPAN', 'release-status');
-  releaseStatus.hidden = true;
-  add('SPAN', 'release-status-dot');
-  add('SPAN', 'release-status-text');
   const releaseNote = add('P', 'release-note');
   releaseNote.hidden = true;
   add('UL', 'version-list');
@@ -139,7 +135,7 @@ const flush = async () => {
 };
 const byId = (id) => doc.getElementById(id);
 
-const CONNECTED_PAGE = { connected: true, page: { url: 'https://b.163.com/deepvox/agentbot?id=10312', robotId: '10312', scene: '全局配置' } };
+const CONNECTED_PAGE = { connected: true, page: { url: 'https://b.163.com/deepvox/agentbot?id=10312', robotId: '10312', robotName: '九阳售后客服', scene: '全局配置' } };
 // 固定成「今天 00:01 / 昨天 12:00 / 三天前 09:05」，时间文案不随跑测试的时刻变。
 const at = (daysAgo, hours, minutes) => {
   const date = new Date();
@@ -257,13 +253,8 @@ test('机器人概览：配置页连上时读一次，渲染指标和版本卡�
   assert.equal(byId('summary-strip').hidden, false);
   assert.equal(byId('sum-scenes').textContent, '2');
   assert.equal(byId('sum-enabled').textContent, '1');
+  assert.equal(byId('mcp-page').textContent, '九阳售后客服', '状态行只显示机器人名称');
   assert.equal(byId('release').hidden, false);
-
-  // 机器人状态：有更新（草稿有改动还没发布）。
-  assert.equal(byId('release-status').hidden, false);
-  assert.equal(byId('release-status-text').textContent, '有更新');
-  assert.equal(byId('release-status-dot').className, 'dot is-warn');
-  assert.match(byId('release-status').title, /草稿有改动/);
 
   // 发布记录卡片：V 号 + 版本名、发布时间、描述；没有描述不占行，不显示发布人。
   const rows = byId('version-list').children;
@@ -296,8 +287,6 @@ test('机器人概览：30 秒内不重读，换了机器人才重读', async ()
   await flush();
   assert.equal(runtime.overviewCalls, 2, '换了机器人要重读');
   assert.equal(byId('sum-scenes').textContent, '1');
-  assert.equal(byId('release-status-text').textContent, '就绪');
-  assert.equal(byId('release-status-dot').className, 'dot is-ok');
   assert.equal(byId('release-note').hidden, false);
   assert.equal(byId('release-note').textContent, '暂无版本历史。');
   assert.equal(byId('version-list').children.length, 0);
@@ -314,7 +303,6 @@ test('机器人概览：版本信息读失败时只提示版本区，场景数�
   assert.equal(byId('summary-strip').hidden, false);
   assert.equal(byId('sum-scenes').textContent, '1');
   assert.equal(byId('release').hidden, false);
-  assert.equal(byId('release-status').hidden, true);
   assert.equal(byId('release-note').hidden, false);
   assert.equal(byId('release-note').textContent, '版本信息读取失败：HTTP 500');
 });

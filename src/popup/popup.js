@@ -39,9 +39,6 @@
     sumEnabled: $('sum-enabled'),
     overviewNote: $('overview-note'),
     release: $('release'),
-    releaseStatus: $('release-status'),
-    releaseStatusDot: $('release-status-dot'),
-    releaseStatusText: $('release-status-text'),
     releaseNote: $('release-note'),
     versionList: $('version-list'),
     status: $('save-status'),
@@ -328,7 +325,7 @@
     const page = state && state.page ? state.page : null;
     const onConfig = !!page && !!page.robotId;
     els.mcpPage.textContent = onConfig
-      ? `机器人 ${page.robotId}${page.scene ? ` · ${page.scene}` : ''}`
+      ? page.robotName || `机器人 ${page.robotId}`
       : page
         ? '已连接，但不是配置页'
         : '未连接';
@@ -370,26 +367,18 @@
 
   // ---- 机器人概览（只读） ----
 
-  // 机器人状态（robot/detail 的 status）：-1 未初始化、0 草稿、1 发布中、2 就绪、3 有更新。
-  const RELEASE_STATUS = {
-    '-1': { text: '未初始化', dot: '', tip: '机器人还没发布过' },
-    0: { text: '草稿', dot: '', tip: '草稿还没发布过' },
-    1: { text: '发布中', dot: '', tip: '正在发布' },
-    2: { text: '就绪', dot: ' is-ok', tip: '草稿和线上版本一致' },
-    3: { text: '有更新', dot: ' is-warn', tip: '草稿有改动，还没发布' },
-  };
-
-  function formatTime(value) {
+  /** 发布时间拆成「今天 / 昨天 / 月-日」+ 时分两段，渲染时按固定宽度排成对齐的一列。 */
+  function timeParts(value) {
     const date = new Date(value);
-    if (!value || Number.isNaN(date.getTime())) return '';
+    if (!value || Number.isNaN(date.getTime())) return null;
     const pad = (n) => String(n).padStart(2, '0');
     const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
     const now = new Date();
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
     const hm = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-    if (sameDay(date, now)) return `今天 ${hm}`;
-    if (sameDay(date, yesterday)) return `昨天 ${hm}`;
-    return `${date.getMonth() + 1}-${pad(date.getDate())} ${hm}`;
+    if (sameDay(date, now)) return { day: '今天', hm };
+    if (sameDay(date, yesterday)) return { day: '昨天', hm };
+    return { day: `${date.getMonth() + 1}-${pad(date.getDate())}`, hm };
   }
 
   function showOverviewNote(text) {
@@ -408,7 +397,14 @@
     const top = el('div', 'version-top');
     const no = item.versionNo === null || item.versionNo === undefined ? '' : `V${item.versionNo}`;
     top.appendChild(el('span', 'version-name', [no, item.versionName].filter(Boolean).join(' ')));
-    top.appendChild(el('span', 'version-time', formatTime(item.publishedAt)));
+    const time = el('span', 'version-time');
+    const parts = timeParts(item.publishedAt);
+    if (parts) {
+      time.appendChild(el('span', 'time-day', parts.day));
+      time.appendChild(document.createTextNode(' '));
+      time.appendChild(el('span', 'time-hm', parts.hm));
+    }
+    top.appendChild(time);
     row.appendChild(top);
     if (item.updateNote) row.appendChild(el('p', 'version-note', item.updateNote));
     return row;
@@ -417,15 +413,9 @@
   function renderRelease(release, error) {
     els.versionList.textContent = '';
     if (!release) {
-      els.releaseStatus.hidden = true;
       showReleaseNote(`版本信息读取失败：${error || '后台没有响应'}`);
       return;
     }
-    const status = RELEASE_STATUS[String(release.status)] || { text: '未知', dot: '', tip: '' };
-    els.releaseStatus.hidden = false;
-    els.releaseStatusDot.className = `dot${status.dot}`;
-    els.releaseStatusText.textContent = status.text;
-    els.releaseStatus.title = status.tip;
     const list = Array.isArray(release.list) ? release.list : [];
     if (!list.length) {
       showReleaseNote(release.historyDays > 0 ? '暂无版本历史。' : '暂无可展示的版本。');

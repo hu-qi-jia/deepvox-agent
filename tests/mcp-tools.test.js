@@ -2154,3 +2154,58 @@ test('publish：只填一项时，另一项用默认值', async () => {
   assert.match(other.versionName, / 发布$/);
   assert.deepEqual(other.usedDefaults, { versionName: true, updateNote: false });
 });
+
+test('status：带上页头显示的机器人名称（light 和完整模式都有）', async () => {
+  const nameNode = { children: [], textContent: '九阳售后客服', parentElement: null };
+  const idNode = { children: [], textContent: '机器人ID : 10303', parentElement: { previousElementSibling: nameNode } };
+  const doc = {
+    title: 'AgentBot',
+    location: { href: 'https://b.163.com/deepvox/agentbot?id=10303' },
+    getElementById: () => null,
+    querySelectorAll: (sel) => (sel === 'div' ? [nameNode, idNode] : []),
+  };
+  global.PromptMcpFields = mcpFields;
+  global.PromptKit = codec;
+  global.PromptVariableCatalog = variableCatalog;
+  global.PromptVariableCatalogClient = { createVariableCatalog: () => ({ list: async () => [] }) };
+  const tools = createMcpTools({
+    doc,
+    fieldIo: { read: async () => ({ ok: false }), write: async () => ({ ok: false }) },
+    fetchImpl: async () => ({ ok: true, json: async () => ({ data: [] }) }),
+  });
+  const light = await tools.call('status', { light: true });
+  assert.equal(light.robotName, '九阳售后客服');
+  const full = await tools.call('status', {});
+  assert.equal(full.robotName, '九阳售后客服');
+});
+
+test('status：页面读不到机器人名称时，问 robot/detail 并缓存', async () => {
+  const urls = [];
+  const fetchImpl = async (url) => {
+    urls.push(url);
+    if (url.indexOf('robot/detail') >= 0) return { ok: true, json: async () => ({ code: 0, data: { robotName: '九阳_V01', status: 2 } }) };
+    return { ok: true, json: async () => ({ data: [] }) };
+  };
+  const doc = {
+    title: 'AgentBot',
+    location: { href: 'https://b.163.com/deepvox/agentbot?id=10312' },
+    getElementById: () => null,
+    querySelectorAll: () => [],
+  };
+  global.PromptMcpFields = mcpFields;
+  global.PromptKit = codec;
+  global.PromptVariableCatalog = variableCatalog;
+  global.PromptVariableCatalogClient = { createVariableCatalog: () => ({ list: async () => [] }) };
+  const tools = createMcpTools({
+    doc,
+    fieldIo: { read: async () => ({ ok: false }), write: async () => ({ ok: false }) },
+    fetchImpl,
+  });
+  const first = await tools.call('status', { light: true });
+  assert.equal(first.robotName, '九阳_V01', '第一次调用就等名称，不用等下一轮轮询');
+  const second = await tools.call('status', { light: true });
+  assert.equal(second.robotName, '九阳_V01');
+  const calls = urls.filter((url) => url.indexOf('robot/detail') >= 0);
+  assert.equal(calls.length, 1, '同一个机器人只问一次');
+  assert.match(calls[0], /robot\/detail\?id=10312/);
+});

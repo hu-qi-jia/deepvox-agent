@@ -25,6 +25,7 @@
   const SCENE_ENABLED_API = '/api/deepvox/console/v3/agent/config/scene/enabled/update';
   // 发布相关（只读）：机器人状态和版本历史。发布接口是 robot/release，写入前要单独确认。
   const ROBOT_DETAIL_API = '/api/deepvox/console/robot/detail';
+  const ROBOT_LIST_API = '/api/deepvox/console/robot/list';
   const RELEASE_HISTORY_API = '/api/deepvox/console/v3/agent/config/history';
   const RELEASE_API = '/api/deepvox/console/robot/release';
   const VARIABLE_PAGE_API = '/api/deepvox/console/variable/page';
@@ -77,6 +78,75 @@
         if (text) return text;
       }
       return '';
+    }
+
+    // 机器人名称缓存：同一个机器人只问一次；没拿到时 10 秒后允许重试。
+    let robotNameCache = { id: '', name: '', at: 0 };
+    let robotNameTask = { id: '', promise: null };
+
+    /** 有的页面（如机器人列表）会显示「机器人ID : …」，它上面一行就是名称；配置页通常没有。 */
+    function robotNameFromDoc() {
+      if (typeof doc.querySelectorAll !== 'function') return '';
+      const nodes = doc.querySelectorAll('div');
+      for (let i = 0; i < nodes.length; i += 1) {
+        const node = nodes[i];
+        if (node.children && node.children.length) continue;
+        if (!/^机器人\s*ID\s*[:：]/.test(String(node.textContent || '').trim())) continue;
+        const label = node.parentElement && node.parentElement.previousElementSibling;
+        return label ? String(label.textContent || '').trim() : '';
+      }
+      return '';
+    }
+
+    /** 后台问一次机器人名称：先问详情；详情里没有，再从机器人列表里按 id 找。结果写进缓存。 */
+    function startRobotNameTask(id) {
+      if (robotNameTask.id === id && robotNameTask.promise) return robotNameTask.promise;
+      const fromDetail = () =>
+        apiFetch(apiUrl(ROBOT_DETAIL_API, { id }), { timeoutMs: 8000 }).then((detail) =>
+          String((detail && (detail.robotName || detail.name || detail.robot_name)) || '').trim(),
+        );
+      const fromList = () =>
+        apiFetch(ROBOT_LIST_API, { timeoutMs: 8000 }).then((data) => {
+          const list = Array.isArray(data) ? data : data && Array.isArray(data.list) ? data.list : [];
+          const found = list.find((item) => item && String(item.id || item.robotId || item.robotNum || '') === id);
+          return String((found && (found.robotName || found.name)) || '').trim();
+        });
+      const promise = fromDetail()
+        .catch(() => '')
+        .then((name) => (name ? name : fromList().catch(() => '')))
+        .then((name) => {
+          robotNameCache = { id, name: String(name || ''), at: Date.now() };
+          return robotNameCache.name;
+        });
+      robotNameTask = { id, promise };
+      return promise;
+    }
+
+    /** 同步取名称：有缓存就用；没有就后台问，本次返回空。 */
+    function robotName() {
+      const id = robotId();
+      const now = Date.now();
+      if (robotNameCache.id === id && (robotNameCache.name || now - robotNameCache.at < 10000)) {
+        return robotNameCache.name;
+      }
+      const fromDoc = robotNameFromDoc();
+      if (fromDoc) {
+        robotNameCache = { id, name: fromDoc, at: now };
+        return fromDoc;
+      }
+      if (id && fetchImpl) startRobotNameTask(id);
+      return robotNameCache.id === id ? robotNameCache.name : '';
+    }
+
+    /** 等名称：最多等 ms 毫秒，拿到就返回；等不到返回缓存里的值（可能是空）。 */
+    async function awaitRobotName(ms) {
+      const current = robotName();
+      if (current) return current;
+      const id = robotId();
+      if (!id || !fetchImpl) return '';
+      const task = startRobotNameTask(id);
+      await Promise.race([task.catch(() => ''), new Promise((resolve) => setTimeout(resolve, ms))]);
+      return robotNameCache.id === id ? robotNameCache.name : '';
     }
 
     async function listScenes(id) {
@@ -1720,6 +1790,7 @@
         const name = sceneName();
         info = {
           robotId: robotId(),
+          robotName: await awaitRobotName(500),
           sceneName: name,
           sceneId: null,
           scenes: [],
@@ -1727,6 +1798,7 @@
         };
       } else {
         info = await sceneInfo();
+        info.robotName = await awaitRobotName(500);
       }
       const target = activeTarget();
       const fields = PromptMcpFields.tableFor(target).map((field) => {

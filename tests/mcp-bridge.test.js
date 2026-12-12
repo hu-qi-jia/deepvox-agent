@@ -169,6 +169,7 @@ test('配置页查连接状态：后台状态 + 页面当前所在位置', async
     id: port.__sent[0].id,
     ok: true,
     robotId: '10312',
+    robotName: '九阳售后客服',
     sceneName: '其他问题',
     page: { url: 'https://b.163.com/deepvox/agentbot?id=10312', title: 'AgentBot' },
   });
@@ -176,7 +177,7 @@ test('配置页查连接状态：后台状态 + 页面当前所在位置', async
 
   assert.equal(answered.connected, true);
   assert.equal(answered.tabs, 1);
-  assert.deepEqual(answered.page, { url: 'https://b.163.com/deepvox/agentbot?id=10312', robotId: '10312', scene: '其他问题' });
+  assert.deepEqual(answered.page, { url: 'https://b.163.com/deepvox/agentbot?id=10312', robotId: '10312', robotName: '九阳售后客服', scene: '其他问题' });
 });
 
 test('配置页查连接状态：页面跳到了机器人列表页时，如实报告它不在配置页', async () => {
@@ -195,7 +196,7 @@ test('配置页查连接状态：页面跳到了机器人列表页时，如实�
   await tick();
 
   assert.equal(answered.connected, true, '本地服务那一段还是通的');
-  assert.deepEqual(answered.page, { url: 'https://b.163.com/deepvox/robotsList', robotId: '', scene: '' });
+  assert.deepEqual(answered.page, { url: 'https://b.163.com/deepvox/robotsList', robotId: '', robotName: '', scene: '' });
 });
 
 test('配置页查连接状态：没有页面或页面不回话时，page 为空', async () => {

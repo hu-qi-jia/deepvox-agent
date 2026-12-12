@@ -309,6 +309,7 @@
         page: {
           url: (result.page && result.page.url) || '',
           robotId: result.robotId || '',
+          robotName: result.robotName || '',
           scene: result.sceneName || '',
         },
       };
