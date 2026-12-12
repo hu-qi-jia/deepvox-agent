@@ -58,6 +58,8 @@ function buildDocument() {
   add('BUTTON', 'model-test');
   add('BUTTON', 'model-clear');
   add('P', 'model-status');
+  add('SPAN', 'model-status-dot');
+  add('SPAN', 'model-status-text');
   add('SPAN', 'mcp-state');
   add('SPAN', 'mcp-state-dot');
   add('SPAN', 'mcp-page');
@@ -73,7 +75,10 @@ function buildDocument() {
   add('SECTION', 'panel-overview');
   const panelSettings = add('SECTION', 'panel-settings');
   panelSettings.hidden = true;
-  add('SPAN', 'overview-sum');
+  add('DIV', 'summary-strip');
+  add('DIV', 'sum-scenes');
+  add('DIV', 'sum-enabled');
+  add('DIV', 'sum-incomplete');
   const note = add('P', 'overview-note');
   note.hidden = true;
   add('UL', 'scene-list');
@@ -223,6 +228,7 @@ test('连接状态分两行：本地服务和配置页，带状态点', async ()
   assert.equal(byId('mcp-page').className, 'status-value is-bad');
   assert.equal(byId('mcp-page-dot').className, 'dot is-bad');
   assert.equal(byId('overview-note').textContent, '打开机器人配置页后显示场景概况。');
+  assert.equal(byId('summary-strip').hidden, true, '没有配置页时不显示指标');
   assert.equal(runtime.overviewCalls, 0, '没有配置页时不读概览');
 });
 
@@ -252,7 +258,7 @@ test('分栏：点「设置」切换面板，方向键也能切', async () => {
   assert.equal(tabOverview.getAttribute('aria-selected'), 'true');
 });
 
-test('机器人概览：配置页连上时读一次并渲染场景行', async () => {
+test('机器人概览：配置页连上时读一次，渲染指标和场景卡片', async () => {
   await ready;
   runtime.handler = (message) => (message.type === 'promptKit/overview' ? { ok: true, robotId: '10312', scenes: SCENES } : CONNECTED_PAGE);
 
@@ -261,14 +267,41 @@ test('机器人概览：配置页连上时读一次并渲染场景行', async ()
 
   assert.equal(runtime.overviewCalls, 1);
   assert.equal(byId('overview-note').hidden, true);
-  assert.equal(byId('overview-sum').textContent, '3 个场景 · 2 个启用 · 1 个未完成');
+  assert.equal(byId('summary-strip').hidden, false);
+  assert.equal(byId('sum-scenes').textContent, '3');
+  assert.equal(byId('sum-enabled').textContent, '2');
+  assert.equal(byId('sum-incomplete').textContent, '1');
+
   const rows = byId('scene-list').children;
-  assert.deepEqual(rows.map((row) => row.children[1].textContent), ['故障报修问答', '未完成的场景', '停用的场景']);
-  assert.deepEqual(rows.map((row) => row.children[0].className), ['dot is-ok', 'dot is-warn', 'dot']);
-  assert.equal(rows[0].children[3].textContent, '流程 3986/4000 · 知识 19982/20000');
-  assert.match(rows[0].children[2].textContent, /^今天 \d{2}:\d{2}$/);
-  assert.match(rows[1].children[2].textContent, /^昨天 \d{2}:\d{2}$/);
-  assert.match(rows[2].children[2].textContent, /^\d{1,2}-\d{2} \d{2}:\d{2}$/);
+  assert.equal(rows.length, 3);
+  const tops = rows.map((row) => row.children[0]);
+  assert.deepEqual(tops.map((top) => top.children[1].textContent), ['故障报修问答', '未完成的场景', '停用的场景']);
+  assert.deepEqual(tops.map((top) => top.children[0].className), ['dot is-ok', 'dot is-warn', 'dot']);
+
+  // 卡片第一行：状态点、名称、「N 项未填」、时间；异常场景多一个标签。
+  assert.deepEqual(tops[0].children.map((node) => node.className), ['dot is-ok', 'scene-name', 'scene-unfilled', 'scene-time']);
+  assert.equal(tops[0].children[2].textContent, '2 项未填');
+  assert.match(tops[0].children[3].textContent, /^今天 \d{2}:\d{2}$/);
+  assert.deepEqual(tops[1].children.map((node) => node.className), ['dot is-warn', 'scene-name', 'scene-tag', 'scene-unfilled', 'scene-time']);
+  assert.equal(tops[1].children[2].textContent, '未完成');
+  assert.match(tops[1].children[4].textContent, /^昨天 \d{2}:\d{2}$/);
+  assert.deepEqual(tops[2].children.map((node) => node.className), ['dot', 'scene-name', 'scene-tag is-off', 'scene-time']);
+  assert.equal(tops[2].children[2].textContent, '已停用');
+  assert.match(tops[2].children[3].textContent, /^\d{1,2}-\d{2} \d{2}:\d{2}$/);
+
+  // 卡片下面两行：流程和知识的字数进度；用量 95% 以上变黄。
+  const stats = rows[0].children.slice(1).map((stat) => ({
+    text: stat.textContent,
+    width: stat.children[1].children[0].style.width,
+    near: stat.children[1].children[0].classList.contains('is-near'),
+  }));
+  assert.deepEqual(stats, [
+    { text: '流程3986/4000', width: '99.7%', near: true },
+    { text: '知识19982/20000', width: '99.9%', near: true },
+  ]);
+  assert.equal(rows[1].children[2].children[1].children[0].style.width, '0.0%');
+  assert.equal(rows[1].children[2].children[1].children[0].classList.contains('is-near'), false);
+
   assert.match(rows[0].title, /配置完整/);
   assert.match(rows[0].title, /空字段：对话原则、情绪安抚/);
   assert.match(rows[0].title, /版本 56/);
@@ -293,9 +326,11 @@ test('机器人概览：30 秒内不重读，换了机器人才重读', async ()
   await poll();
   await flush();
   assert.equal(runtime.overviewCalls, 2, '换了机器人要重读');
-  assert.equal(byId('overview-sum').textContent, '1 个场景 · 1 个读取失败');
-  assert.equal(byId('scene-list').children[0].children[3].textContent, '读取失败');
-  assert.match(byId('scene-list').children[0].title, /读取失败：HTTP 500/);
+  assert.equal(byId('sum-scenes').textContent, '1');
+  assert.equal(byId('sum-incomplete').textContent, '1', '读不到详情的场景也算待完善');
+  const failedRow = byId('scene-list').children[0];
+  assert.equal(failedRow.children[1].textContent, '读取失败');
+  assert.match(failedRow.title, /读取失败：HTTP 500/);
 });
 
 test('机器人概览：读取失败时显示原因', async () => {
@@ -306,5 +341,6 @@ test('机器人概览：读取失败时显示原因', async () => {
   await flush();
   assert.equal(byId('overview-note').hidden, false);
   assert.equal(byId('overview-note').textContent, '读取失败：场景列表读取失败：HTTP 500');
+  assert.equal(byId('summary-strip').hidden, true, '读取失败时不显示旧指标');
   assert.equal(byId('scene-list').children.length, 0);
 });

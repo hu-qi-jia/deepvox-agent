@@ -32,12 +32,18 @@
     </div>
 
     <section class="tab-panel" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
-      <div class="overview-head">
-        <h2 class="group-title">机器人概览</h2>
-        <span id="overview-sum" class="overview-sum"></span>
+      <div class="overview">
+        <div class="overview-head">
+          <h2 class="group-title">机器人概览</h2>
+        </div>
+        <div id="summary-strip" class="summary-strip" hidden>
+          <div class="summary-cell"><div id="sum-scenes" class="summary-num">0</div><div class="summary-label">场景</div></div>
+          <div class="summary-cell"><div id="sum-enabled" class="summary-num">0</div><div class="summary-label">已启用</div></div>
+          <div class="summary-cell"><div id="sum-incomplete" class="summary-num">0</div><div class="summary-label">待完善</div></div>
+        </div>
+        <p id="overview-note" class="overview-empty">正在读取…</p>
+        <ul id="scene-list" class="scene-list"></ul>
       </div>
-      <p id="overview-note" class="overview-empty">正在读取…</p>
-      <ul id="scene-list" class="scene-list"></ul>
     </section>
 
     <section class="tab-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
@@ -82,7 +88,7 @@
             <button id="model-clear" class="text-btn is-plain" type="button">清除</button>
           </div>
         </div>
-        <p id="model-status" class="model-status" role="status" hidden></p>
+        <p id="model-status" class="model-status" role="status" hidden><span id="model-status-dot" class="dot"></span><span id="model-status-text"></span></p>
       </section>
     </section>
   </main>

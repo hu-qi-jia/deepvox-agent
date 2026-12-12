@@ -27,12 +27,17 @@
     modelTest: $('model-test'),
     modelClear: $('model-clear'),
     modelStatus: $('model-status'),
+    modelStatusDot: $('model-status-dot'),
+    modelStatusText: $('model-status-text'),
     mcpState: $('mcp-state'),
     mcpStateDot: $('mcp-state-dot'),
     mcpPage: $('mcp-page'),
     mcpPageDot: $('mcp-page-dot'),
     tabs: [$('tab-overview'), $('tab-settings')],
-    overviewSum: $('overview-sum'),
+    summaryStrip: $('summary-strip'),
+    sumScenes: $('sum-scenes'),
+    sumEnabled: $('sum-enabled'),
+    sumIncomplete: $('sum-incomplete'),
     overviewNote: $('overview-note'),
     sceneList: $('scene-list'),
     status: $('save-status'),
@@ -206,8 +211,9 @@
   /** kind: 'ok' | 'bad' | 'warn'，不传就是中性的说明。 */
   function showModelStatus(text, kind) {
     els.modelStatus.hidden = false;
-    els.modelStatus.textContent = text;
     els.modelStatus.className = `model-status${kind ? ` is-${kind}` : ''}`;
+    els.modelStatusDot.className = `dot${kind ? ` is-${kind}` : ''}`;
+    els.modelStatusText.textContent = text;
   }
 
   async function requestOrigin(origin) {
@@ -377,42 +383,66 @@
     els.overviewNote.hidden = !text;
   }
 
+  /** 一行字数进度：标签 + 进度条 + 已用 / 上限。用量到 95% 以上时进度条变黄。 */
+  function statRow(label, stat) {
+    const row = el('div', 'scene-stat');
+    const count = stat && Number.isFinite(stat.count) ? stat.count : 0;
+    const max = stat && Number.isFinite(stat.max) ? stat.max : 0;
+    const ratio = max ? Math.min(100, (count / max) * 100) : 0;
+    const bar = el('span', 'stat-bar');
+    const fill = el('span', `stat-fill${ratio >= 95 ? ' is-near' : ''}`);
+    fill.style.width = `${ratio.toFixed(1)}%`;
+    bar.appendChild(fill);
+    row.appendChild(el('span', 'stat-label', label));
+    row.appendChild(bar);
+    row.appendChild(el('span', 'stat-num', `${count}/${max}`));
+    return row;
+  }
+
+  /** 场景卡片：状态点、名称、异常标签、未填项数、更新时间；下面两行是流程和知识的字数进度。 */
+  function sceneCard(scene) {
+    const row = el('li', 'scene-row');
+    const top = el('div', 'scene-top');
+    const tips = [];
+    let dot = '';
+    if (scene.error) {
+      dot = ' is-warn';
+      tips.push(`读取失败：${scene.error}`);
+    } else {
+      dot = !scene.enabled ? '' : scene.complete ? ' is-ok' : ' is-warn';
+      tips.push(scene.enabled ? '已启用' : '已停用');
+      tips.push(scene.complete ? '配置完整' : `未完成：${scene.reasons.join('、') || '（接口没给原因）'}`);
+      if (scene.empty.length) tips.push(`空字段：${scene.empty.join('、')}`);
+      tips.push(`版本 ${scene.rowVersion}`);
+    }
+    top.appendChild(el('span', `dot${dot}`));
+    top.appendChild(el('span', 'scene-name', scene.name));
+    if (!scene.error && !(scene.complete && scene.enabled)) {
+      top.appendChild(el('span', scene.enabled ? 'scene-tag' : 'scene-tag is-off', scene.enabled ? '未完成' : '已停用'));
+    }
+    if (!scene.error && scene.empty.length) top.appendChild(el('span', 'scene-unfilled', `${scene.empty.length} 项未填`));
+    top.appendChild(el('span', 'scene-time', scene.updated ? formatTime(scene.updated) : ''));
+    row.appendChild(top);
+    if (scene.error) row.appendChild(el('div', 'scene-stat', '读取失败'));
+    else {
+      row.appendChild(statRow('流程', scene.flow));
+      row.appendChild(statRow('知识', scene.knowledge));
+    }
+    row.title = tips.join('\n');
+    return row;
+  }
+
   function renderOverview(scenes) {
     els.sceneList.textContent = '';
     const failed = scenes.filter((scene) => scene.error).length;
     const enabled = scenes.filter((scene) => scene.enabled).length;
     const incomplete = scenes.filter((scene) => !scene.error && scene.enabled && !scene.complete).length;
-    const parts = [`${scenes.length} 个场景`];
-    if (enabled !== scenes.length) parts.push(`${enabled} 个启用`);
-    if (incomplete) parts.push(`${incomplete} 个未完成`);
-    else if (failed) parts.push(`${failed} 个读取失败`);
-    else parts.push('全部完整');
-    els.overviewSum.textContent = parts.join(' · ');
-
-    for (const scene of scenes) {
-      const row = el('li', 'scene-row');
-      const tips = [];
-      let dot = '';
-      let meta = '';
-      if (scene.error) {
-        dot = ' is-warn';
-        meta = '读取失败';
-        tips.push(`读取失败：${scene.error}`);
-      } else {
-        dot = !scene.enabled ? '' : scene.complete ? ' is-ok' : ' is-warn';
-        meta = `流程 ${scene.flow.count}/${scene.flow.max} · 知识 ${scene.knowledge.count}/${scene.knowledge.max}`;
-        tips.push(scene.enabled ? '已启用' : '已停用');
-        tips.push(scene.complete ? '配置完整' : `未完成：${scene.reasons.join('、') || '（接口没给原因）'}`);
-        if (scene.empty.length) tips.push(`空字段：${scene.empty.join('、')}`);
-        tips.push(`版本 ${scene.rowVersion}`);
-      }
-      row.appendChild(el('span', `dot${dot}`));
-      row.appendChild(el('span', 'scene-name', scene.name));
-      row.appendChild(el('span', 'scene-time', scene.updated ? formatTime(scene.updated) : ''));
-      row.appendChild(el('span', 'scene-meta', meta));
-      row.title = tips.join('\n');
-      els.sceneList.appendChild(row);
-    }
+    els.sumScenes.textContent = String(scenes.length);
+    els.sumEnabled.textContent = String(enabled);
+    // 读不到详情的场景也算「待完善」：不知道它缺什么。
+    els.sumIncomplete.textContent = String(incomplete + failed);
+    els.summaryStrip.hidden = false;
+    for (const scene of scenes) els.sceneList.appendChild(sceneCard(scene));
   }
 
   /** force 为 false 时，缓存没过期就不重读。 */
@@ -421,7 +451,7 @@
     const key = page && page.robotId ? page.robotId : '';
     if (!key) {
       overviewCache = null;
-      els.overviewSum.textContent = '';
+      els.summaryStrip.hidden = true;
       els.sceneList.textContent = '';
       showOverviewNote('打开机器人配置页后显示场景概况。');
       return;
@@ -432,7 +462,7 @@
     overviewLoading = true;
     // 换了机器人：旧机器人的场景先清掉，免得读取期间或失败后还显示着。
     if (!overviewCache || overviewCache.key !== key) {
-      els.overviewSum.textContent = '';
+      els.summaryStrip.hidden = true;
       els.sceneList.textContent = '';
     }
     showOverviewNote('正在读取…');
@@ -445,7 +475,7 @@
     overviewLoading = false;
     if (!result || result.ok !== true) {
       overviewCache = null;
-      els.overviewSum.textContent = '';
+      els.summaryStrip.hidden = true;
       els.sceneList.textContent = '';
       showOverviewNote(`读取失败：${(result && result.error) || '后台没有响应'}`);
       return;

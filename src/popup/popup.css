@@ -60,8 +60,8 @@
 body {
   margin: 0;
   width: 340px;
-  /* 高度固定：切换分栏、连接状态变化时弹窗不跳动 */
-  height: 560px;
+  /* 高度固定：切换分栏、连接状态变化时弹窗不跳动。取设置栏带一行状态提示时的高度 */
+  height: 580px;
   background: var(--surface);
   color: var(--text);
   font: 13px/1.45 var(--font);
@@ -364,15 +364,36 @@ h1 {
   padding: 8px 0 2px;
 }
 
+/* 设置栏：分组标题 13px，字段标签 11px 放在输入框上方 */
+#panel-settings .group-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.row-stack .row-label {
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+/* 三个按钮统一：等宽、30px、都有边框 */
 .row-actions .text-btn {
   flex: 1;
+  height: 30px;
   padding: 0;
+  border-color: var(--border-2);
 }
 
 .row-actions .text-btn.is-plain {
-  flex: none;
-  margin-left: auto;
-  padding: 0 10px;
+  flex: 1;
+  margin-left: 0;
+  padding: 0;
+  color: var(--text);
+}
+
+.row-actions .text-btn.is-plain:hover {
+  color: var(--red);
+  background: var(--red-tint);
 }
 
 .field-input {
@@ -450,13 +471,20 @@ h1 {
 }
 
 .model-status {
-  padding: 8px 10px;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 7px 10px;
   border: none;
   border-radius: 6px;
   font-size: 12px;
   line-height: 17px;
   color: var(--text);
   background: var(--raised);
+}
+
+.model-status .dot {
+  margin-top: 6px;
 }
 
 .model-status[hidden] {
@@ -593,72 +621,48 @@ h1 {
   display: none;
 }
 
-/* 机器人概览 */
-.overview-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 4px;
+/* 机器人概览：标题和三个指标固定，场景多时只有列表滚动 */
+#panel-overview {
+  overflow: hidden;
 }
 
-.overview-sum {
-  font-size: 11px;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-
-.scene-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.overview {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-.scene-list:empty {
+.overview-head {
+  margin-bottom: 4px;
+}
+
+.summary-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.summary-strip[hidden] {
   display: none;
 }
 
-.scene-row {
-  display: grid;
-  grid-template-columns: 6px minmax(0, 1fr) auto;
-  column-gap: 8px;
-  row-gap: 1px;
-  align-items: center;
-  padding: 6px 0;
+.summary-cell {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--raised);
 }
 
-.scene-row + .scene-row {
-  border-top: 1px solid var(--border);
+.summary-num {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.25;
 }
 
-.scene-row .dot {
-  grid-row: 1 / span 2;
-  align-self: start;
-  margin-top: 6px;
-}
-
-.scene-name {
-  font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.scene-time {
+.summary-label {
   font-size: 11px;
   color: var(--text-3);
-  white-space: nowrap;
-}
-
-.scene-meta {
-  grid-column: 2 / span 2;
-  font-size: 11px;
-  color: var(--text-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .overview-empty {
@@ -670,6 +674,120 @@ h1 {
 
 .overview-empty[hidden] {
   display: none;
+}
+
+.scene-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scene-list:empty {
+  display: none;
+}
+
+/* 场景卡片：和指标卡同一种灰底圆角卡片 */
+.scene-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--raised);
+}
+
+.scene-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.scene-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene-time {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.scene-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--amber);
+  background: var(--amber-tint);
+}
+
+.scene-tag.is-off {
+  color: var(--text-2);
+  background: var(--surface);
+}
+
+.scene-unfilled {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.scene-stat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 16px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.stat-label {
+  flex: none;
+  width: 26px;
+}
+
+.stat-bar {
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.stat-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--text-2);
+}
+
+.stat-fill.is-near {
+  background: var(--amber);
+}
+
+.stat-num {
+  flex: none;
+  min-width: 74px;
+  text-align: right;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (prefers-reduced-motion: reduce) {
