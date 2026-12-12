@@ -600,39 +600,86 @@ test('run-cases 第 r 轮新开会话重放 1..r，只发原话，映射后逐�
   assert.equal(round.round, 2);
   assert.equal(round.finished_at, undefined);
   const first = round.cases.find((item) => item.case_id === 'CASE-001');
-  assert.equal(first.status, '通过');
+  assert.equal(first.status, '待判', '脚本只采集，不判分');
+  assert.equal(first.judged_by, undefined);
+  assert.equal(first.replay_divergence, null);
   assert.deepEqual(first.turns.map((turn) => turn.turn_id), ['CASE-001-T1', 'CASE-001-T2']);
   const current = first.turns[1];
   assert.equal(current.record_id, 99);
   assert.equal(current.call_id, 'DEEPVOX_test');
   assert.equal(current.status, 'replied');
-  assert.equal(current.judgement.main, '通过');
-  assert.equal(current.ack.level, '无独立承接语');
+  assert.equal(current.judgement, undefined, '判定由子代理写回');
+  assert.equal(current.ack, undefined, '承接语也由子代理给');
+  assert.deepEqual(current.mechanical.scene, { expected: '故障报修问答', actual: '故障报修问答', note: '' });
+  assert.deepEqual(current.mechanical.issues, []);
   const bot = current.messages.find((message) => message.speaker === 'BOT');
   assert.deepEqual([bot.scene, bot.message_type, bot.thinking_ms, bot.reply_part_role], ['故障报修问答', '正式回复', 1200, 'FIRST']);
   assert.ok(current.messages.some((message) => message.speaker === 'USER' && message.context === '家用的滚筒'));
-  assert.deepEqual(summary.needs_semantic.map((item) => [item.case_id, item.turn_id]), [['CASE-004', 'CASE-004-T2']]);
-  assert.deepEqual(summary.auto_judged.map((item) => item.case_id), ['CASE-001']);
+  assert.deepEqual(summary.needs_semantic.map((item) => [item.case_id, item.turn_id]), [['CASE-001', 'CASE-001-T2'], ['CASE-004', 'CASE-004-T2']]);
+  assert.deepEqual(summary.already_judged, []);
+  assert.deepEqual(summary.eliminated, []);
 });
 
-test('run-cases 机械判定：禁词失败、语义点待判，上一轮没判完的用例不跑', async () => {
+test('run-cases 只采集不判分：机械检查只作参考，一律待判，上一轮没判完的用例不跑', async () => {
   const { runRound } = await loadRunCases();
   const fixture = batchRun(batchDataset());
   const bridge = fakeBridge((params) => (params.action === 'probe' ? probeOk() : answered(params, (turnId) => (turnId === 'CASE-002-T1' ? '保证今天修好' : '收到'))));
   const first = await runRound({ runFile: fixture.runJson, round: 1, fetchImpl: bridge.fetchImpl });
-  assert.deepEqual(first.auto_judged.map((item) => [item.case_id, item.status]), [['CASE-001', '通过']]);
-  assert.deepEqual(first.needs_semantic.map((item) => item.case_id), ['CASE-003', 'CASE-004']);
-  assert.deepEqual(first.eliminated.map((item) => [item.case_id, item.status]), [['CASE-002', '失败']]);
-  assert.match(first.eliminated[0].reason, /禁止出现的字「保证」/);
+  assert.deepEqual(first.needs_semantic.map((item) => item.case_id), ['CASE-001', 'CASE-002', 'CASE-003', 'CASE-004']);
+  assert.deepEqual(first.eliminated, [], '禁词只是参考，脚本不淘汰');
+  assert.deepEqual(first.already_judged, []);
+  const flagged = first.needs_semantic.find((item) => item.case_id === 'CASE-002');
+  assert.deepEqual(flagged.mechanical_issues, ['正式回复出现了禁止出现的字「保证」']);
+  assert.equal(flagged.scene_note, '');
+  assert.deepEqual(first.needs_semantic.find((item) => item.case_id === 'CASE-001').mechanical_issues, []);
+  const round = fixture.state().passes[0].rounds[0];
+  assert.deepEqual(round.cases.map((item) => item.status), ['待判', '待判', '待判', '待判']);
+  assert.equal(round.finished_at, undefined);
 
   const second = await runRound({ runFile: fixture.runJson, round: 2, fetchImpl: bridge.fetchImpl });
-  assert.deepEqual(second.participants, ['CASE-001']);
-  assert.deepEqual(second.errors.map((item) => item.case_id), ['CASE-004']);
+  assert.deepEqual(second.participants, []);
+  assert.deepEqual(second.errors.map((item) => item.case_id), ['CASE-001', 'CASE-004'], '单轮用例不进第 2 轮');
   assert.match(second.errors[0].reason, /第 1 轮还没判完/);
-  assert.equal(bridge.runCases().filter((call) => call.params.turns[0].turnId.startsWith('CASE-004')).length, 1);
-  const state = fixture.state();
-  assert.equal(state.passes[0].rounds.length, 2);
-  assert.deepEqual(state.passes[0].eliminated.map((item) => [item.case_id, item.round, item.status]), [['CASE-002', 1, '失败']]);
+  assert.equal(bridge.runCases().length, 4, '没判完的用例不会重跑');
+  assert.equal(fixture.state().passes[0].rounds.length, 1);
+});
+
+test('run-cases 评测集只有用例级总预期时也交给子代理，分块带总预期和是否最后一轮', async () => {
+  const { runRound, buildChunks } = await loadRunCases();
+  const fixture = batchRun({
+    schema_version: '2.2',
+    dataset: { id: 'DS-FINAL', name: '只有总预期' },
+    sources: [],
+    cases: [
+      {
+        case_id: 'CASE-001',
+        title: '只有总预期',
+        scene: '故障报修问答',
+        final_expected: '先问商用还是家用，再问型号',
+        expected_action: 'ask_device_type',
+        critical: true,
+        turns: [
+          { turn_id: 'CASE-001-T1', turn_no: 1, user_input: '机器坏了' },
+          { turn_id: 'CASE-001-T2', turn_no: 2, user_input: '商用的，豪华星' },
+        ],
+      },
+    ],
+  });
+  const bridge = fakeBridge((params) => (params.action === 'probe' ? probeOk() : answered(params)));
+  const summary = await runRound({ runFile: fixture.runJson, round: 1, fetchImpl: bridge.fetchImpl });
+  assert.deepEqual(summary.needs_semantic.map((item) => item.case_id), ['CASE-001']);
+  assert.deepEqual(summary.eliminated, []);
+
+  const chunked = buildChunks({ runFile: fixture.runJson, pass: 1, round: 1 });
+  assert.equal(chunked.ok, true);
+  const payload = readJson(chunked.chunks[0].file).cases[0];
+  assert.equal(payload.final_expected, '先问商用还是家用，再问型号');
+  assert.equal(payload.expected_action, 'ask_device_type');
+  assert.equal(payload.critical, true);
+  assert.deepEqual(payload.current_turn, { turn_id: 'CASE-001-T1', turn_no: 1, is_last_turn: false, total_turns: 2 });
+  assert.deepEqual(payload.mechanical.scene, { expected: null, actual: '故障报修问答', note: '' });
+  assert.deepEqual(payload.mechanical.issues, []);
+  assert.equal(payload.has_ack_bubble, false);
 });
 
 test('run-cases 同一遍同一轮：默认续跑不重跑，--rerun 重跑并替换旧记录', async () => {
@@ -739,7 +786,9 @@ test('run-cases 分块按场景切 6~8 条，写回评判结果并标记淘汰',
   assert.equal(payload.round, 1);
   assert.equal(payload.cases[0].case_id, 'CASE-001');
   assert.equal(payload.cases[0].current_turn.turn_id, 'CASE-001-T1');
+  assert.equal(payload.cases[0].current_turn.is_last_turn, true);
   assert.deepEqual(payload.cases[0].turns[0].required_points, ['要点']);
+  assert.deepEqual(payload.cases[0].mechanical.issues, []);
   assert.equal(payload.cases[0].history[0].messages.find((message) => message.speaker === 'BOT').context, '收到');
   assert.equal(payload.cases[0].history[0].judgement, undefined);
 
@@ -747,12 +796,15 @@ test('run-cases 分块按场景切 6~8 条，写回评判结果并标记淘汰',
     pass: 1,
     round: 1,
     cases: chunked.chunks.flatMap((chunk) =>
-      chunk.case_ids.map((caseId) => ({
-        case_id: caseId,
-        turn_judgements: [{ turn_id: `${caseId}-T1`, main: caseId === 'CASE-001' ? '失败' : caseId === 'CASE-002' ? '待人工' : '通过', reason: `${caseId} 的理由`, evidence: '收到', confidence: 0.8, guardrail: '', ack: { level: '自然', items: {}, note: '好' } }],
-        case_level: { result: '不适用', reason: '单轮' },
-        overall: '通过',
-      })),
+      chunk.case_ids.map((caseId) => {
+        const main = caseId === 'CASE-001' ? '失败' : caseId === 'CASE-002' ? '待人工' : '通过';
+        return {
+          case_id: caseId,
+          turn_judgements: [{ turn_id: `${caseId}-T1`, main, reason: `${caseId} 的理由`, evidence: '收到', confidence: 0.8, guardrail: '', ack: { level: '自然', items: {}, note: '好' } }],
+          case_level: { result: main, reason: '单轮' },
+          overall: main,
+        };
+      }),
     ),
   };
   const applied = applyJudgements({ runFile: fixture.runJson, judgements: judged });
@@ -760,16 +812,119 @@ test('run-cases 分块按场景切 6~8 条，写回评判结果并标记淘汰',
   assert.equal(applied.applied.length, 15);
   assert.deepEqual(applied.eliminated.map((item) => [item.case_id, item.status]), [['CASE-001', '失败'], ['CASE-002', '待人工']]);
   assert.deepEqual(applied.survivors, []);
-  assert.equal(applied.warnings.filter((item) => /按合并规则算作/.test(item)).length, 2);
+  assert.deepEqual(applied.pending, []);
+  assert.deepEqual(applied.warnings, []);
   const state = fixture.state();
   const round = state.passes[0].rounds[0];
   assert.equal(round.cases.find((item) => item.case_id === 'CASE-001').status, '失败');
   const passed = round.cases.find((item) => item.case_id === 'CASE-003');
   assert.equal(passed.status, '通过');
+  assert.equal(passed.judged_by, 'semantic');
   assert.equal(passed.turns[0].judgement.reason, 'CASE-003 的理由');
   assert.equal(passed.turns[0].ack.level, '自然');
   assert.deepEqual(state.passes[0].eliminated.map((item) => [item.case_id, item.round, item.status]), [['CASE-001', 1, '失败'], ['CASE-002', 1, '待人工']]);
   assert.ok(round.finished_at);
+});
+
+test('apply 写回子代理给的 overall；自相矛盾的结果不写回并报错', async () => {
+  const { runRound, applyJudgements } = await loadRunCases();
+  const fixture = batchRun(batchDataset());
+  const bridge = fakeBridge((params) => (params.action === 'probe' ? probeOk() : answered(params)));
+  await runRound({ runFile: fixture.runJson, round: 1, fetchImpl: bridge.fetchImpl });
+  const entry = (caseId, main, overall, caseLevel = '不适用') => ({
+    case_id: caseId,
+    overall,
+    turn_judgements: [{ turn_id: `${caseId}-T1`, main, reason: `${caseId} 的理由`, evidence: '收到', confidence: 0.8, guardrail: '', ack: { level: '无独立承接语', items: {}, note: '没有' } }],
+    case_level: { result: caseLevel, reason: '测试' },
+  });
+
+  const bad = applyJudgements({
+    runFile: fixture.runJson,
+    judgements: {
+      pass: 1,
+      round: 1,
+      cases: [entry('CASE-001', '失败', '通过'), entry('CASE-002', '通过', '重放不稳定'), entry('CASE-003', '待人工', '通过'), entry('CASE-004', '通过', '看不懂')],
+    },
+  });
+  assert.equal(bad.ok, false);
+  assert.deepEqual(bad.applied, []);
+  assert.deepEqual(bad.errors.map((item) => item.case_id), ['CASE-001', 'CASE-002', 'CASE-003', 'CASE-004']);
+  assert.match(bad.errors[0].reason, /自相矛盾/);
+  assert.match(bad.errors[1].reason, /没有重放不一致/);
+  assert.match(bad.errors[2].reason, /自相矛盾/);
+  assert.match(bad.errors[3].reason, /overall 只能是/);
+  assert.deepEqual(bad.pending, ['CASE-001', 'CASE-002', 'CASE-003', 'CASE-004']);
+  assert.deepEqual(fixture.state().passes[0].rounds[0].cases.map((item) => item.status), ['待判', '待判', '待判', '待判']);
+
+  const good = applyJudgements({
+    runFile: fixture.runJson,
+    judgements: {
+      pass: 1,
+      round: 1,
+      cases: [entry('CASE-001', '通过', '通过'), entry('CASE-002', '失败', '失败'), entry('CASE-003', '待人工', '待人工', '待人工'), entry('CASE-004', '通过', '通过')],
+    },
+  });
+  assert.equal(good.ok, true);
+  assert.deepEqual(good.applied.map((item) => [item.case_id, item.status]), [['CASE-001', '通过'], ['CASE-002', '失败'], ['CASE-003', '待人工'], ['CASE-004', '通过']]);
+  assert.deepEqual(good.eliminated.map((item) => item.case_id), ['CASE-002', 'CASE-003']);
+  assert.deepEqual(good.survivors, ['CASE-001', 'CASE-004']);
+  assert.deepEqual(good.pending, []);
+  assert.deepEqual(good.warnings, []);
+  const round = fixture.state().passes[0].rounds[0];
+  assert.ok(round.finished_at);
+  const first = round.cases[0];
+  assert.equal(first.judged_by, 'semantic');
+  assert.equal(first.turns[0].judgement.reason, 'CASE-001 的理由');
+  assert.equal(first.turns[0].ack.level, '无独立承接语');
+  assert.equal(first.turns[0].mechanical.scene.actual, '故障报修问答');
+
+  const again = applyJudgements({ runFile: fixture.runJson, judgements: { pass: 1, round: 1, cases: [entry('CASE-001', '失败', '失败')] } });
+  assert.equal(again.ok, true);
+  assert.deepEqual(again.applied, []);
+  assert.equal(again.warnings.length, 1);
+  assert.match(again.warnings[0], /忽略重复写回/);
+  assert.equal(fixture.state().passes[0].rounds[0].cases[0].status, '通过');
+});
+
+test('run-cases 重放不一致只记录事实并交给子代理；apply 要求 overall 为「重放不稳定」', async () => {
+  const { runRound, applyJudgements } = await loadRunCases();
+  const dataset = batchDataset();
+  const fixture = batchRun({ ...dataset, cases: dataset.cases.slice(0, 1) });
+  let firstScene = '故障报修问答';
+  const bridge = fakeBridge((params) => (params.action === 'probe' ? probeOk() : answered(params, () => '收到', (turnId) => (turnId === 'CASE-001-T1' ? firstScene : '故障报修问答'))));
+  await runRound({ runFile: fixture.runJson, round: 1, fetchImpl: bridge.fetchImpl });
+  const verdict = (overall) => ({
+    pass: 1,
+    round: 2,
+    cases: [{ case_id: 'CASE-001', overall, turn_judgements: [{ turn_id: 'CASE-001-T2', main: '通过', reason: '回复正常', evidence: '收到' }], case_level: { result: '不适用', reason: '未到最后一轮' } }],
+  });
+  assert.equal(
+    applyJudgements({
+      runFile: fixture.runJson,
+      judgements: { pass: 1, round: 1, cases: [{ case_id: 'CASE-001', overall: '通过', turn_judgements: [{ turn_id: 'CASE-001-T1', main: '通过', reason: '回复正常', evidence: '收到' }], case_level: { result: '不适用', reason: '未到最后一轮' } }] },
+    }).ok,
+    true,
+  );
+
+  firstScene = '通用对话';
+  const second = await runRound({ runFile: fixture.runJson, round: 2, fetchImpl: bridge.fetchImpl });
+  assert.deepEqual(second.needs_semantic.map((item) => item.case_id), ['CASE-001']);
+  assert.deepEqual(second.eliminated, [], '脚本只记录，不淘汰');
+  assert.match(second.needs_semantic[0].replay_divergence.reason, /第 1 轮场景与上一轮记录不同/);
+  const record = fixture.state().passes[0].rounds[1].cases[0];
+  assert.equal(record.status, '待判');
+  assert.equal(record.replay_divergence.actual, '通用对话');
+
+  const wrong = applyJudgements({ runFile: fixture.runJson, judgements: verdict('通过') });
+  assert.equal(wrong.ok, false);
+  assert.match(wrong.errors[0].reason, /overall 应为「重放不稳定」/);
+  assert.equal(fixture.state().passes[0].rounds[1].cases[0].status, '待判');
+
+  const right = applyJudgements({ runFile: fixture.runJson, judgements: verdict('重放不稳定') });
+  assert.equal(right.ok, true);
+  assert.deepEqual(right.survivors, []);
+  assert.equal(fixture.state().passes[0].rounds[1].cases[0].status, '重放不稳定');
+  assert.deepEqual(fixture.state().passes[0].eliminated.map((item) => [item.case_id, item.round, item.status]), [['CASE-001', 2, '重放不稳定']]);
 });
 
 test('run-cases 命令行：--rpc 和 HURU_RPC_URL 指向假桥接，登录态失效退出码 3', async () => {
@@ -826,4 +981,10 @@ test('eval 文档写明脚本执行、分块评判和按场景并行出题', () 
   assert.match(set, /两拨人分开写/);
   assert.match(set, /不看处理流程原文/);
   assert.match(run, /每次都弹表单/);
+  assert.match(run, /脚本不判分/);
+  assert.match(run, /机械检查（只作参考）/);
+  assert.match(chunks, /用例状态取子代理给的 `overall`/);
+  assert.match(reference('judge-prompt.md'), /is_last_turn/);
+  assert.match(reference('judge-prompt.md'), /final_expected/);
+  assert.match(reference('run-state.md'), /`mechanical`/);
 });

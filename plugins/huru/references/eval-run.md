@@ -31,10 +31,11 @@
 5. **`setup_only` 轮照常发送和重放**，但不判定、不淘汰。
 6. **repeat 按遍执行**：表单 repeat 覆盖用例自带的 `repeat`。
 7. **超时重试一次**：采集失败先清理会话再重试一次；仍失败记 `阻塞`。
-8. **每块一个独立 judge 子 agent**：需要语义判断的用例按 6 ~ 8 条一块切开（尽量同场景一块），每块交给一个新的子 agent 并行判；每个子 agent 只接收本块证据和预期，不接收执行过程、历史判分或你的推测。分块和写回见 `judge-chunks.md`。
+8. **每块一个独立 judge 子 agent**：本轮采集成功的用例按 6 ~ 8 条一块切开（尽量同场景一块），每块交给一个新的子 agent 并行判；每个子 agent 只接收本块证据和预期，不接收执行过程、历史判分或你的推测。分块和写回见 `judge-chunks.md`。
 9. **每轮结束立即落盘**：先写 `run.json`，再做通知或暂停。
 10. **报告只从 `run.json` 生成**，不要手工拼报告。
 11. **每次都弹表单**：任何一次执行（新建运行、复测、续跑）开始前都必须用 AskUserQuestion 问完第 1 步的四项。不得因为上一轮对话里讨论过、评测集里有默认 `repeat`、或 `run.json` 里已有旧值就跳过或自行替用户决定。
+12. **脚本不判分**：脚本只负责跑测评和记录。所有判分（通过 / 失败 / 待人工 / 重放不稳定）都由子代理给出；脚本的机械检查只作参考。采集不到回复（阻塞）和重放不一致由脚本如实记录，它们是采集结果，不是对机器人回复的判分。
 
 ## 执行流程
 
@@ -152,12 +153,12 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/update-run.mjs" set-status "<run.json>" runnin
 
 ### 第 3 步：逐遍逐轮执行
 
-外层按 pass，内层按 round。每一遍都从第 1 轮、全部用例重新开始。每一轮固定四步：**脚本跑一轮 → 脚本规则判 → 剩下的分块交子代理并行判 → 写回**，然后才通知 / 暂停、进入下一轮。
+外层按 pass，内层按 round。每一遍都从第 1 轮、全部用例重新开始。每一轮固定三步：**脚本跑一轮 → 分块交子代理并行判 → 写回**，然后才通知 / 暂停、进入下一轮。
 
 ```
 for pass in 1..repeat:
   for round in 1..effective_target:
-    summary = run-cases.mjs <run.json> --round <round> --pass <pass>    # 3.1 采集 + 机械判定 + 落盘
+    summary = run-cases.mjs <run.json> --round <round> --pass <pass>    # 3.1 采集 + 机械检查 + 落盘
     if summary.aborted: 按「异常处理」停下
     if summary.needs_semantic 非空:                                      # 3.2
       chunks = run-cases.mjs chunks <run.json> --pass <pass> --round <round>
@@ -180,12 +181,13 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/run-cases.mjs" "<run.json>" --round <r> --pass
 
 - **轮优先**：每条用例新开一个会话，一次 `run_case` 重放第 1..r 轮，只发送评测集里的原始 `user_input`；一次只跑一个会话，用例顺序执行。
 - **只认正式回复**：`response_stream`、`handoff`、`类型：正式回复`、`类型：转人工话术` 算回复；沉默提醒、开场白、承接语不算。
-- **只判当前轮**：第 1..r-1 轮只用于重放，并和上一轮记录做一致性检查（场景、会话结束状态、有没有正式回复；文字不同不算）。
-- **失败即停**：任何非 `setup_only` 轮失败、待人工、阻塞或重放不稳定，该用例本遍立即淘汰。
+- **只判当前轮**：第 1..r-1 轮只用于重放，并和上一轮记录做一致性检查（场景、会话结束状态、有没有正式回复；文字不同不算）。判分由子代理做。
+- **失败即停**：子代理判为失败、待人工、重放不稳定的用例，本遍立即淘汰。
 - **重试一次**：某一轮发送 / 轮询失败、超时或没有正式回复时，先 `clean` 再整条重试一次；仍不行记 `阻塞`（重放轮没有正式回复而上一轮有时记 `重放不稳定`）。
 - **登录态失效**（`auth: unauthorized` 或 HTTP 401 / 403）：立刻停下，状态记 `failed`，退出码 3。
 - **每条落盘**：每条用例跑完立即写回 `run.json`；同一遍同一轮重跑时替换旧记录。默认断点续跑：本轮已有记录的用例不重跑，要整轮重采加 `--rerun`。
-- **机械判定**：`required_literal` / `forbidden_literal` 逐字护栏、场景路径（`expected_scene` / `expected_scene_path`）、`setup_only` 轮。没有独立承接语气泡时 `ack` 记 `无独立承接语`。
+- **机械检查（只作参考）**：`required_literal` / `forbidden_literal` 逐字护栏、场景路径（`expected_scene` / `expected_scene_path`）按规则核对，结果写进当前轮的 `mechanical`，并带进分块数据。脚本不据此下结论。
+- **不判分**：当前轮有正式回复的用例一律记 `待判`，全部交给子代理。脚本不给出「通过 / 失败 / 待人工」。
 - **预检**：每轮开始先 `probe` 一次；登录态不对、扩展没连上、页面机器人 id 与 `run.robot_id` 不一致时停下并报告。
 
 脚本把消息映射成运行记录（`scene`、`message_type`、`thinking_ms`、`reply_part_role`、`record_id`、`call_id`），结构见 `run-state.md`。
@@ -198,9 +200,9 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/run-cases.mjs" "<run.json>" --round <r> --pass
 | --- | --- |
 | `participants` | 本轮参与的用例 |
 | `ran` / `resumed` | 本次实际跑的 / 续跑跳过的用例 |
-| `auto_judged` | 脚本已经判完的用例（`case_id`、`turn_id`、`status`、`reason`） |
-| `needs_semantic` | 需要语义判断的用例（`case_id`、`turn_id`、`reasons`） |
-| `eliminated` | 本轮淘汰的用例（`case_id`、`status`、`reason`） |
+| `already_judged` | 本轮已经有结论的用例（续跑时跳过；`case_id`、`turn_id`、`status`、`reason`） |
+| `needs_semantic` | 本轮待判、交给子代理的用例（`case_id`、`turn_id`、`mechanical_issues`、`scene_note`、`replay_divergence`） |
+| `eliminated` | 本轮已淘汰的用例（`case_id`、`status`、`reason`），只可能是采集问题（阻塞、重放不稳定） |
 | `errors` | 没能跑的用例和原因（例如上一轮还没判完） |
 | `warnings` | 提示（例如跳过重放一致性检查） |
 | `aborted` | 非空表示本轮中止（`reason`、`message`） |
@@ -215,19 +217,18 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/run-cases.mjs" "<run.json>" --round <r> --pass
 2. 派发：每块起一个新的 `general-purpose` 子 agent，同一条消息里一起发，并行判。子 agent 拿到 `judge-prompt.md` 的规则、本块 payload 文件路径、`pass`、`round`、本块 `case_id`，只判这些用例的当前轮，逐条独立判。
 3. 写回：把每个子 agent 的返回存成文件，逐个执行 `node "$CLAUDE_PLUGIN_ROOT/scripts/run-cases.mjs" apply "<run.json>" "<judge.json>" --pass <p> --round <r>`。
 
-合并规则（由 `apply` 执行）：
+写回规则（由 `apply` 执行）：
 
 - 按 `case_id` 和 `turn_id` 把 `turn_judgements` 写进当前轮次记录的 `judgement`；每项里的 `ack` 写到该轮次的 `ack`。
-- 用例状态按优先级确定：
-  1. `replay_divergence` 非空 → `重放不稳定`；
-  2. 当前轮 `main` 为 `失败` → `失败`；
-  3. 当前轮 `main` 为 `待人工` → `待人工`；
-  4. 最后一轮 `case_level.result` 为 `失败` / `待人工` → 同名状态；
-  5. 其余 → `通过`。
-- 用例状态以合并规则为准，子 agent 的 `overall` 只作对照；两者不一致时 `apply` 会在 `warnings` 里说明。
-- `setup_only` 轮不进入子 agent，脚本直接记 `通过`。
+- **用例状态就是子代理给的 `overall`**（`通过` / `失败` / `待人工` / `重放不稳定`）。脚本只做一致性校验，不替子代理改结论：
+  - `main` 是 `失败` / `待人工` 而 `overall` 不是同一个值 → 矛盾；
+  - `overall` 是 `重放不稳定` 而记录里没有重放不一致，或反过来 → 矛盾；
+  - 最后一轮用例级判定是 `失败` / `待人工` 而 `overall` 不是同一个值 → 矛盾。
+- 矛盾时这条用例不写回，`apply` 的 `errors` 里写明原因；只重发那一块让子代理重判，不要自己替它填结论。
+- 不是最后一轮时用例级判定一律忽略（`apply` 记一条警告）；最后一轮没给用例级判定也记一条警告。
 - 状态为 `失败`、`待人工`、`阻塞`、`重放不稳定` 的用例记进该遍的 `eliminated`，本遍后续轮次不再执行。
-- 本轮没有 `待判` 用例后 `finished_at` 才写；`apply` 输出的 `survivors` 是下一轮的参与者。
+- `apply` 输出的 `pending` 是本轮还没判的用例，非空时先补齐；`survivors` 是下一轮的参与者。
+- 本轮没有 `待判` 用例后 `finished_at` 才写。
 
 子 agent 返回解析不了时，只重发那一块并要求“只输出 JSON”；仍失败则中止运行并记 `failed`，不要把用例判成失败。`apply` 的 `errors` 非空时先补齐缺的判定，不要进入下一轮。
 
@@ -342,6 +343,7 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/fingerprint.mjs" --check "<run.json>" "<配置
 - 不要跳过第 1 步的表单直接开跑；不要用旧配置、默认值或自己的推测替用户填表。
 - 不要用 UI 自动化、SIP 或测试页面点击；只走 `huru_test`。
 - 不要自己逐条调用 `huru_test` 跑用例；交给 `run-cases.mjs`，你只负责分块派发、写回和通知。
+- 不要让脚本或你自己替子代理判分；`apply` 报矛盾时只重发那一块，不要自己填结论。
 - 不要并行跑多个用例；平台只有一个文本测试会话。
 - 不要在评测过程中修改机器人配置。
 - 不要把承接语、沉默提醒、开场白算进主判定。

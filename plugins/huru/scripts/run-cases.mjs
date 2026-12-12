@@ -8,8 +8,9 @@
 //
 // 桥接地址：--rpc > 环境变量 HURU_RPC_URL > http://127.0.0.1:${HURU_BRIDGE_PORT || 47820}/rpc
 //
-// 跑一轮：每个还活着的用例新开一个会话，重放第 1..r 轮（一次 run_case），顺序执行；
-// 脚本只做机械判定（逐字护栏、场景路径、有没有正式回复、重放一致性），需要语义判断的留给子代理。
+// 跑一轮：每个还活着的用例新开一个会话，重放第 1..r 轮（一次 run_case），顺序执行。
+// 脚本只跑和记，不判分：它做机械检查（场景路径、逐字护栏）并把结果作为参考写进记录，
+// 当前轮有正式回复的用例一律标「待判」，由子代理判分。采集不到回复、重放不一致由脚本如实记录。
 // 默认断点续跑：本轮已有记录的用例不再重跑；--rerun 才重跑并替换旧记录。
 // apply：把子代理的评判结果写回对应轮次，并标记本遍淘汰的用例。
 // chunks：把本轮「待判」的用例按场景切成 6~8 条一块，每块写一份 judge payload 文件。
@@ -22,7 +23,6 @@ export const ELIMINATED = ['失败', '待人工', '阻塞', '重放不稳定'];
 const PENDING = '待判';
 const FAILED_STATUSES = ['send_failed', 'poll_failed', 'timeout'];
 const FINAL_STATUSES = ['通过', ...ELIMINATED, PENDING];
-const NO_ACK = { level: '无独立承接语', items: {}, note: '本轮没有独立承接语气泡' };
 
 function isoLocal(date = new Date()) {
   const pad = (n) => String(n).padStart(2, '0');
@@ -199,57 +199,32 @@ function replayDivergence(turns, roundNo, prevRecord) {
   return null;
 }
 
-// ---------- 机械判定（当前轮） ----------
+// ---------- 机械检查（当前轮，只作参考，不出结论） ----------
 
 /**
- * 只判能按规则机械决定的部分：逐字护栏、场景路径、setup_only。
- * 返回 status：通过 / 失败 / 待人工 / 待判（待判时 reasons 说明为什么要子代理看）。
+ * 逐字护栏和场景路径按规则核对，结果只作为子代理判分的参考。
+ * 返回 { text, scene: { expected, actual, note }, issues: [{ type, literal, message }], setup_only }。
  */
-export function mechanicalJudge(datasetCase, turnNo, turnRecord) {
+export function mechanicalCheck(datasetCase, turnNo, turnRecord) {
   const datasetTurn = asArray(datasetCase.turns)[turnNo - 1] || {};
   const messages = asArray(turnRecord && turnRecord.messages);
   const text = formalText(messages);
-  const ack = hasAckBubble(messages) ? null : NO_ACK;
-  if (datasetTurn.setup_only === true) {
-    return { status: '通过', reasons: [], judgement: null, ack: NO_ACK, summary: 'setup_only 轮不判定' };
-  }
-  const decided = (status, reason, evidence, guardrail = '') => ({
-    status,
-    reasons: [],
-    judgement: { main: status, reason, evidence, confidence: 1, guardrail },
-    ack,
-    summary: reason,
-  });
+  const issues = [];
   for (const literal of asArray(datasetTurn.forbidden_literal)) {
-    if (literal && text.includes(str(literal))) return decided('失败', `正式回复出现了禁止出现的字「${literal}」`, text, str(literal));
+    if (literal && text.includes(str(literal))) issues.push({ type: 'forbidden_literal', literal: str(literal), message: `正式回复出现了禁止出现的字「${literal}」` });
   }
   for (const literal of asArray(datasetTurn.required_literal)) {
-    if (literal && !text.includes(str(literal))) return decided('失败', `正式回复缺少必须出现的字「${literal}」`, text, str(literal));
+    if (literal && !text.includes(str(literal))) issues.push({ type: 'required_literal', literal: str(literal), message: `正式回复缺少必须出现的字「${literal}」` });
   }
   const scenePath = isObject(datasetCase.conversation) ? asArray(datasetCase.conversation.expected_scene_path) : [];
   const expectedScene = str(datasetTurn.expected_scene) || str(scenePath[turnNo - 1]);
   const actualScene = str(turnRecord && turnRecord.scene) || turnScene(messages);
+  const scene = { expected: expectedScene || null, actual: actualScene || null, note: '' };
   if (expectedScene) {
-    if (!actualScene) return decided('待人工', '正式回复没有场景标签，无法核对场景', text);
-    if (actualScene !== expectedScene) {
-      const ambiguous = datasetCase.scene_ambiguity === true;
-      return decided(
-        ambiguous ? '待人工' : '失败',
-        `实际场景「${actualScene}」与预期「${expectedScene}」不一致${ambiguous ? '（场景归属未裁决）' : ''}`,
-        `场景：${actualScene}`,
-      );
-    }
+    if (!actualScene) scene.note = '正式回复没有场景标签，无法核对场景';
+    else if (actualScene !== expectedScene) scene.note = `实际场景「${actualScene}」与预期「${expectedScene}」不一致${datasetCase.scene_ambiguity === true ? '（场景归属未裁决）' : ''}`;
   }
-  const reasons = [];
-  if (asArray(datasetTurn.required_points).length || asArray(datasetTurn.forbidden_points).length || datasetTurn.expected_action || asArray(datasetTurn.critical_checkpoints).length) {
-    reasons.push('语义点');
-  }
-  if (datasetTurn.format_guardrails) reasons.push('格式护栏');
-  if (hasAckBubble(messages)) reasons.push('承接语');
-  const isLast = turnNo === asArray(datasetCase.turns).length;
-  if (isLast && (asArray(datasetCase.result_criteria).length || asArray(datasetCase.process_criteria).length)) reasons.push('用例级 criteria');
-  if (reasons.length) return { status: PENDING, reasons, judgement: null, ack: null, summary: `需要语义判断：${reasons.join('、')}` };
-  return decided('通过', '机械规则通过（逐字护栏、场景路径）', text);
+  return { text, scene, issues, setup_only: datasetTurn.setup_only === true };
 }
 
 // ---------- 桥接调用 ----------
@@ -441,7 +416,7 @@ function scopeCases(state, dataset, runFile, baselineFile) {
 function problemRecord(datasetCase, roundNo, evaluated, prevRecord, firstMessage, retried) {
   const problem = evaluated.problem;
   const turn = evaluated.turns[problem.turn_no - 1] || {};
-  const base = { case_id: datasetCase.case_id, turns: evaluated.turns, replay_divergence: null, judged_by: 'rule' };
+  const base = { case_id: datasetCase.case_id, turns: evaluated.turns, replay_divergence: null, judged_by: 'collection' };
   if (problem.kind === 'replay_ended') {
     return {
       ...base,
@@ -465,21 +440,14 @@ function problemRecord(datasetCase, roundNo, evaluated, prevRecord, firstMessage
   return { ...base, status: '阻塞', note };
 }
 
-function judgedRecord(datasetCase, roundNo, evaluated, prevRecord) {
+/** 采集成功：只记录和做机械检查，一律「待判」，由子代理判分。 */
+function collectedRecord(datasetCase, roundNo, evaluated, prevRecord) {
   const divergence = replayDivergence(evaluated.turns, roundNo, prevRecord);
-  const base = { case_id: datasetCase.case_id, turns: evaluated.turns, replay_divergence: null };
-  if (divergence) return { ...base, status: '重放不稳定', replay_divergence: divergence, note: divergence.reason, judged_by: 'rule' };
   const current = evaluated.turns[roundNo - 1];
-  const judged = mechanicalJudge(datasetCase, roundNo, current);
-  if (judged.status === PENDING) return { ...base, status: PENDING };
-  if (judged.judgement) current.judgement = judged.judgement;
-  if (judged.ack) current.ack = judged.ack;
-  return {
-    ...base,
-    status: judged.status,
-    judgement: { overall: judged.status, case_level: { result: '不适用', reason: '脚本机械判定，未做用例级判定' } },
-    judged_by: 'rule',
-  };
+  current.mechanical = mechanicalCheck(datasetCase, roundNo, current);
+  const record = { case_id: datasetCase.case_id, turns: evaluated.turns, replay_divergence: divergence || null, status: PENDING };
+  if (divergence) record.note = divergence.reason;
+  return record;
 }
 
 async function collectCase({ rpc, robotId, datasetCase, roundNo, prevRecord, turnTimeoutMs }) {
@@ -507,7 +475,7 @@ async function collectCase({ rpc, robotId, datasetCase, roundNo, prevRecord, tur
           status: '阻塞',
           turns: [],
           replay_divergence: null,
-          judged_by: 'rule',
+          judged_by: 'collection',
           note: `${firstMessage}；清理后整条重试一次仍失败（${message}）`,
         },
       };
@@ -516,7 +484,7 @@ async function collectCase({ rpc, robotId, datasetCase, roundNo, prevRecord, tur
       return { abort: { reason: 'auth_unauthorized', message: `登录态失效：${str(response.result.error) || 'auth: unauthorized'}` } };
     }
     const evaluated = evaluateResult(response.result, datasetCase, roundNo, prevRecord);
-    if (!evaluated.problem) return { record: judgedRecord(datasetCase, roundNo, evaluated, prevRecord) };
+    if (!evaluated.problem) return { record: collectedRecord(datasetCase, roundNo, evaluated, prevRecord) };
     if (!evaluated.problem.retryable) return { record: problemRecord(datasetCase, roundNo, evaluated, prevRecord, '', false) };
     if (attempt === 2) return { record: problemRecord(datasetCase, roundNo, evaluated, prevRecord, firstMessage, true) };
     firstMessage = evaluated.problem.message;
@@ -531,12 +499,19 @@ function classifyRecord(record, datasetCase, roundNo, summary) {
   const turnId = str(asArray(datasetCase.turns)[roundNo - 1].turn_id);
   if (record.status === PENDING) {
     const current = prevTurn(record, turnId);
-    const judged = mechanicalJudge(datasetCase, roundNo, current);
-    summary.needs_semantic.push({ case_id: caseId, turn_id: turnId, scene: str(datasetCase.scene), reasons: judged.reasons });
+    const check = current && current.mechanical ? current.mechanical : mechanicalCheck(datasetCase, roundNo, current);
+    summary.needs_semantic.push({
+      case_id: caseId,
+      turn_id: turnId,
+      scene: str(datasetCase.scene),
+      mechanical_issues: asArray(check.issues).map((issue) => issue.message),
+      scene_note: str(check.scene && check.scene.note),
+      replay_divergence: record.replay_divergence || null,
+    });
   } else if (ELIMINATED.includes(record.status)) {
     summary.eliminated.push({ case_id: caseId, status: record.status, reason: caseReason(record) });
   } else {
-    summary.auto_judged.push({ case_id: caseId, turn_id: turnId, status: record.status, reason: caseReason(record) });
+    summary.already_judged.push({ case_id: caseId, turn_id: turnId, status: record.status, reason: caseReason(record) });
   }
 }
 
@@ -561,7 +536,7 @@ export async function runRound(options) {
     participants: [],
     ran: [],
     resumed: [],
-    auto_judged: [],
+    already_judged: [],
     needs_semantic: [],
     eliminated: [],
     errors: [],
@@ -709,15 +684,16 @@ function survivorsOf(dataset, round, roundNo) {
 }
 
 /**
- * 把评判结果写进第 passNo 遍第 roundNo 轮的记录，并标记本遍淘汰的用例。
- * judgements：{ pass, round, cases: [{ case_id, status|overall, turn_judgements: [{ turn_id, main, reason, evidence, confidence, guardrail, ack }], case_level, reason }] }
+ * 把子代理的评判结果写进第 passNo 遍第 roundNo 轮的记录，并标记本遍淘汰的用例。
+ * 用例状态取子代理给的 overall；脚本只做一致性校验，矛盾时不写回、报错，让这一块重判。
+ * judgements：{ pass, round, cases: [{ case_id, overall, turn_judgements: [{ turn_id, main, reason, evidence, confidence, guardrail, ack }], case_level, reason }] }
  */
 export function applyJudgements({ runFile, judgements, pass, round, now = () => new Date() }) {
   const state = readJson(runFile);
   const dataset = loadDataset(state);
   const passNo = Number(pass ?? (judgements && judgements.pass));
   const roundNo = Number(round ?? (judgements && judgements.round));
-  const result = { ok: true, run_json: path.resolve(runFile), pass: passNo, round: roundNo, applied: [], eliminated: [], survivors: [], errors: [], warnings: [] };
+  const result = { ok: true, run_json: path.resolve(runFile), pass: passNo, round: roundNo, applied: [], eliminated: [], survivors: [], pending: [], errors: [], warnings: [] };
   const { pass: passEntry, round: roundEntry } = findRound(state, passNo, roundNo);
   if (!passEntry || !roundEntry) {
     result.ok = false;
@@ -732,7 +708,8 @@ export function applyJudgements({ runFile, judgements, pass, round, now = () => 
       result.errors.push({ case_id: caseId, reason: '本轮记录或评测集里没有这条用例' });
       continue;
     }
-    const turnId = str(asArray(datasetCase.turns)[roundNo - 1].turn_id);
+    const datasetTurn = asArray(datasetCase.turns)[roundNo - 1] || {};
+    const turnId = str(datasetTurn.turn_id);
     const turnRecord = prevTurn(record, turnId);
     const all = asArray(entry.turn_judgements);
     const judgement = all.find((item) => item && (!item.turn_id || item.turn_id === turnId));
@@ -741,17 +718,24 @@ export function applyJudgements({ runFile, judgements, pass, round, now = () => 
       continue;
     }
     if (all.length > 1) result.warnings.push(`${caseId}：只写回当前轮 ${turnId} 的判定，其余轮次忽略`);
-    const main = str(judgement.main);
-    if (!['通过', '失败', '待人工'].includes(main)) {
-      result.errors.push({ case_id: caseId, reason: `不认识的 main：「${main}」` });
+    if (record.status !== PENDING) {
+      result.warnings.push(`${caseId}：本轮已判为「${record.status}」，忽略重复写回`);
       continue;
     }
-    const written = { main, reason: str(judgement.reason), evidence: str(judgement.evidence), guardrail: str(judgement.guardrail) };
-    if (Number.isFinite(judgement.confidence)) written.confidence = judgement.confidence;
-    turnRecord.judgement = written;
-    const ack = isObject(judgement.ack) ? judgement.ack : isObject(entry.ack) ? entry.ack : null;
-    if (ack) turnRecord.ack = ack;
 
+    // ---- 一致性校验：矛盾时不写回，报错让这一块重判 ----
+    const setupOnly = datasetTurn.setup_only === true;
+    const main = str(judgement.main);
+    const allowedMain = setupOnly ? ['通过', '失败', '待人工', '不适用'] : ['通过', '失败', '待人工'];
+    if (!allowedMain.includes(main)) {
+      result.errors.push({ case_id: caseId, reason: `main 只能是${allowedMain.map((item) => `「${item}」`).join(' / ')}，收到「${main || '空'}」` });
+      continue;
+    }
+    const overall = str(entry.overall ?? entry.status);
+    if (!['通过', '失败', '待人工', '重放不稳定'].includes(overall)) {
+      result.errors.push({ case_id: caseId, reason: `overall 只能是「通过 / 失败 / 待人工 / 重放不稳定」，收到「${overall || '空'}」` });
+      continue;
+    }
     const isLast = roundNo === asArray(datasetCase.turns).length;
     const caseLevel = isObject(entry.case_level) ? entry.case_level : {};
     let caseLevelResult = str(caseLevel.result) || '不适用';
@@ -759,19 +743,36 @@ export function applyJudgements({ runFile, judgements, pass, round, now = () => 
       result.warnings.push(`${caseId}：第 ${roundNo} 轮不是最后一轮，忽略用例级判定「${caseLevelResult}」`);
       caseLevelResult = '不适用';
     }
-    let status = main === '失败' || main === '待人工' ? main : ['失败', '待人工'].includes(caseLevelResult) ? caseLevelResult : '通过';
-    if (record.replay_divergence) status = '重放不稳定';
+    const problems = [];
+    if ((main === '失败' || main === '待人工') && overall !== main) problems.push(`本轮 main 是「${main}」，overall 却是「${overall}」`);
+    if (overall === '重放不稳定' && !record.replay_divergence) problems.push('overall 是「重放不稳定」，但记录里没有重放不一致');
+    if (overall !== '重放不稳定' && record.replay_divergence) problems.push(`记录里有重放不一致（${str(record.replay_divergence.reason)}），overall 应为「重放不稳定」，收到「${overall}」`);
+    if (isLast && (caseLevelResult === '失败' || caseLevelResult === '待人工') && overall !== caseLevelResult) problems.push(`用例级判定是「${caseLevelResult}」，overall 却是「${overall}」`);
+    if (problems.length) {
+      result.errors.push({ case_id: caseId, reason: `评判结果自相矛盾，未写回：${problems.join('；')}` });
+      continue;
+    }
+    if (isLast && overall === '通过' && caseLevelResult === '不适用') result.warnings.push(`${caseId}：已到最后一轮，但没有给用例级判定`);
+
+    // ---- 写回：状态就是子代理给的 overall ----
+    const written = { main, reason: str(judgement.reason), evidence: str(judgement.evidence), guardrail: str(judgement.guardrail) };
+    if (Number.isFinite(judgement.confidence)) written.confidence = judgement.confidence;
+    turnRecord.judgement = written;
+    const ack = isObject(judgement.ack) ? judgement.ack : isObject(entry.ack) ? entry.ack : null;
+    if (ack) turnRecord.ack = ack;
+    const status = overall;
     record.status = status;
     record.judgement = { overall: status, case_level: { result: caseLevelResult, reason: str(caseLevel.reason) } };
     if (entry.reason) record.judgement.reason = str(entry.reason);
     record.judged_by = 'semantic';
-    const given = str(entry.status || entry.overall);
-    if (given && given !== status) result.warnings.push(`${caseId}：评判结果写的是「${given}」，按合并规则算作「${status}」`);
     result.applied.push({ case_id: caseId, turn_id: turnId, status });
     if (ELIMINATED.includes(status)) result.eliminated.push({ case_id: caseId, status, reason: caseReason(record) });
   }
   syncEliminated(passEntry);
-  if (!asArray(roundEntry.cases).some((entry) => entry && entry.status === PENDING)) roundEntry.finished_at = roundEntry.finished_at || isoLocal(now());
+  result.pending = asArray(roundEntry.cases)
+    .filter((record) => record && record.status === PENDING)
+    .map((record) => record.case_id);
+  if (!result.pending.length) roundEntry.finished_at = roundEntry.finished_at || isoLocal(now());
   result.survivors = survivorsOf(dataset, roundEntry, roundNo);
   saveState(state, runFile, passNo, roundNo, now);
   result.ok = result.errors.length === 0;
@@ -827,16 +828,23 @@ function buildJudgePayload(datasetCase, record, roundNo) {
     const { judgement, ack, ...rest } = turn;
     return rest;
   });
+  const turnCount = asArray(datasetCase.turns).length;
+  const current = asArray(record.turns)[roundNo - 1] || {};
   return {
     case_id: datasetCase.case_id,
     title: str(datasetCase.title),
     scene: str(datasetCase.scene),
+    final_expected: str(datasetCase.final_expected),
+    expected_action: str(datasetCase.expected_action),
+    critical: datasetCase.critical === true,
     conversation: datasetCase.conversation || null,
     turns: asArray(datasetCase.turns).slice(0, roundNo),
     result_criteria: asArray(datasetCase.result_criteria),
     process_criteria: asArray(datasetCase.process_criteria),
     history,
-    current_turn: { turn_id: str(asArray(datasetCase.turns)[roundNo - 1].turn_id), turn_no: roundNo },
+    current_turn: { turn_id: str(asArray(datasetCase.turns)[roundNo - 1].turn_id), turn_no: roundNo, is_last_turn: roundNo === turnCount, total_turns: turnCount },
+    mechanical: current.mechanical || mechanicalCheck(datasetCase, roundNo, current),
+    has_ack_bubble: hasAckBubble(asArray(current.messages)),
     replay_divergence: record.replay_divergence || null,
   };
 }

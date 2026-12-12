@@ -4,7 +4,7 @@
 
 ## 什么时候分块
 
-- 汇总里 `needs_semantic` 为空：不需要子代理，直接进入通知 / 暂停。
+- 汇总里 `needs_semantic` 为空（本轮没有采集成功的用例）：不需要子代理，直接进入通知 / 暂停。
 - 汇总里 `aborted` 非空：先处理中止原因（登录态失效等），不分块。
 - 其余情况：每轮结束后分块一次；不要把好几轮的用例攒在一起判。
 
@@ -73,7 +73,9 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/run-cases.mjs" chunks "<run.json>" --pass <p> 
 }
 ```
 
-- 每条用例一个结论，`turn_judgements` 只给当前轮；`main` / `overall` 只能是 `通过` / `失败` / `待人工`。
+- 每条用例一个结论，`turn_judgements` 只给当前轮；`main` 只能是 `通过` / `失败` / `待人工`（`setup_only` 轮记 `不适用`），`overall` 只能是 `通过` / `失败` / `待人工` / `重放不稳定`。
+- `overall` 就是这条用例本轮的状态，由你决定：`main` 是 `失败` / `待人工` 时 `overall` 必须是同一个值；`replay_divergence` 非空时 `overall` 必须是 `重放不稳定`。脚本只做一致性校验，矛盾的结果不会写回，会退回让你重判。
+- 不是最后一轮（`current_turn.is_last_turn` 为 `false`）时，`case_level.result` 必须写 `不适用`。
 - 证据必须来自分块文件里的消息原文；证据不足记 `待人工`，不要猜。
 - 逐条独立判：一条用例的结论只取决于它自己的预期和会话记录，不拿同块其他用例的结果来校准。
 
@@ -85,15 +87,16 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/run-cases.mjs" chunks "<run.json>" --pass <p> 
 node "$CLAUDE_PLUGIN_ROOT/scripts/run-cases.mjs" apply "<run.json>" "<judge-1.json>" --pass <p> --round <r>
 ```
 
-- `apply` 把 `turn_judgements` 写进对应轮次记录的 `judgement` 和 `ack`，按 `eval-run.md` 的合并规则算出用例状态，并把本遍淘汰的用例记进该遍的 `eliminated`。
-- 用例状态按规则算，不直接采用子代理的 `overall`；两者不一致时 `apply` 会在 `warnings` 里说明。
+- `apply` 把 `turn_judgements` 写进对应轮次记录的 `judgement` 和 `ack`，用例状态取子代理给的 `overall`（一致性校验见 `eval-run.md` 的「写回规则」），并把本遍淘汰的用例记进该遍的 `eliminated`。
+- `apply` 的 `errors` 非空（评判结果自相矛盾、缺当前轮判定）：只重发那一块让子代理重判，不要自己替它填结论。
+- `apply` 的 `pending` 非空：本轮还有用例没判，先补齐再进入下一轮。
 - 某个子代理的返回解析不了：只重发那一块，要求“只输出 JSON”；仍失败则中止运行并记 `failed`，不要把用例判成失败。
-- `apply` 的 `errors` 非空：先补齐缺的判定再继续，不要进入下一轮。
 - `apply` 输出的 `survivors` 是下一轮的参与者；为空时本遍结束。
 
 ## 不要做的事
 
 - 不要自己读 `run.json` 手工拼 payload；用 `chunks` 生成的块。
+- 不要替子代理判分或改它的结论；`apply` 报矛盾时只重发那一块。
 - 不要把上一轮的判分结果、执行日志或你的推测放进子代理的输入。
 - 不要让一个子代理判多块，也不要把同一块发给多个子代理各判一遍再挑一个。
 - 不要在子代理还没全部返回时进入下一轮。

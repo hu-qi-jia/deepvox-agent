@@ -11,7 +11,7 @@ description: 生成评测集并执行按轮评测。
 | --- | --- | --- | --- |
 | 一、生成骨架 | 读场景配置，按场景并行盲出题，再并行补期望，汇总成多轮剧本草稿 | 外挂的出题指南（`docs.evalSetGuide.path`） | `03-测试记录/评测集/DS-<日期>-<序号>.json`，`status=draft`；同目录的 `<数据集ID>.md`（给人看的文档） |
 | 二、补预期并确认 | 逐轮补预期和用例级判据，校验后确认 | `${CLAUDE_PLUGIN_ROOT}/references/eval-expect.md` | 同一份 JSON，`status=confirmed` |
-| 三、执行评测 | 弹表单、用脚本逐遍逐轮重放并机械判定、分块交子代理并行判分、出报告 | `${CLAUDE_PLUGIN_ROOT}/references/eval-run.md` | `03-测试记录/评测运行/<run_id>/run.json`、`report.md`、`report.html` |
+| 三、执行评测 | 弹表单、用脚本逐遍逐轮重放（脚本只采集不判分）、分块交子代理并行判分、出报告 | `${CLAUDE_PLUGIN_ROOT}/references/eval-run.md` | `03-测试记录/评测运行/<run_id>/run.json`、`report.md`、`report.html` |
 
 ## 进哪个阶段
 

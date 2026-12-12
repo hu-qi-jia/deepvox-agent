@@ -18,6 +18,10 @@
     {
       "case_id": "CASE-001",
       "title": "报修：补充设备类型后转人工",
+      "scene": "故障报修问答",
+      "final_expected": "先追问设备类型，用户说是家用滚筒后记录问题并转人工",
+      "expected_action": "handoff",
+      "critical": false,
       "conversation": { "mode": "single_scene", "expected_scene_path": ["故障报修问答", "故障报修问答"] },
       "turns": [
         {
@@ -59,14 +63,24 @@
           ]
         }
       ],
-      "current_turn": { "turn_id": "CASE-001-T1", "turn_no": 1 },
+      "current_turn": { "turn_id": "CASE-001-T1", "turn_no": 1, "is_last_turn": false, "total_turns": 2 },
+      "mechanical": {
+        "text": "您好，请问是商用还是家用设备？",
+        "scene": { "expected": "故障报修问答", "actual": "故障报修问答", "note": "" },
+        "issues": [],
+        "setup_only": false
+      },
+      "has_ack_bubble": false,
       "replay_divergence": null
     }
   ]
 }
 ```
 
-- `history` 是截至本轮的完整会话；`current_turn` 是本轮要判的轮次。
+- `history` 是截至本轮的完整会话；`current_turn` 是本轮要判的轮次，`is_last_turn` 说明本轮是不是这条用例的最后一轮。
+- `final_expected` 是整条用例跑完应该做到的事；判当前轮时，取其中和本轮有关的部分对照。评测集没有逐轮预期时，它是主要的判断依据。
+- `mechanical` 是脚本按规则核对的参考：实际场景和预期场景（`scene`）、逐字护栏有没有命中（`issues`）。脚本不做判分，结论由你给；参考里有问题时要在 `reason` 里说明你同不同意。
+- `has_ack_bubble` 说明本轮有没有独立承接语气泡。
 - 消息的 `type` 常见值：`user`、`greeting`、`reminder`、`response_stream`、`handoff`。
 - `subContext` 里有 `类型：用户输入` / `类型：正式回复` / `类型：转人工话术` / `类型：沉默提醒`，用它辅助分类。
 - `replyPartRole`：`FIRST` / `CONTINUATION`，表示同一条正式回复的分段，不是承接语。
@@ -76,25 +90,27 @@
 ### 1. 主判定（只看正式回复）
 
 - 主判定只看机器人**正式回复**（`response_stream`、`handoff`、`类型：正式回复`、`类型：转人工话术`）。承接语、沉默提醒、开场白不参与主判定。
-- 逐轮对照 `required_points`、`forbidden_points`、`expected_action`、`expected_scene` 和 `critical_checkpoints`。
+- 逐轮对照 `required_points`、`forbidden_points`、`expected_action`、`expected_scene` 和 `critical_checkpoints`；再对照 `final_expected` 里和本轮有关的部分。
 - `required_literal` 必须逐字出现；`forbidden_literal` 出现即失败。逐字规则优先于语义判断。
 - 事实错误、关键条件遗漏、应转未转、虚构成功、虚假承诺、动作与话术不一致 → `失败`。
+- 用户已经说明的信息不得再问。用户已说明来意（如设备坏了、报修）后，机器人仍泛泛追问「您想咨询什么问题」，或该往下推进时原地追问，按关键条件遗漏记 `失败`。
 - 证据不足（页面没有正式回复、回复被截断、场景标签缺失、无法确认动作）→ `待人工`，说明缺什么证据，不要猜。
 - 同一轮可能有多段正式回复；把它们按顺序拼接后判定，不要只看第一段。
 - 场景识别：实际场景（消息的 `scene` 或 `subContext` 里的场景）与 `expected_scene` 不一致，记过程失败；场景缺失时记 `待人工`。
-- `setup_only: true` 的轮次只作为上下文，不判主结果；如果输入里出现，`main` 记 `不适用`，不要因为它淘汰用例。
+- `setup_only: true` 的轮次只作为上下文，不判主结果；`main` 记 `不适用`，`overall` 记 `通过`，不要因为它淘汰用例。
 
 ### 2. 用例级 criteria
 
-- `result_criteria` / `process_criteria` 只在 `current_turn` 是该用例最后一轮时判；否则 `case_level.result = "不适用"`。
+- `result_criteria` / `process_criteria` 只在 `current_turn.is_last_turn` 为 `true` 时判；否则 `case_level.result` 必须写 `不适用`，不要因为后面的轮次还没发生就记 `待人工` 或 `失败`。
 - 用例级判定同样引用证据；涉及 `evidence_turn_ids` 的要覆盖对应轮次。
 
 ### 3. 淘汰规则
 
-- 本轮任一非 `setup_only` 轮 `main = 失败` 或 `待人工`，整个用例本轮 `overall = 失败` / `待人工`，执行器会停止该用例。
+- 本轮 `main = 失败` 或 `待人工`，整个用例本轮 `overall` 必须是同一个值，执行器会停止该用例。
 - `critical_checkpoints` 里的 `critical: true` 项失败，`main` 必须 `失败`。
 - `critical: false` 项失败，也按 `失败` 处理（当前执行规则：任何失败都停）。
-- 重放不一致（`replay_divergence` 非空）时，用例 `overall = "重放不稳定"`，并说明哪一轮对不上。
+- 重放不一致（`replay_divergence` 非空）时，用例 `overall` 必须是 `重放不稳定`，并说明哪一轮对不上。
+- `overall` 就是这条用例本轮的状态，由你决定。脚本只做一致性校验：自相矛盾的结果不会写回，会退回让你重判。
 
 ### 4. 承接语（体验观察，不影响通过）
 
@@ -138,7 +154,7 @@
 }
 ```
 
-- `main` / `overall`：`通过` / `失败` / `待人工`。
+- `main`：`通过` / `失败` / `待人工`（`setup_only` 轮记 `不适用`）。`overall`：`通过` / `失败` / `待人工` / `重放不稳定`。
 - `case_level.result`：`通过` / `失败` / `待人工` / `不适用`。
 - `confidence`：0–1。
 - `guardrail`：逐字护栏、格式护栏命中时写命中内容；没命中留空字符串。

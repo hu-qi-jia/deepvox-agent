@@ -105,15 +105,19 @@
 }
 ```
 
-用例 `status`：`通过` / `失败` / `待人工` / `阻塞` / `未执行` / `重放不稳定`。
+用例 `status`：`待判` / `通过` / `失败` / `待人工` / `阻塞` / `未执行` / `重放不稳定`。
+
+`待判`：脚本采集到了正式回复，等子代理判分。脚本不给出「通过 / 失败 / 待人工」。
 
 `record_id`：平台「测试记录」里的测试编号（列表的「通话id」列展示的就是它）；`call_id` 是 `DEEPVOX_...` 的通话 ID。两者都从 `run_case` 返回，写进每条轮次记录。
 
 `replay_divergence`：非空时写 `{ "turn_id": "...", "expected": "...", "actual": "...", "reason": "..." }`。
 
+`mechanical`（轮次记录里）：脚本的机械检查结果，只作参考，不是判定。`{ "text": "正式回复拼接原文", "scene": { "expected": "...", "actual": "...", "note": "不一致时写原因" }, "issues": [{ "type": "forbidden_literal" | "required_literal", "literal": "...", "message": "..." }], "setup_only": false }`。
+
 `note`：可选。`阻塞` 等没有 judge 结果的用例写一句原因（哪一轮、什么错误、重试结果）。
 
-`judged_by`：`rule`（脚本机械判定）或 `semantic`（子代理判分后写回）。
+`judged_by`：`semantic`（子代理判分后写回，用例状态取子代理给的 `overall`）或 `collection`（脚本记录的采集结果：阻塞、重放不稳定）。
 
 每遍的 `eliminated`：本遍被淘汰的用例清单，每项 `{ "case_id", "round", "status", "reason" }`，取该用例第一次被淘汰的那一轮。由 `run-cases.mjs` 维护。
 
@@ -154,14 +158,14 @@
 }
 ```
 
-`main` / `overall`：`通过` / `失败` / `待人工`。`ack.level`：`自然` / `一般` / `生硬` / `无独立承接语`。承接语只做体验观察，不改变用例状态。
+`main`：`通过` / `失败` / `待人工`（`setup_only` 轮记 `不适用`）。`overall`：`通过` / `失败` / `待人工` / `重放不稳定`，就是这条用例本轮的状态。`ack.level`：`自然` / `一般` / `生硬` / `无独立承接语`。承接语只做体验观察，不改变用例状态。
 
 ## 4. 写状态的方式
 
 - `node scripts/init-run.mjs --dataset <path> --robot <id> --repeat <n> --target-round <n> --scope '<json>' --notify <mode>`
-- `node scripts/run-cases.mjs <run.json> --round <r> [--pass <p>] [--cases <id,id>] [--rerun]`（跑一轮并机械判定；`--rerun` 才重跑本轮已有记录的用例）
+- `node scripts/run-cases.mjs <run.json> --round <r> [--pass <p>] [--cases <id,id>] [--rerun]`（跑一轮：采集、机械检查、落盘，不判分；`--rerun` 才重跑本轮已有记录的用例）
 - `node scripts/run-cases.mjs chunks <run.json> --pass <p> --round <r>`（把本轮 `待判` 的用例切块，每块写一份 judge payload）
-- `node scripts/run-cases.mjs apply <run.json> <评判结果.json> --pass <p> --round <r>`（写回子代理的评判结果）
+- `node scripts/run-cases.mjs apply <run.json> <评判结果.json> --pass <p> --round <r>`（写回子代理的评判结果；用例状态取 `overall`，自相矛盾的结果不写回并报错）
 - `node scripts/update-run.mjs merge <run.json> <patch.json>`
 - `node scripts/update-run.mjs append-round <run.json> <round.json>`
 - `node scripts/update-run.mjs set-status <run.json> <status>`
