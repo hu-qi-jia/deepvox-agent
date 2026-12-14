@@ -2435,6 +2435,10 @@
 
     async function call(method, params) {
       const args = params || {};
+      // 服务端按 robot 选标签页；万一选错，也不能落到这个页面的机器人上。
+      if (args.robot && String(args.robot) !== robotId()) {
+        return { ok: false, error: `这个页面是机器人 ${robotId() || '（未识别）'}，不是机器人 ${args.robot}。请打开机器人 ${args.robot} 的配置页。` };
+      }
       switch (method) {
         case 'status':
           return status(args);

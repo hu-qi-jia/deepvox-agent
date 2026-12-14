@@ -16,6 +16,18 @@ huru 插件的 MCP 服务器提供 11 个工具，只做接口转发和参数校
 | `huru_publish` | 发布机器人：不带 `confirm` 只检查，带 `confirm: true` 才发布 | `versionName`、`updateNote`、`confirm`、`refresh` |
 | `huru_variable` | 账号级变量管理：list / create / update / delete | `action`、`id`、`code`、`name`、`varType`、`confirm`、`refresh` |
 
+## 多个机器人 / 多个 Chrome 账号（robot 参数）
+
+同时开着多个配置页时，调用默认发给「有焦点的那个，其次最近活跃的那个」标签页。不同 Chrome 账号（配置文件）里的扩展会各自连上同一个本地服务。
+
+- `huru_status()` 的 `connections` 列出所有连着的配置页：`robotId`、`url`、`focused`、`profile`（第几个连上的 Chrome）。连着多个账号时不指定 `robot` 只返回这份清单，不替用户挑。
+- 其余工具（`huru_scan`、`huru_pull`、`huru_push`、`huru_create_scene`、`huru_delete_scene`、`huru_test`、`huru_davinci`、`huru_publish`、`huru_variable`）都接受 `robot`：传机器人 id，调用只发给开着这个机器人的那个账号的标签页；找不到就报错并列出已打开的机器人。
+- 多个账号都开着配置页时，不传 `robot` 的调用会被拒绝，避免写到别的账号上；只有一个账号开着页面时不用传。
+- 同一个机器人 id 在两个账号里都开着时拒绝执行，请只留一个。
+- 页面自己也会核对：收到的 `robot` 和页面地址里的 id 不一致就拒绝，不会落到别的机器人上。
+- 没重载新版扩展的账号不应答定位：第一次调用会等约 3 秒，之后不再问它，`huru_status` 的 `warning` 会提示有几个扩展没有应答。
+- 变量是账号级的：`huru_variable` 的 `robot` 决定用哪个账号的登录态。
+
 ## huru_publish（发布机器人）
 
 发布走平台接口 `robot/release`，写操作，影响线上通话。

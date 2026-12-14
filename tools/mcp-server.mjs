@@ -15,6 +15,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRequire } from 'node:module';
 import { createBridge } from './lib/bridge.mjs';
 import { createRpc, createLineReader } from './lib/mcp-rpc.mjs';
@@ -91,6 +92,15 @@ const bridge = createBridge({
   },
 });
 
+// 一次工具调用指定的机器人：跟着调用链传下去，每个发往页面的调用都带上，不会漏。
+const robotScope = new AsyncLocalStorage();
+
+/** 调扩展：自动带上这次工具调用指定的 robot（桥接按它选标签页，页面按它核对）。 */
+function call(method, params = {}, options = {}) {
+  const robot = robotScope.getStore();
+  return bridge.call(method, robot ? { ...params, robot } : params, options);
+}
+
 function summarize(fields) {
   return (Array.isArray(fields) ? fields : []).map((field) => ({
     field: field.label,
@@ -140,7 +150,7 @@ function sceneMeta(page) {
 
 /** 读当前页面全部字段；失败或场景不明时返回可读错误。 */
 async function readPage() {
-  const page = await bridge.call('read_all');
+  const page = await call('read_all');
   if (!page || page.ok === false) return { error: (page && page.error) || '读取页面失败' };
   if (!page.sceneName) return { error: page.warning || '无法确定当前场景' };
   return { page };
@@ -185,7 +195,7 @@ async function saveSceneSnapshot(scene, { kind, note, date }) {
   return { path: writeVersion(dir, date, doc) };
 }
 
-async function toolStatus() {
+async function toolStatus(args) {
   const connection = bridge.status();
   const mode = readMode();
   if (!connection.connected) {
@@ -197,25 +207,41 @@ async function toolStatus() {
       hint: '确认扩展已加载；打开 b.163.com/deepvox/agentbot 页面后会自动重连。',
     };
   }
+  let located;
   try {
-    const page = await bridge.call('status');
-    if (!page || page.ok === false) return { connected: true, ok: false, error: (page && page.error) || '页面没有响应' };
+    located = await call('__connections');
+  } catch (error) {
+    return { connected: false, error: error.message };
+  }
+  const warnings = [];
+  if (located.unresponsive) warnings.push(`有 ${located.unresponsive} 个扩展没有应答（可能没重载新版），它开着的配置页不会被找到`);
+  const base = { connected: true, readMode: mode, rule: MODE_RULES[mode], connections: located.tabs };
+  if (!args.robot && new Set(located.tabs.map((item) => item.profile)).size > 1) {
     return {
-      connected: true,
+      ...base,
       ok: true,
-      readMode: mode,
-      rule: MODE_RULES[mode],
+      warning: warnings.join('；') || undefined,
+      note: '连着多个 Chrome 账号，请传 robot 指定要查看的机器人。',
+    };
+  }
+  try {
+    const page = await call('status');
+    if (!page || page.ok === false) return { ...base, ok: false, error: (page && page.error) || '页面没有响应' };
+    if (page.warning) warnings.push(page.warning);
+    return {
+      ...base,
+      ok: true,
       robotId: page.robotId,
       scene: page.sceneName,
       sceneId: page.sceneId,
       target: page.target,
       scenes: page.scenes,
-      warning: page.warning || undefined,
+      warning: warnings.join('；') || undefined,
       page: page.page,
       fields: summarize(page.fields),
     };
   } catch (error) {
-    return { connected: false, error: error.message };
+    return { ...base, ok: false, error: error.message };
   }
 }
 
@@ -229,7 +255,7 @@ async function toolScan() {
     };
   }
   try {
-    const page = await bridge.call('scan_fields');
+    const page = await call('scan_fields');
     if (!page || page.ok === false) return { connected: true, ok: false, error: (page && page.error) || '页面没有响应' };
     return {
       connected: true,
@@ -250,7 +276,7 @@ async function readListFields(page) {
   const params = page.target === 'global' ? {} : { scene: page.sceneName };
   let result;
   try {
-    result = await bridge.call(method, params);
+    result = await call(method, params);
   } catch (error) {
     return { fields: [], warning: `列表类字段读取失败：${error.message}` };
   }
@@ -306,7 +332,7 @@ async function pullLocal(args) {
     // 没指定场景：只取页面当前选中的场景名，不读内容
     let page;
     try {
-      page = await bridge.call('status', { light: true });
+      page = await call('status', { light: true });
     } catch (error) {
       return { ok: false, error: `本地模式下要指定 scene（${error.message}）。` };
     }
@@ -387,7 +413,7 @@ async function toolPull(args) {
   if (wantGlobal) {
     let result;
     try {
-      result = await bridge.call('read_global', {});
+      result = await call('read_global', {});
     } catch (error) {
       return { ok: false, error: error.message };
     }
@@ -404,7 +430,7 @@ async function toolPull(args) {
   } else if (sceneName) {
     let result;
     try {
-      result = await bridge.call('read_scene', { scene: sceneName });
+      result = await call('read_scene', { scene: sceneName });
     } catch (error) {
       return { ok: false, error: error.message };
     }
@@ -500,7 +526,7 @@ async function toolPull(args) {
 async function pushViaApi({ method, params, scene, target, note, source }) {
   let written;
   try {
-    written = await bridge.call(method, params);
+    written = await call(method, params);
   } catch (error) {
     return { ok: false, error: error.message };
   }
@@ -591,7 +617,7 @@ async function refreshPage(args, restore) {
     return { refreshed: false, text: '没有自动刷新（refresh: false）：请手动刷新页面后再继续编辑。' };
   }
   try {
-    const result = await bridge.call('reload_page', restore || {});
+    const result = await call('reload_page', restore || {});
     if (result && result.ok) return { refreshed: true, text: '页面已自动刷新。' };
     return { refreshed: false, text: `自动刷新没有成功（${(result && result.error) || '页面没有响应'}），请手动刷新页面。` };
   } catch (error) {
@@ -612,7 +638,7 @@ async function withRefresh(result, args, restore) {
 /** 当前页面停在哪个卡片上（场景名或「全局配置」）；读不到就返回空，刷新后不重新选中。 */
 async function currentTarget() {
   try {
-    const page = await bridge.call('status', { light: true });
+    const page = await call('status', { light: true });
     if (!page || page.ok === false) return null;
     return page.target === 'global' ? { target: 'global', sceneName: '' } : { target: 'scene', sceneName: page.sceneName || '' };
   } catch (error) {
@@ -643,7 +669,7 @@ async function pushInternal(args) {
     const parsed = parseDoc(raw, KNOWN_LABELS);
 
     try {
-      page = await bridge.call('status', { light: true });
+      page = await call('status', { light: true });
     } catch (error) {
       return { ok: false, error: error.message };
     }
@@ -700,7 +726,7 @@ async function pushInternal(args) {
   // 页面自己的保存也会被接口拦；场景只有带列表类字段时才整批改走接口。
   if (!page) {
     try {
-      page = await bridge.call('status', { light: true });
+      page = await call('status', { light: true });
     } catch (error) {
       return { ok: false, error: error.message };
     }
@@ -723,7 +749,7 @@ async function pushInternal(args) {
     });
   }
 
-  const written = await bridge.call('write_fields', { fields: entries });
+  const written = await call('write_fields', { fields: entries });
   if (!written || written.ok === false) {
     return { ok: false, error: (written && written.error) || '写入失败', results: written && written.results };
   }
@@ -732,7 +758,7 @@ async function pushInternal(args) {
   let saveError = '';
   if (args.save !== false) {
     try {
-      const saveResult = await bridge.call('save_page');
+      const saveResult = await call('save_page');
       if (saveResult && saveResult.ok) saved = true;
       else saveError = (saveResult && saveResult.error) || '自动保存失败';
     } catch (error) {
@@ -798,7 +824,7 @@ async function toolCreateScene(args) {
 
   let created;
   try {
-    created = await bridge.call('create_scene', { scene: name });
+    created = await call('create_scene', { scene: name });
   } catch (error) {
     return { ok: false, error: error.message };
   }
@@ -828,7 +854,7 @@ async function toolDeleteScene(args) {
 
   let scene;
   try {
-    scene = await bridge.call('read_scene', { scene: name });
+    scene = await call('read_scene', { scene: name });
   } catch (error) {
     return { ok: false, error: error.message };
   }
@@ -847,7 +873,7 @@ async function toolDeleteScene(args) {
   // 页面正停在这个场景上时，刷新后改停到「全局配置」；否则保持原来那张卡片。
   const before = await currentTarget();
   try {
-    deleted = await bridge.call('delete_scene', { scene: name });
+    deleted = await call('delete_scene', { scene: name });
   } catch (error) {
     return { ok: false, error: error.message, backup: backup || undefined };
   }
@@ -914,7 +940,7 @@ async function toolVariable(args) {
 
   let result;
   try {
-    result = await bridge.call('huru_variable', { ...args, action });
+    result = await call('huru_variable', { ...args, action });
   } catch (error) {
     return { ok: false, error: error.message };
   }
@@ -966,7 +992,7 @@ async function toolPublish(args) {
 
   let result;
   try {
-    result = await bridge.call('publish', { ...args, versionName, updateNote }, { timeoutMs: 180000 });
+    result = await call('publish', { ...args, versionName, updateNote }, { timeoutMs: 180000 });
   } catch (error) {
     return { ok: false, error: error.message };
   }
@@ -1016,7 +1042,7 @@ async function toolTest(args) {
   const perTurn = Number(args.timeoutMs) || 30000;
   const estimated = action === 'run_case' ? Math.max(60000, turns.length * perTurn + 60000) : 30000;
   const totalTimeoutMs = Math.max(30000, Math.min(Number(args.totalTimeoutMs) || estimated, 10 * 60 * 1000));
-  return bridge.call('huru_test', { ...args, action, totalTimeoutMs }, { timeoutMs: totalTimeoutMs + 90000 });
+  return call('huru_test', { ...args, action, totalTimeoutMs }, { timeoutMs: totalTimeoutMs + 90000 });
 }
 
 /**
@@ -1028,21 +1054,27 @@ async function toolDavinci(args) {
   if (action !== 'list' && action !== 'detail' && action !== 'whoami') {
     return { ok: false, error: 'action 只能是 list、detail 或 whoami。' };
   }
-  return bridge.call('davinci_logs', { ...args, action }, { timeoutMs: 30000 });
+  return call('davinci_logs', { ...args, action }, { timeoutMs: 30000 });
 }
+
+// 同时开着多个机器人或多个 Chrome 账号时，用它指定目标。
+const ROBOT_PROPERTY = Object.freeze({
+  type: 'string',
+  description: '机器人 id。同时开着多个机器人或多个 Chrome 账号时用它指定目标；不传则用当前页面的那个。',
+});
 
 const TOOLS = [
   {
     name: 'huru_status',
     description:
       '查看呼入机器人助手是否连上页面：当前机器人、当前场景、全部场景列表，以及 14 个文本字段的字数和上限。只读。',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    inputSchema: { type: 'object', properties: { robot: ROBOT_PROPERTY }, additionalProperties: false },
   },
   {
     name: 'huru_scan',
     description:
       '列出当前页面所有带 id 的可填控件（输入框、文本域、富文本编辑器），返回标签、类型、字数上限、是否可见、当前字数。用来发现 14 个场景字段以外的字段，比如「全局配置」里的角色名称、开场白话术。只读。',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    inputSchema: { type: 'object', properties: { robot: ROBOT_PROPERTY }, additionalProperties: false },
   },
   {
     name: 'huru_pull',
@@ -1067,7 +1099,7 @@ const TOOLS = [
         },
         robot: {
           type: 'string',
-          description: '本地模式下多个机器人都存了同名场景时，用它指定机器人 id。',
+          description: '机器人 id。同时开着多个机器人或多个 Chrome 账号时，用它指定要读的机器人；本地模式下多个机器人都存了同名场景时也用它。',
         },
         note: { type: 'string', description: '这一版的说明，写进版本文件' },
         includeText: { type: 'boolean', description: '为 true 时把完整内容也放进返回结果（默认只返回路径和字数）' },
@@ -1109,6 +1141,7 @@ const TOOLS = [
           description: '字段中文名 → 文本。不传 file 时使用。',
         },
         note: { type: 'string', description: '这一版的说明，写进版本文件' },
+        robot: ROBOT_PROPERTY,
       },
       additionalProperties: false,
     },
@@ -1122,6 +1155,7 @@ const TOOLS = [
       properties: {
         scene: { type: 'string', description: '新场景的名称' },
         refresh: { type: 'boolean', description: '写完后是否自动刷新配置页，默认 true' },
+        robot: ROBOT_PROPERTY,
       },
       required: ['scene'],
       additionalProperties: false,
@@ -1137,6 +1171,7 @@ const TOOLS = [
         scene: { type: 'string', description: '要删除的场景名' },
         confirm: { type: 'boolean', description: '确认删除，传 true' },
         refresh: { type: 'boolean', description: '写完后是否自动刷新配置页，默认 true' },
+        robot: ROBOT_PROPERTY,
       },
       required: ['scene', 'confirm'],
       additionalProperties: false,
@@ -1162,6 +1197,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['probe', 'clean', 'run_case'], description: '要执行的动作' },
+        robot: ROBOT_PROPERTY,
         robotId: { type: 'string', description: '机器人 id；不传则用当前配置页 URL 里的 id' },
         turns: {
           type: 'array',
@@ -1202,6 +1238,7 @@ const TOOLS = [
         action: { type: 'string', enum: ['list', 'detail', 'whoami'], description: '要执行的动作' },
         sessionId: { type: 'string', description: '会话 ID，等于平台「测试记录」的测试编号（recordId）' },
         messageId: { type: 'string', description: '消息 ID，可选' },
+        robot: ROBOT_PROPERTY,
         robotToken: { type: 'string', description: '机器人 id，可选' },
         agentId: { type: 'string', description: '智能体 id，可选' },
         appKey: { type: 'string', description: '调用方；文本测试和真实来电都是 incall_real_deepvox' },
@@ -1227,6 +1264,7 @@ const TOOLS = [
         updateNote: { type: 'string', description: '更新内容（描述），选填，最多 100 个字；不填用「通过 huru 发布（M月D日 HH:mm），未填写更新说明」' },
         confirm: { type: 'boolean', description: '确认发布，传 true 才真正发布；不传只检查' },
         refresh: { type: 'boolean', description: '发布成功后是否自动刷新配置页，默认 true' },
+        robot: ROBOT_PROPERTY,
       },
       additionalProperties: false,
     },
@@ -1239,6 +1277,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['list', 'create', 'update', 'delete'], description: '要执行的操作' },
+        robot: ROBOT_PROPERTY,
         id: { type: 'number', description: '变量 id（update / delete 用；和 code 二选一，重名时用 id）' },
         code: { type: 'string', description: '变量 code（create 必填；update / delete 时用来定位变量）' },
         name: { type: 'string', description: '变量名称，必填，最多 20 字' },
@@ -1261,18 +1300,21 @@ const rpc = createRpc({
   tools: TOOLS,
   log,
   callTool(name, args) {
-    if (name === 'huru_status') return toolStatus();
-    if (name === 'huru_scan') return toolScan();
-    if (name === 'huru_pull') return toolPull(args || {});
-    if (name === 'huru_push') return toolPush(args || {});
-    if (name === 'huru_create_scene') return toolCreateScene(args || {});
-    if (name === 'huru_delete_scene') return toolDeleteScene(args || {});
-    if (name === 'huru_mode') return toolMode(args || {});
-    if (name === 'huru_test') return toolTest(args || {});
-    if (name === 'huru_davinci') return toolDavinci(args || {});
-    if (name === 'huru_publish') return toolPublish(args || {});
-    if (name === 'huru_variable') return toolVariable(args || {});
-    throw new Error(`Unknown tool: ${name}`);
+    const params = args || {};
+    return robotScope.run(String(params.robot || '').trim(), () => {
+      if (name === 'huru_status') return toolStatus(params);
+      if (name === 'huru_scan') return toolScan();
+      if (name === 'huru_pull') return toolPull(params);
+      if (name === 'huru_push') return toolPush(params);
+      if (name === 'huru_create_scene') return toolCreateScene(params);
+      if (name === 'huru_delete_scene') return toolDeleteScene(params);
+      if (name === 'huru_mode') return toolMode(params);
+      if (name === 'huru_test') return toolTest(params);
+      if (name === 'huru_davinci') return toolDavinci(params);
+      if (name === 'huru_publish') return toolPublish(params);
+      if (name === 'huru_variable') return toolVariable(params);
+      throw new Error(`Unknown tool: ${name}`);
+    });
   },
 });
 

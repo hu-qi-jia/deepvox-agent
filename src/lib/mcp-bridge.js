@@ -156,8 +156,33 @@
       return true;
     }
 
-    async function route(method, params) {
-      const tab = pickTab();
+    /** 每个标签页现在停在哪个机器人上：现问页面，不记旧值。 */
+    async function listTabs() {
+      const list = await Promise.all(
+        [...tabs.entries()].map(async ([tabId, entry]) => {
+          const result = await callPort(tabId, 'status', { light: true }, PAGE_STATUS_TIMEOUT_MS);
+          return {
+            tabId,
+            url: entry.url,
+            focused: entry.focused,
+            at: entry.at,
+            robotId: result && result.ok !== false ? String(result.robotId || '') : '',
+          };
+        }),
+      );
+      return list;
+    }
+
+    /** tabId 给了就只找那个标签页（服务端按机器人 id 定位时用），否则按焦点选。 */
+    async function route(method, params, tabId) {
+      let tab = null;
+      if (tabId !== undefined && tabId !== null) {
+        const entry = tabs.get(tabId);
+        if (!entry) return { ok: false, error: '目标页面连接已断开，请刷新配置页后重试。' };
+        tab = { tabId, ...entry };
+      } else {
+        tab = pickTab();
+      }
       if (!tab) {
         return { ok: false, error: '没有打开的配置页。请先在 Chrome 里打开 b.163.com/deepvox/agentbot 页面。' };
       }
@@ -280,10 +305,17 @@
         send({ type: 'pong' });
         return;
       }
+      if (data.type === 'locate') {
+        listTabs().then(
+          (list) => send({ type: 'located', id: data.id, tabs: list }),
+          () => send({ type: 'located', id: data.id, tabs: [] }),
+        );
+        return;
+      }
       if (data.type !== 'call' || typeof data.id === 'undefined') return;
 
       const method = typeof data.method === 'string' ? data.method : '';
-      route(method, data.params || {}).then(
+      route(method, data.params || {}, data.tabId).then(
         (result) => send({ type: 'result', id: data.id, ...result }),
         (error) => send({ type: 'result', id: data.id, ok: false, error: error && error.message ? error.message : String(error) }),
       );

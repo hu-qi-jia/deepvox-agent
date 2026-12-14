@@ -320,6 +320,11 @@ async function startServer(options = {}) {
       const calls = [];
       extension.ws.on('message', (raw) => {
         const message = JSON.parse(String(raw));
+        if (message.type === 'locate') {
+          const tabs = [{ tabId: 1, robotId: '10303', url: 'https://b.163.com/deepvox/agentbot?id=10303', focused: true, at: Date.now() }];
+          extension.ws.send(JSON.stringify({ type: 'located', id: message.id, tabs }));
+          return;
+        }
         if (message.type !== 'call') return;
         calls.push({ method: message.method, params: message.params || {} });
         let result = responder(message.method, message.params || {});
@@ -1088,4 +1093,119 @@ test('MCP 服务器：发布——不带 confirm 只检查，带 confirm 才发�
   const noteLong = await server.call(4, 'huru_publish', { updateNote: '说'.repeat(101), confirm: true });
   assert.equal(noteLong.ok, false);
   assert.match(noteLong.error, /更新内容最多 100 个字/);
+});
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** 第二个 Chrome 账号里的假扩展：机器人 8888。 */
+function secondResponder(method, params) {
+  const robotId = '8888';
+  if (method === 'status' || method === 'read_all') {
+    return {
+      ok: true,
+      robotId,
+      sceneName: '售后服务咨询',
+      sceneId: 7,
+      target: 'scene',
+      scenes: [],
+      page: { url: `https://b.163.com/deepvox/agentbot?id=${robotId}`, title: 'AgentBot' },
+      fields: pageFields(),
+    };
+  }
+  if (method === 'read_global') {
+    return { ok: true, robotId, sceneName: '全局配置', sceneId: null, target: 'global', structure: [], rowVersion: 1, fields: globalFields() };
+  }
+  if (method === 'write_global') {
+    return { ok: true, written: true, verified: true, robotId, fields: [], before: null, after: null };
+  }
+  if (method === 'reload_page') return { ok: true, reload: true, restore: params };
+  return { ok: false, error: `第二个假扩展不认识 ${method}` };
+}
+
+test('MCP 服务器：两个 Chrome 账号各开一个机器人，按 robot 路由', async (t) => {
+  const { server, extension, home, port, calls } = await startServer();
+  const second = await connectExtension(port);
+  const secondCalls = [];
+  second.ws.on('message', (raw) => {
+    const message = JSON.parse(String(raw));
+    if (message.type === 'locate') {
+      const tabs = [{ tabId: 2, robotId: '8888', url: 'https://b.163.com/deepvox/agentbot?id=8888', focused: false, at: Date.now() }];
+      second.ws.send(JSON.stringify({ type: 'located', id: message.id, tabs }));
+      return;
+    }
+    if (message.type !== 'call') return;
+    secondCalls.push({ method: message.method, params: message.params || {}, tabId: message.tabId });
+    second.ws.send(JSON.stringify({ type: 'result', id: message.id, ...secondResponder(message.method, message.params || {}) }));
+  });
+  t.after(() => {
+    server.stop();
+    extension.ws.close();
+    second.ws.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  await delay(150);
+
+  const status = await server.call(1, 'huru_status');
+  assert.equal(status.ok, true);
+  assert.deepEqual(
+    Object.fromEntries(status.connections.map((item) => [item.robotId, item.profile])),
+    { 10303: 1, 8888: 2 },
+  );
+  assert.match(status.note, /连着多个 Chrome 账号/);
+  assert.equal(status.robotId, undefined, '没指定 robot 时不替用户挑一个');
+
+  const blocked = await server.call(2, 'huru_scan');
+  assert.equal(blocked.connected, false);
+  assert.match(blocked.error, /连着多个 Chrome 账号/);
+
+  const secondStatus = await server.call(3, 'huru_status', { robot: '8888' });
+  assert.equal(secondStatus.robotId, '8888');
+  assert.deepEqual(secondCalls.at(-1), { method: 'status', params: { robot: '8888' }, tabId: 2 });
+  assert.equal(
+    calls.some((item) => item.method === 'status' && item.params.robot === '8888'),
+    false,
+    '没有发给第一个账号',
+  );
+
+  const missing = await server.call(4, 'huru_status', { robot: '9999' });
+  assert.equal(missing.ok, false);
+  assert.match(missing.error, /没有打开机器人 9999 的配置页/);
+  assert.match(missing.error, /已打开的机器人：(10303、8888|8888、10303)/);
+
+  const pushed = await server.call(5, 'huru_push', { robot: '8888', target: 'global', fields: { 角色名称: '小助手' } });
+  assert.equal(pushed.ok, true);
+  assert.equal(pushed.robotId, '8888');
+  const write = secondCalls.find((item) => item.method === 'write_global');
+  assert.equal(write.params.robot, '8888', '页面要靠它核对机器人');
+  assert.equal(write.tabId, 2);
+  assert.equal(
+    calls.some((item) => item.method === 'write_global'),
+    false,
+    '没有写到第一个账号',
+  );
+});
+
+test('MCP 服务器：没重载的旧扩展不应答定位，只等一次就不再问它', async (t) => {
+  const { server, extension, home, port } = await startServer();
+  const old = await connectExtension(port);
+  t.after(() => {
+    server.stop();
+    extension.ws.close();
+    old.ws.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  await delay(150);
+
+  const started = Date.now();
+  const first = await server.call(1, 'huru_status');
+  const waited = Date.now() - started;
+  assert.equal(first.ok, true);
+  assert.equal(first.robotId, '10303');
+  assert.match(first.warning, /有 1 个扩展没有应答/);
+  assert.ok(waited >= 2500, `应该等过一次定位超时，实际 ${waited}ms`);
+
+  const again = Date.now();
+  const second = await server.call(2, 'huru_status');
+  assert.equal(second.ok, true);
+  assert.ok(Date.now() - again < 1500, '第二次不该再等');
 });

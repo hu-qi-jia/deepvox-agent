@@ -7,23 +7,32 @@
 //
 // 端口被占用时会切换成「代理」模式：不监听，把调用转给已经占着端口的那个实例
 // （POST /rpc）。这样重启 Claude Code 后留下的孤儿服务器不会让新会话的工具消失。
+//
+// 多个 Chrome 账号的扩展会同时连上来：params.robot 给了就按机器人 id 找到那个账号的标签页，
+// 只把调用发给它；不给而多个账号都开着配置页时直接拒绝，避免写到别的账号上。
 
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
 
 const HEARTBEAT_MS = 20000;
 const CALL_TIMEOUT_MS = 25000;
+const LOCATE_TIMEOUT_MS = 3000;
 const RPC_PATH = '/rpc';
 const BODY_LIMIT = 2 * 1024 * 1024;
+// 只给服务器自己用的方法名：列出所有连着的配置页（经 /rpc 也能转发给占着端口的实例）。
+const CONNECTIONS_METHOD = '__connections';
 
 export function createBridge(options = {}) {
   const port = options.port;
   const log = options.log || (() => {});
   const heartbeatMs = options.heartbeatMs || HEARTBEAT_MS;
   const callTimeoutMs = options.callTimeoutMs || CALL_TIMEOUT_MS;
+  const locateTimeoutMs = options.locateTimeoutMs || LOCATE_TIMEOUT_MS;
 
   const clients = new Set();
   const pending = new Map();
+  const locates = new Map(); // 定位请求 id -> 收到一个扩展的答复
+  const legacy = new WeakSet(); // 定位时没应答的扩展连接
   let seq = 0;
   let heartbeat = null;
   let mode = 'server';
@@ -43,8 +52,84 @@ export function createBridge(options = {}) {
     return null;
   }
 
+  function describeTabs(tabs) {
+    const ids = [...new Set(tabs.map((tab) => tab.robotId).filter(Boolean))];
+    return ids.length ? `已打开的机器人：${ids.join('、')}` : '没有打开配置页';
+  }
+
+  /**
+   * 问每个连着的扩展：它开着哪些配置页、分别停在哪个机器人上。
+   * 一次没应答的扩展记下来，之后不再问它（多半是没重载的旧版），免得每次都等超时。
+   */
+  function locateAll() {
+    return new Promise((resolve, reject) => {
+      const ready = [...clients].filter((ws) => ws.readyState === 1);
+      if (!ready.length) {
+        reject(new Error('扩展没有连上。请确认扩展已加载，并打开着 b.163.com 的配置页。'));
+        return;
+      }
+      const targets = ready.filter((ws) => !legacy.has(ws));
+      seq += 1;
+      const id = `l${seq}`;
+      const replies = [];
+      let timer = null;
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        locates.delete(id);
+        const answered = new Set(replies.map((reply) => reply.ws));
+        for (const ws of targets) if (!answered.has(ws)) legacy.add(ws);
+        resolve({
+          tabs: replies.flatMap((reply) => reply.tabs.map((tab) => ({ ...tab, client: reply.ws }))),
+          unresponsive: ready.length - answered.size,
+        });
+      };
+      if (!targets.length) {
+        finish();
+        return;
+      }
+      timer = setTimeout(finish, locateTimeoutMs);
+      locates.set(id, (ws, tabs) => {
+        replies.push({ ws, tabs: Array.isArray(tabs) ? tabs : [] });
+        if (replies.length >= targets.length) finish();
+      });
+      for (const ws of targets) safeSend(ws, { type: 'locate', id });
+    });
+  }
+
   async function callLocal(method, params = {}, options = {}) {
-    const ws = pickClient();
+    if (method === CONNECTIONS_METHOD) {
+      const { tabs, unresponsive } = await locateAll();
+      return {
+        tabs: tabs.map(({ robotId, url, focused, client }) => ({ robotId, url, focused, profile: [...clients].indexOf(client) + 1 })),
+        unresponsive,
+      };
+    }
+    const robot = params && params.robot ? String(params.robot) : '';
+    let ws = null;
+    let tabId;
+    if (robot || clients.size > 1) {
+      const { tabs, unresponsive } = await locateAll();
+      const stale = unresponsive ? `另有 ${unresponsive} 个扩展没有应答（可能没重载新版）。` : '';
+      if (robot) {
+        const matches = tabs.filter((tab) => String(tab.robotId) === robot);
+        if (!matches.length) throw new Error(`没有打开机器人 ${robot} 的配置页。${describeTabs(tabs)}。${stale}`);
+        if (new Set(matches.map((tab) => tab.client)).size > 1) {
+          throw new Error(`机器人 ${robot} 在多个 Chrome 账号里都开着，请只留一个。`);
+        }
+        // 同一个账号里开了多个标签页：优先有焦点的，其次最近活跃的。
+        matches.sort((a, b) => Number(b.focused) - Number(a.focused) || Number(b.at || 0) - Number(a.at || 0));
+        ws = matches[0].client;
+        tabId = matches[0].tabId;
+      } else {
+        const owners = new Set(tabs.map((tab) => tab.client));
+        if (owners.size > 1) throw new Error(`连着多个 Chrome 账号（${describeTabs(tabs)}），请用 robot 指定机器人 id。`);
+        if (tabs.length) ws = tabs[0].client;
+      }
+    }
+    if (!ws) ws = pickClient();
     if (!ws) throw new Error('扩展没有连上。请确认扩展已加载，并打开着 b.163.com 的配置页。');
     seq += 1;
     const id = `m${seq}`;
@@ -55,7 +140,7 @@ export function createBridge(options = {}) {
         reject(new Error('扩展没有响应，请刷新配置页后重试。'));
       }, timeoutMs);
       pending.set(id, { resolve, reject, timer });
-      safeSend(ws, { type: 'call', id, method, params });
+      safeSend(ws, tabId === undefined ? { type: 'call', id, method, params } : { type: 'call', id, method, params, tabId });
     });
   }
 
@@ -163,6 +248,11 @@ export function createBridge(options = {}) {
       if (!data || typeof data.type !== 'string') return;
       if (data.type === 'ping') {
         safeSend(ws, { type: 'pong' });
+        return;
+      }
+      if (data.type === 'located') {
+        const locate = locates.get(data.id);
+        if (locate) locate(ws, data.tabs);
         return;
       }
       if (data.type !== 'result' || typeof data.id !== 'string') return;

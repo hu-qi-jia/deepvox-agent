@@ -329,3 +329,58 @@ test('弹窗查机器人概览：没有配置页时返回可读错误', async ()
   assert.equal(answered.ok, false);
   assert.match(answered.error, /没有打开的配置页/);
 });
+
+test('服务端定位：逐个标签页现问机器人，回 located', async () => {
+  const { chrome, ws } = setup();
+  ws.open();
+  ws.receive({ type: 'ready' });
+  const first = fakePort(21);
+  const second = fakePort(22);
+  chrome.__connect[0](first);
+  chrome.__connect[0](second);
+
+  ws.receive({ type: 'locate', id: 'l1' });
+  await tick();
+  for (const [port, robotId] of [
+    [first, '5356'],
+    [second, '8888'],
+  ]) {
+    const ask = port.__sent.find((item) => item.type === 'call' && item.method === 'status');
+    assert.ok(ask, '每个标签页都要问一次');
+    assert.equal(ask.params.light, true);
+    port.__listeners[0]({ type: 'result', id: ask.id, ok: true, robotId });
+  }
+  await tick();
+
+  const reply = ws.sent.find((item) => item.type === 'located');
+  assert.equal(reply.id, 'l1');
+  assert.deepEqual(
+    reply.tabs.map((tab) => [tab.tabId, tab.robotId]),
+    [
+      [21, '5356'],
+      [22, '8888'],
+    ],
+  );
+});
+
+test('服务端指定 tabId 时只发给那个标签页；标签页断了给可读错误', async () => {
+  const { chrome, bridge, ws } = setup();
+  ws.open();
+  ws.receive({ type: 'ready' });
+  const first = fakePort(31);
+  const second = fakePort(32);
+  chrome.__connect[0](first);
+  chrome.__connect[0](second);
+
+  ws.receive({ type: 'call', id: 'm20', method: 'read_scene', params: { robot: '8888' }, tabId: 32 });
+  await tick();
+  assert.equal(first.__sent.length, 0, '不能发给别的标签页');
+  assert.equal(second.__sent.length, 1);
+  second.__listeners[0]({ type: 'result', id: second.__sent[0].id, ok: true, robotId: '8888' });
+  await tick();
+  assert.equal(ws.sent.find((item) => item.id === 'm20').robotId, '8888');
+
+  const missing = await bridge.route('status', {}, 99);
+  assert.equal(missing.ok, false);
+  assert.match(missing.error, /目标页面连接已断开/);
+});

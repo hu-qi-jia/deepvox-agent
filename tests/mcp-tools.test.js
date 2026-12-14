@@ -2209,3 +2209,18 @@ test('status：页面读不到机器人名称时，问 robot/detail 并缓存', 
   assert.equal(calls.length, 1, '同一个机器人只问一次');
   assert.match(calls[0], /robot\/detail\?id=10312/);
 });
+
+test('robot 与页面不符时拒绝，不落到这个页面的机器人上', async () => {
+  const { tools } = setup();
+  const wrong = await tools.call('status', { robot: '8888' });
+  assert.equal(wrong.ok, false);
+  assert.match(wrong.error, /这个页面是机器人 10303，不是机器人 8888/);
+
+  const right = await tools.call('status', { robot: '10303', light: true });
+  assert.equal(right.ok, true);
+  assert.equal(right.robotId, '10303');
+
+  const write = await tools.call('write_global', { robot: '8888', fields: [{ key: '角色名称', text: 'x' }] });
+  assert.equal(write.ok, false);
+  assert.match(write.error, /不是机器人 8888/);
+});
