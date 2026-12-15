@@ -46,6 +46,13 @@
   const DAVINCI_API = 'https://gate.netease.com/davinci/api/v2';
   const DAVINCI_LOGIN_HINT =
     '达芬奇未登录或登录态没有带上：请在 Chrome 里打开并登录 https://gate.netease.com/davinci/v2/model/monitor/logs 后重试。';
+  // 语音识别（AgentBot「语音」页签）。热词只认 3 号模型（智能语音模型-高精度），页面脚本里写死的。
+  const ASR_API = '/api/deepvox/console/asrHotWord/asr';
+  const HOTWORD_MODEL_ID = 3;
+  const HOTWORD_LIMITS = Object.freeze({ nonAscii: 15, asciiSegments: 7, superWords: 50, defaultWeight: 4 });
+  const REPLACE_WORD_LIMIT = 200;
+  const REPLACE_WORD_PAGE_SIZE = 200;
+  const REPLACE_WORD_MAX_LENGTH = 50;
   const GLOBAL_SCENE_NAME = '全局配置';
   const CATALOG_TIMEOUT_MS = 3000;
   const API_TIMEOUT_MS = 15000;
@@ -2433,6 +2440,300 @@
       };
     }
 
+    // ---- 语音识别：替换词、热词、ASR 模型 ----
+
+    function normalizeHotwordText(text) {
+      return String(text === null || text === undefined ? '' : text).trim().replace(/\s+/gu, ' ');
+    }
+
+    /** 热词 → 页面认可的形式；不合规返回 problem。规则和页面脚本一致（2026-12-15 确认）。 */
+    function checkHotwords(raw) {
+      if (!Array.isArray(raw)) return { problem: 'customHotwords 必须是数组，每项 { text, weight }。' };
+      const byText = new Map();
+      for (let i = 0; i < raw.length; i += 1) {
+        const entry = raw[i];
+        const isObject = entry !== null && typeof entry === 'object';
+        const text = normalizeHotwordText(isObject ? entry.text : entry);
+        const weight = isObject && entry.weight !== undefined && entry.weight !== null ? Number(entry.weight) : HOTWORD_LIMITS.defaultWeight;
+        if (!text) return { problem: `第 ${i + 1} 个热词是空的。` };
+        const nonAscii = [...text].some((ch) => ch.charCodeAt(0) > 127);
+        const size = nonAscii ? [...text].length : text.split(' ').length;
+        const max = nonAscii ? HOTWORD_LIMITS.nonAscii : HOTWORD_LIMITS.asciiSegments;
+        if (size > max) {
+          return { problem: `热词「${text}」${nonAscii ? `最多 ${max} 个字符` : `最多 ${max} 段（空格分隔）`}，现在 ${size} 个。` };
+        }
+        if (!Number.isInteger(weight) || !((weight >= 1 && weight <= 5) || weight === 50)) {
+          return { problem: `热词「${text}」的权重必须是整数 1–5，或 50（超级热词），现在是 ${isObject ? entry.weight : '未填'}。` };
+        }
+        if (!byText.has(text)) byText.set(text, { text, weight });
+      }
+      const list = [...byText.values()];
+      const superCount = list.filter((item) => item.weight === 50).length;
+      if (superCount > HOTWORD_LIMITS.superWords) {
+        return { problem: `权重为 50 的超级热词有 ${superCount} 个，最多 ${HOTWORD_LIMITS.superWords} 个。` };
+      }
+      return { list };
+    }
+
+    function hotwordSupported(models) {
+      return models.some((model) => model && Number(model.id) === HOTWORD_MODEL_ID && model.supportCustomHotwords === true);
+    }
+
+    async function asrLoad() {
+      const id = robotId();
+      if (!id) return { ok: false, error: '页面上没有机器人 id。' };
+      const [config, models, templates] = await Promise.all([
+        apiFetch(apiUrl(`${ASR_API}/config/query`, { robotId: id })),
+        apiFetch(`${ASR_API}/model/list`),
+        apiFetch(`${ASR_API}/hotword/template/list`),
+      ]);
+      return {
+        ok: true,
+        robotId: id,
+        config: config && typeof config === 'object' ? config : {},
+        models: Array.isArray(models) ? models : [],
+        templates: Array.isArray(templates) ? templates : [],
+      };
+    }
+
+    async function asrGet() {
+      const loaded = await asrLoad();
+      if (!loaded.ok) return loaded;
+      const { config, models, templates } = loaded;
+      const hotwords = checkHotwords(Array.isArray(config.customHotwords) ? config.customHotwords : []);
+      return {
+        ok: true,
+        robotId: loaded.robotId,
+        hotwordModelId: HOTWORD_MODEL_ID,
+        hotwordSupported: hotwordSupported(models),
+        asrModelId: Number(config.asrModelId),
+        hotwordTemplateId: config.hotwordTemplateId === null || config.hotwordTemplateId === undefined ? '' : config.hotwordTemplateId,
+        customHotwords: hotwords.list || config.customHotwords || [],
+        config,
+        models,
+        templates,
+      };
+    }
+
+    /**
+     * 改 ASR 配置：先读当前配置，只替换 patch 里的 asrModelId / customHotwords，其余字段原样带回，
+     * 按页面自己的规则拼出整份 payload 再保存（页面保存时也是整份发）。写完回读核对。
+     */
+    async function asrSave(patch) {
+      const loaded = await asrLoad();
+      if (!loaded.ok) return loaded;
+      const id = loaded.robotId;
+      const current = loaded.config;
+      const supported = hotwordSupported(loaded.models);
+      const currentHotwords = Array.isArray(current.customHotwords) ? current.customHotwords : [];
+      const pick = (key, fallback) => (patch[key] !== undefined ? patch[key] : current[key] !== undefined ? current[key] : fallback);
+      const asrModelId = Number(pick('asrModelId', 1));
+      if (!Number.isInteger(asrModelId) || asrModelId < 1) return { ok: false, error: `asrModelId 不对：${patch.asrModelId}。` };
+
+      const touchingHotwords = patch.customHotwords !== undefined;
+      let hotwords = currentHotwords;
+      if (touchingHotwords) {
+        if (!supported) return { ok: false, error: '模型列表里 3 号模型不支持热词（supportCustomHotwords 不为 true），不能配置热词。' };
+        if (asrModelId !== HOTWORD_MODEL_ID) {
+          return { ok: false, error: `热词只能在 ${HOTWORD_MODEL_ID} 号 ASR 模型（高精度）下配置，当前是 ${asrModelId}。要配热词就在同一次调用里把 asrModelId 设为 ${HOTWORD_MODEL_ID}。` };
+        }
+        const checked = checkHotwords(patch.customHotwords);
+        if (checked.problem) return { ok: false, error: `整批未写入：${checked.problem}` };
+        hotwords = checked.list;
+      }
+
+      const isZhiLing = (value) => value === 3 || value === 4;
+      const threshold = (value) => {
+        if (value === null || value === undefined || value === '') return 4;
+        const number = Number(value);
+        return Number.isNaN(number) ? 4 : Math.min(7, Math.max(1, Math.round(number)));
+      };
+      const switchOf = (key) => (Number(pick(key, 0)) === 1 ? 1 : 0);
+      // 页面规则：模型支持热词时，3 号模型或已有热词才把 customHotwords 发出去；否则保留服务器上的值。
+      const sendHotwords = supported && (asrModelId === HOTWORD_MODEL_ID || currentHotwords.length > 0);
+      const payload = {
+        asrModelId,
+        maxSentenceSilence: pick('maxSentenceSilence', 8),
+        hotwordTemplateId: pick('hotwordTemplateId', null) || '',
+        ...(sendHotwords ? { customHotwords: hotwords } : {}),
+        zhiLingNoiseCleanSwitch: isZhiLing(asrModelId) ? switchOf('zhiLingNoiseCleanSwitch') : 0,
+        zhiLingNoiseCleanThreshold: threshold(pick('zhiLingNoiseCleanThreshold', 4)),
+        zhiLingBianYinSwitch: switchOf('zhiLingBianYinSwitch'),
+        genderRecognitionSwitch: isZhiLing(asrModelId) ? switchOf('genderRecognitionSwitch') : 0,
+      };
+      if (asrModelId === 2 || asrModelId === 3) {
+        payload.disfluency = pick('disfluency', 0);
+        payload.speechNoiseThreshold = pick('speechNoiseThreshold', 0);
+        payload.speechNoiseThresholdSwitch = pick('speechNoiseThresholdSwitch', 0);
+      } else if (asrModelId === 4) {
+        payload.disfluency = pick('disfluency', 0);
+      }
+
+      await apiFetch(apiUrl(`${ASR_API}/config/save`, { robotId: id }), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const after = await apiFetch(apiUrl(`${ASR_API}/config/query`, { robotId: id }));
+      const mismatched = [];
+      const same = (key, expected, actual) => {
+        if (JSON.stringify(expected) !== JSON.stringify(actual)) mismatched.push(key);
+      };
+      same('asrModelId', asrModelId, Number(after.asrModelId));
+      same('hotwordTemplateId', payload.hotwordTemplateId || null, after.hotwordTemplateId || null);
+      if (payload.customHotwords !== undefined) {
+        const now = checkHotwords(Array.isArray(after.customHotwords) ? after.customHotwords : []);
+        same('customHotwords', payload.customHotwords, now.list || []);
+      }
+      for (const key of ['maxSentenceSilence', 'zhiLingNoiseCleanSwitch', 'zhiLingNoiseCleanThreshold', 'zhiLingBianYinSwitch', 'genderRecognitionSwitch', 'disfluency', 'speechNoiseThreshold', 'speechNoiseThresholdSwitch']) {
+        if (key in payload) same(key, payload[key], after[key]);
+      }
+      const base = { robotId: id, before: current, after, saved: payload, mismatched };
+      if (mismatched.length) {
+        return { ok: false, verified: false, ...base, error: `已提交保存，但回读发现这些字段和写入内容不一致：${mismatched.join('、')}` };
+      }
+      return { ok: true, verified: true, ...base };
+    }
+
+    /** 替换词列表：页面按 200 条一页循环拉全，这里一样。 */
+    async function replaceWordList() {
+      const id = robotId();
+      if (!id) return { ok: false, error: '页面上没有机器人 id。' };
+      const first = await apiFetch(apiUrl(`${ASR_API}/replace-word/list`, { robotId: id, page: 1, pageSize: REPLACE_WORD_PAGE_SIZE }));
+      const total = Number(first && first.total) || 0;
+      const list = Array.isArray(first && first.list) ? [...first.list] : [];
+      for (let page = 2; list.length < total; page += 1) {
+        const next = await apiFetch(apiUrl(`${ASR_API}/replace-word/list`, { robotId: id, page, pageSize: REPLACE_WORD_PAGE_SIZE }));
+        const items = Array.isArray(next && next.list) ? next.list : [];
+        if (!items.length) break;
+        list.push(...items);
+      }
+      return { ok: true, robotId: id, total, enabled: list.filter((item) => Number(item.enableStatus) === 1).length, list };
+    }
+
+    function checkReplaceWord(entry) {
+      const originalWord = String(entry.originalWord === null || entry.originalWord === undefined ? '' : entry.originalWord).trim();
+      const replacementWord = String(entry.replacementWord === null || entry.replacementWord === undefined ? '' : entry.replacementWord).trim();
+      const matchMode = entry.matchMode === undefined || entry.matchMode === null ? 1 : Number(entry.matchMode);
+      if (!originalWord) return { problem: 'originalWord（原始词）不能为空。' };
+      if (!replacementWord) return { problem: 'replacementWord（替换词）不能为空。' };
+      if (originalWord.length > REPLACE_WORD_MAX_LENGTH) return { problem: `原始词不能超过 ${REPLACE_WORD_MAX_LENGTH} 个字符，现在 ${originalWord.length} 个。` };
+      if (replacementWord.length > REPLACE_WORD_MAX_LENGTH) return { problem: `替换词不能超过 ${REPLACE_WORD_MAX_LENGTH} 个字符，现在 ${replacementWord.length} 个。` };
+      if (originalWord === replacementWord) return { problem: '原始词与替换词不能相同。' };
+      if (matchMode !== 1 && matchMode !== 2) return { problem: `matchMode 只能是 1（精确）或 2（模糊），现在是 ${entry.matchMode}。` };
+      return { value: { originalWord, replacementWord, matchMode } };
+    }
+
+    function replaceWordId(args) {
+      const id = Number(args.id);
+      return Number.isInteger(id) && id > 0 ? id : null;
+    }
+
+    async function replaceWordPost(path, id, body) {
+      return apiFetch(apiUrl(`${ASR_API}/replace-word/${path}`, { robotId: id }), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    }
+
+    async function replaceWordCreate(args) {
+      const checked = checkReplaceWord(args);
+      if (checked.problem) return { ok: false, error: checked.problem };
+      const before = await replaceWordList();
+      if (!before.ok) return before;
+      if (before.total >= REPLACE_WORD_LIMIT) {
+        return { ok: false, error: `替换词已有 ${before.total} 条，页面上限 ${REPLACE_WORD_LIMIT} 条。` };
+      }
+      await replaceWordPost('create', before.robotId, checked.value);
+      const after = await replaceWordList();
+      if (!after.ok) return after;
+      const item = [...after.list].reverse().find((entry) => entry.originalWord === checked.value.originalWord && entry.replacementWord === checked.value.replacementWord && Number(entry.matchMode) === checked.value.matchMode);
+      return {
+        ok: true,
+        robotId: after.robotId,
+        verified: !!item,
+        item: item || null,
+        total: after.total,
+        enabled: after.enabled,
+        ...(item ? {} : { warning: '已提交，但回读没找到这条替换词。' }),
+      };
+    }
+
+    async function replaceWordUpdate(args) {
+      const id = replaceWordId(args);
+      if (id === null) return { ok: false, error: '要传替换词 id（正整数）。' };
+      const checked = checkReplaceWord(args);
+      if (checked.problem) return { ok: false, error: checked.problem };
+      const before = await replaceWordList();
+      if (!before.ok) return before;
+      await replaceWordPost('update', before.robotId, { id, ...checked.value });
+      const after = await replaceWordList();
+      if (!after.ok) return after;
+      const item = after.list.find((entry) => Number(entry.id) === id) || null;
+      const ok = !!item && item.originalWord === checked.value.originalWord && item.replacementWord === checked.value.replacementWord && Number(item.matchMode) === checked.value.matchMode;
+      return { ok, robotId: after.robotId, verified: ok, item, total: after.total, enabled: after.enabled, ...(ok ? {} : { error: '已提交更新，但回读发现这条替换词和写入内容不一致。' }) };
+    }
+
+    async function replaceWordStatus(args) {
+      const id = replaceWordId(args);
+      if (id === null) return { ok: false, error: '要传替换词 id（正整数）。' };
+      const enableStatus = args.enableStatus === true ? 1 : args.enableStatus === false ? 0 : Number(args.enableStatus);
+      if (enableStatus !== 0 && enableStatus !== 1) return { ok: false, error: `enableStatus 只能是 1（启用）或 0（停用），现在是 ${args.enableStatus}。` };
+      const before = await replaceWordList();
+      if (!before.ok) return before;
+      await replaceWordPost('status', before.robotId, { id, enableStatus });
+      const after = await replaceWordList();
+      if (!after.ok) return after;
+      const item = after.list.find((entry) => Number(entry.id) === id) || null;
+      const ok = !!item && Number(item.enableStatus) === enableStatus;
+      return { ok, robotId: after.robotId, verified: ok, item, total: after.total, enabled: after.enabled, ...(ok ? {} : { error: '已提交，但回读发现启用状态和写入内容不一致。' }) };
+    }
+
+    async function replaceWordDelete(args) {
+      const id = replaceWordId(args);
+      if (id === null) return { ok: false, error: '要传替换词 id（正整数）。' };
+      const before = await replaceWordList();
+      if (!before.ok) return before;
+      const target = before.list.find((entry) => Number(entry.id) === id) || null;
+      if (!target) return { ok: false, error: `没有 id 为 ${id} 的替换词。` };
+      await replaceWordPost('delete', before.robotId, { id });
+      const after = await replaceWordList();
+      if (!after.ok) return after;
+      const still = after.list.some((entry) => Number(entry.id) === id);
+      return { ok: !still, robotId: after.robotId, verified: !still, deleted: target, total: after.total, enabled: after.enabled, ...(still ? { error: '已提交删除，但回读发现这条替换词还在。' } : {}) };
+    }
+
+    async function voiceTool(args) {
+      const action = String(args.action || '').trim();
+      try {
+        switch (action) {
+          case 'asr_get':
+            return await asrGet();
+          case 'asr_save':
+            if (args.asrModelId === undefined && args.customHotwords === undefined) {
+              return { ok: false, error: 'asr_save 至少要传 asrModelId 或 customHotwords 之一。' };
+            }
+            return await asrSave(args);
+          case 'replace_list':
+            return await replaceWordList();
+          case 'replace_create':
+            return await replaceWordCreate(args);
+          case 'replace_update':
+            return await replaceWordUpdate(args);
+          case 'replace_status':
+            return await replaceWordStatus(args);
+          case 'replace_delete':
+            return await replaceWordDelete(args);
+          default:
+            return { ok: false, error: `不认识的 action：${action}` };
+        }
+      } catch (error) {
+        return { ok: false, error: errorText(error) };
+      }
+    }
+
     async function call(method, params) {
       const args = params || {};
       // 服务端按 robot 选标签页；万一选错，也不能落到这个页面的机器人上。
@@ -2474,6 +2775,8 @@
           return restoreSelection(args);
         case 'huru_variable':
           return variableTool(args);
+        case 'voice':
+          return voiceTool(args);
         case 'huru_test':
           return testTool(args);
         case 'davinci_logs':

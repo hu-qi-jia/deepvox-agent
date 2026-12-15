@@ -1057,6 +1057,22 @@ async function toolDavinci(args) {
   return call('davinci_logs', { ...args, action }, { timeoutMs: 30000 });
 }
 
+const VOICE_ACTIONS = ['asr_get', 'asr_save', 'replace_list', 'replace_create', 'replace_update', 'replace_status', 'replace_delete'];
+
+/** 语音识别设置：替换词增删改查、ASR 模型和热词。校验和拼 payload 都在扩展里，这里只转发。 */
+async function toolVoice(args) {
+  const action = String(args.action || '').trim();
+  if (!VOICE_ACTIONS.includes(action)) return { ok: false, error: `action 只能是 ${VOICE_ACTIONS.join('、')}。` };
+  if (action === 'replace_delete' && args.confirm !== true) {
+    return { ok: false, error: '删除替换词不可撤销。确认删除请传 confirm: true。' };
+  }
+  try {
+    return await call('voice', { ...args, action });
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+}
+
 // 同时开着多个机器人或多个 Chrome 账号时，用它指定目标。
 const ROBOT_PROPERTY = Object.freeze({
   type: 'string',
@@ -1293,6 +1309,37 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'huru_voice',
+    description:
+      '语音识别设置（AgentBot「语音」页签）。asr_get：读 ASR 配置、模型列表、热词模板和已配的热词。asr_save：改 ASR 模型（asrModelId）或热词（customHotwords，整份替换：先 asr_get 再改）；热词只能在 3 号模型（高精度）下配置，页面规则是每词最多 15 个字符或 7 段英文、权重整数 1–5 或 50（超级热词，最多 50 个）；换模型会改变整个机器人的语音识别，影响线上通话。replace_list / replace_create / replace_update / replace_status / replace_delete：替换词（原始词、替换词各不超过 50 字且不能相同，matchMode 1 精确 / 2 模糊，上限 200 条；删除要 confirm: true）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: VOICE_ACTIONS, description: '要执行的操作' },
+        robot: ROBOT_PROPERTY,
+        id: { type: 'number', description: '替换词 id（replace_update / replace_status / replace_delete 用）' },
+        originalWord: { type: 'string', description: '原始词：ASR 输出里要被替换的词' },
+        replacementWord: { type: 'string', description: '替换词：替换后的正确文本' },
+        matchMode: { type: 'number', enum: [1, 2], description: '匹配模式：1 精确，2 模糊（拼音同音）；不传按 1' },
+        enableStatus: { type: 'number', enum: [0, 1], description: '启用状态：1 启用，0 停用（replace_status 用）' },
+        confirm: { type: 'boolean', description: '确认删除替换词，传 true' },
+        asrModelId: { type: 'number', description: 'ASR 模型 id（asr_save 用）；3 是支持热词的高精度模型' },
+        customHotwords: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { text: { type: 'string' }, weight: { type: 'number' } },
+            required: ['text'],
+            additionalProperties: false,
+          },
+          description: '整份自定义热词，每项 { text, weight }（asr_save 用）；传了就是整份替换，weight 不传按 4',
+        },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const rpc = createRpc({
@@ -1313,6 +1360,7 @@ const rpc = createRpc({
       if (name === 'huru_davinci') return toolDavinci(params);
       if (name === 'huru_publish') return toolPublish(params);
       if (name === 'huru_variable') return toolVariable(params);
+      if (name === 'huru_voice') return toolVoice(params);
       throw new Error(`Unknown tool: ${name}`);
     });
   },

@@ -304,6 +304,9 @@ function responder(method, params) {
     if (params.action === 'delete') return { ok: true, robotId: '10303', deleted: true, verified: true, before: variable };
     return { ok: false, error: '假扩展不认识这个 action' };
   }
+  if (method === 'voice') {
+    return { ok: true, robotId: '10303', action: params.action, received: params };
+  }
   return { ok: false, error: `假扩展不认识 ${method}` };
 }
 
@@ -371,7 +374,7 @@ test('MCP 服务器：初始化、状态、拉取、推送、版本文件', asyn
   server.write({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const list = await server.next();
   const names = list.result.tools.map((tool) => tool.name);
-  assert.deepEqual(names, ['huru_status', 'huru_scan', 'huru_pull', 'huru_push', 'huru_create_scene', 'huru_delete_scene', 'huru_mode', 'huru_test', 'huru_davinci', 'huru_publish', 'huru_variable']);
+  assert.deepEqual(names, ['huru_status', 'huru_scan', 'huru_pull', 'huru_push', 'huru_create_scene', 'huru_delete_scene', 'huru_mode', 'huru_test', 'huru_davinci', 'huru_publish', 'huru_variable', 'huru_voice']);
 
   const status = await server.call(3, 'huru_status');
   assert.equal(status.connected, true);
@@ -1208,4 +1211,31 @@ test('MCP 服务器：没重载的旧扩展不应答定位，只等一次就不�
   const second = await server.call(2, 'huru_status');
   assert.equal(second.ok, true);
   assert.ok(Date.now() - again < 1500, '第二次不该再等');
+});
+
+test('MCP 服务器：huru_voice 转发给扩展，删除替换词要 confirm', async (t) => {
+  const { server, extension, home, calls } = await startServer();
+  t.after(() => {
+    server.stop();
+    extension.ws.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  const listed = await server.call(1, 'huru_voice', { action: 'replace_list' });
+  assert.equal(listed.ok, true);
+  assert.equal(listed.action, 'replace_list');
+  assert.equal(calls.find((item) => item.method === 'voice').params.action, 'replace_list');
+
+  const unknown = await server.call(2, 'huru_voice', { action: 'nope' });
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.error, /action 只能是/);
+
+  const noConfirm = await server.call(3, 'huru_voice', { action: 'replace_delete', id: 5 });
+  assert.equal(noConfirm.ok, false);
+  assert.match(noConfirm.error, /confirm: true/);
+  assert.equal(calls.filter((item) => item.method === 'voice').length, 1, '没确认就不发给扩展');
+
+  const deleted = await server.call(4, 'huru_voice', { action: 'replace_delete', id: 5, confirm: true });
+  assert.equal(deleted.ok, true);
+  assert.equal(calls.filter((item) => item.method === 'voice').length, 2);
 });

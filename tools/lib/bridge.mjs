@@ -16,7 +16,8 @@ import { WebSocketServer } from 'ws';
 
 const HEARTBEAT_MS = 20000;
 const CALL_TIMEOUT_MS = 25000;
-const LOCATE_TIMEOUT_MS = 3000;
+const LOCATE_TIMEOUT_MS = 4000;
+const LEGACY_RETRY_MS = 30000;
 const RPC_PATH = '/rpc';
 const BODY_LIMIT = 2 * 1024 * 1024;
 // 只给服务器自己用的方法名：列出所有连着的配置页（经 /rpc 也能转发给占着端口的实例）。
@@ -28,11 +29,12 @@ export function createBridge(options = {}) {
   const heartbeatMs = options.heartbeatMs || HEARTBEAT_MS;
   const callTimeoutMs = options.callTimeoutMs || CALL_TIMEOUT_MS;
   const locateTimeoutMs = options.locateTimeoutMs || LOCATE_TIMEOUT_MS;
+  const legacyRetryMs = options.legacyRetryMs || LEGACY_RETRY_MS;
 
   const clients = new Set();
   const pending = new Map();
   const locates = new Map(); // 定位请求 id -> 收到一个扩展的答复
-  const legacy = new WeakSet(); // 定位时没应答的扩展连接
+  const legacy = new WeakMap(); // 定位时没应答的扩展连接 -> 上次问它的时间
   let seq = 0;
   let heartbeat = null;
   let mode = 'server';
@@ -59,7 +61,8 @@ export function createBridge(options = {}) {
 
   /**
    * 问每个连着的扩展：它开着哪些配置页、分别停在哪个机器人上。
-   * 一次没应答的扩展记下来，之后不再问它（多半是没重载的旧版），免得每次都等超时。
+   * 一次没应答的扩展先记下来，半分钟内不再问它（多半是没重载的旧版），免得每次都等超时；
+   * 过了半分钟再问一次——上一次可能只是页面忙，答上就恢复。
    */
   function locateAll() {
     return new Promise((resolve, reject) => {
@@ -68,7 +71,11 @@ export function createBridge(options = {}) {
         reject(new Error('扩展没有连上。请确认扩展已加载，并打开着 b.163.com 的配置页。'));
         return;
       }
-      const targets = ready.filter((ws) => !legacy.has(ws));
+      const now = Date.now();
+      const targets = ready.filter((ws) => {
+        const askedAt = legacy.get(ws);
+        return askedAt === undefined || now - askedAt > legacyRetryMs;
+      });
       seq += 1;
       const id = `l${seq}`;
       const replies = [];
@@ -80,7 +87,10 @@ export function createBridge(options = {}) {
         clearTimeout(timer);
         locates.delete(id);
         const answered = new Set(replies.map((reply) => reply.ws));
-        for (const ws of targets) if (!answered.has(ws)) legacy.add(ws);
+        for (const ws of targets) {
+          if (answered.has(ws)) legacy.delete(ws);
+          else legacy.set(ws, Date.now());
+        }
         resolve({
           tabs: replies.flatMap((reply) => reply.tabs.map((tab) => ({ ...tab, client: reply.ws }))),
           unresponsive: ready.length - answered.size,

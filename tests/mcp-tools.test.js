@@ -2224,3 +2224,219 @@ test('robot 与页面不符时拒绝，不落到这个页面的机器人上', as
   assert.equal(write.ok, false);
   assert.match(write.error, /不是机器人 8888/);
 });
+
+// ---- 语音识别：替换词、热词、ASR 模型 ----
+
+function voiceConfig(overrides = {}) {
+  return {
+    asrModelId: 3,
+    maxSentenceSilence: 8,
+    disfluency: 0,
+    speechNoiseThreshold: 0,
+    speechNoiseThresholdSwitch: 0,
+    hotwordTemplateId: null,
+    customHotwords: [{ text: '豆浆机', weight: 4 }],
+    zhiLingNoiseCleanSwitch: 1,
+    zhiLingNoiseCleanThreshold: 4,
+    zhiLingBianYinSwitch: 0,
+    genderRecognitionSwitch: 1,
+    ...overrides,
+  };
+}
+
+function voiceApi(options = {}) {
+  const state = {
+    config: voiceConfig(options.config),
+    models: options.models || [
+      { id: 1, name: '智能语音模型-标准' },
+      { id: 3, name: '智能语音模型-高精度', supportCustomHotwords: true },
+    ],
+    templates: [{ templateId: 't1', templateName: '家电' }],
+    words: options.words || [{ id: 1, originalWord: '豆浆机', replacementWord: '豆浆机', matchMode: 1, matchModeName: '精确匹配', enableStatus: 1 }],
+    nextId: 1000,
+  };
+  const posts = [];
+  const ok = (data) => ({ ok: true, json: async () => ({ code: 0, data }) });
+  const fetchImpl = async (url, init = {}) => {
+    if (url.indexOf('/model/list') >= 0) return ok(state.models);
+    if (url.indexOf('/hotword/template/list') >= 0) return ok(state.templates);
+    if (url.indexOf('/config/query') >= 0) return ok(JSON.parse(JSON.stringify(state.config)));
+    if (url.indexOf('/config/save') >= 0) {
+      const body = JSON.parse(init.body);
+      posts.push({ url, body });
+      state.config = { ...state.config, ...body };
+      return ok(null);
+    }
+    if (url.indexOf('/replace-word/list') >= 0) {
+      const query = new URL(url, 'https://x').searchParams;
+      const page = Number(query.get('page')) || 1;
+      const pageSize = Math.min(Number(query.get('pageSize')) || 200, 100);
+      return ok({ total: state.words.length, list: state.words.slice((page - 1) * pageSize, page * pageSize) });
+    }
+    const body = init.body ? JSON.parse(init.body) : {};
+    posts.push({ url, body });
+    const item = state.words.find((word) => word.id === body.id);
+    if (url.indexOf('/replace-word/create') >= 0) {
+      state.words.push({ id: state.nextId++, enableStatus: 1, matchModeName: '', ...body });
+      return ok(null);
+    }
+    if (url.indexOf('/replace-word/update') >= 0) {
+      Object.assign(item, body);
+      return ok(null);
+    }
+    if (url.indexOf('/replace-word/status') >= 0) {
+      item.enableStatus = body.enableStatus;
+      return ok(null);
+    }
+    if (url.indexOf('/replace-word/delete') >= 0) {
+      state.words = state.words.filter((word) => word.id !== body.id);
+      return ok(null);
+    }
+    throw new Error(`没预料到的请求：${url}`);
+  };
+  return { fetchImpl, posts, state };
+}
+
+test('voice asr_get：读出模型、热词模板和已配的热词', async () => {
+  const api = voiceApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('voice', { action: 'asr_get' });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.robotId, '10303');
+  assert.equal(result.hotwordSupported, true);
+  assert.equal(result.asrModelId, 3);
+  assert.deepEqual(result.customHotwords, [{ text: '豆浆机', weight: 4 }]);
+  assert.equal(result.models.length, 2);
+  assert.equal(result.templates[0].templateName, '家电');
+});
+
+test('voice asr_save：热词整份替换，按页面规则拼出 3 号模型的 payload 并回读核对', async () => {
+  const api = voiceApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const result = await tools.call('voice', {
+    action: 'asr_save',
+    customHotwords: [{ text: '豆浆机', weight: 50 }, '破壁机', { text: '豆浆机', weight: 1 }],
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.verified, true);
+  const body = api.posts[0].body;
+  assert.equal(body.asrModelId, 3);
+  assert.deepEqual(body.customHotwords, [{ text: '豆浆机', weight: 50 }, { text: '破壁机', weight: 4 }], '重复词按文本去重，字符串词按默认权重 4');
+  assert.equal(body.zhiLingNoiseCleanSwitch, 1, '没点名的字段保持原样');
+  assert.equal(body.genderRecognitionSwitch, 1);
+  assert.equal('disfluency' in body, true);
+  assert.deepEqual(api.state.config.customHotwords, body.customHotwords);
+});
+
+test('voice asr_save：热词不合规、模型不是 3 号或不支持热词时整批拒绝，不发请求', async () => {
+  const api = voiceApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const call = (args) => tools.call('voice', { action: 'asr_save', ...args });
+
+  const tooLong = await call({ customHotwords: [{ text: '一二三四五六七八九十十一十二三四五' }] });
+  assert.equal(tooLong.ok, false);
+  assert.match(tooLong.error, /最多 15 个字符/);
+
+  const tooManySegments = await call({ customHotwords: [{ text: 'a b c d e f g h' }] });
+  assert.match(tooManySegments.error, /最多 7 段/);
+
+  const badWeight = await call({ customHotwords: [{ text: '豆浆机', weight: 6 }] });
+  assert.match(badWeight.error, /权重必须是整数 1–5，或 50/);
+
+  const superWords = await call({ customHotwords: Array.from({ length: 51 }, (_, i) => ({ text: `词${i}`, weight: 50 })) });
+  assert.match(superWords.error, /最多 50 个/);
+
+  const wrongModel = await call({ asrModelId: 1, customHotwords: [{ text: '豆浆机' }] });
+  assert.match(wrongModel.error, /只能在 3 号 ASR 模型/);
+
+  const nothing = await tools.call('voice', { action: 'asr_save' });
+  assert.match(nothing.error, /至少要传/);
+
+  assert.equal(api.posts.length, 0, '被拒绝的批次不发请求');
+
+  const unsupported = voiceApi({ models: [{ id: 1, name: '标准' }, { id: 3, name: '高精度' }] });
+  const rejected = await setup({ fetchImpl: unsupported.fetchImpl }).tools.call('voice', { action: 'asr_save', customHotwords: [{ text: '豆浆机' }] });
+  assert.equal(rejected.ok, false);
+  assert.match(rejected.error, /不支持热词/);
+  assert.equal(unsupported.posts.length, 0);
+});
+
+test('voice asr_save：换模型时带上热词；不碰热词时原样保留', async () => {
+  const api = voiceApi({ config: { asrModelId: 1, customHotwords: [] } });
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+
+  const onlyModel = await tools.call('voice', { action: 'asr_save', asrModelId: 1 });
+  assert.equal(onlyModel.ok, true, JSON.stringify(onlyModel));
+  assert.equal('customHotwords' in api.posts[0].body, false, '没有热词、模型也不支持时不发这个字段');
+  assert.equal(api.posts[0].body.zhiLingNoiseCleanSwitch, 0, '1 号模型不带智聆开关');
+  assert.equal(api.posts[0].body.genderRecognitionSwitch, 0);
+  assert.equal('disfluency' in api.posts[0].body, false);
+
+  const switched = await tools.call('voice', { action: 'asr_save', asrModelId: 3, customHotwords: [{ text: '豆浆机' }] });
+  assert.equal(switched.ok, true, JSON.stringify(switched));
+  assert.equal(api.posts[1].body.asrModelId, 3);
+
+  const back = await tools.call('voice', { action: 'asr_save', asrModelId: 1 });
+  assert.equal(back.ok, true, JSON.stringify(back));
+  assert.deepEqual(api.posts[2].body.customHotwords, [{ text: '豆浆机', weight: 4 }], '已有热词在换模型时保留并照发');
+});
+
+test('voice replace_*：列表分页拉全，增删改查后回读核对', async () => {
+  const words = Array.from({ length: 150 }, (_, i) => ({
+    id: i + 1,
+    originalWord: `词${i}`,
+    replacementWord: `改${i}`,
+    matchMode: 1,
+    matchModeName: '精确匹配',
+    enableStatus: i % 2,
+  }));
+  const api = voiceApi({ words });
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const call = (args) => tools.call('voice', args);
+
+  const list = await call({ action: 'replace_list' });
+  assert.equal(list.ok, true, JSON.stringify(list));
+  assert.equal(list.total, 150);
+  assert.equal(list.list.length, 150, '接口一页最多给 100 条时，第二页也拉回来了');
+  assert.equal(list.enabled, 75);
+
+  const created = await call({ action: 'replace_create', originalWord: ' 豆浆机 ', replacementWord: '破壁机', matchMode: 2 });
+  assert.equal(created.ok, true, JSON.stringify(created));
+  assert.equal(created.verified, true);
+  assert.equal(created.item.originalWord, '豆浆机', '首尾空格去掉');
+  assert.equal(created.total, 151);
+
+  const updated = await call({ action: 'replace_update', id: created.item.id, originalWord: '豆浆机', replacementWord: '破壁机', matchMode: 1 });
+  assert.equal(updated.ok, true, JSON.stringify(updated));
+  assert.equal(updated.item.replacementWord, '破壁机');
+
+  const disabled = await call({ action: 'replace_status', id: created.item.id, enableStatus: 0 });
+  assert.equal(disabled.ok, true, JSON.stringify(disabled));
+  assert.equal(disabled.item.enableStatus, 0);
+
+  const deleted = await call({ action: 'replace_delete', id: created.item.id });
+  assert.equal(deleted.ok, true, JSON.stringify(deleted));
+  assert.equal(deleted.total, 150);
+});
+
+test('voice replace_create：不合规或超过上限时拒绝，不发请求', async () => {
+  const api = voiceApi({
+    words: Array.from({ length: 200 }, (_, i) => ({ id: i + 1, originalWord: `词${i}`, replacementWord: `改${i}`, matchMode: 1, enableStatus: 1 })),
+  });
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const call = (args) => tools.call('voice', { action: 'replace_create', ...args });
+
+  assert.match((await call({ originalWord: '', replacementWord: 'x' })).error, /不能为空/);
+  assert.match((await call({ originalWord: 'x'.repeat(51), replacementWord: 'y' })).error, /不能超过 50 个字符/);
+  assert.match((await call({ originalWord: '一样', replacementWord: '一样' })).error, /不能相同/);
+  assert.match((await call({ originalWord: 'a', replacementWord: 'b', matchMode: 3 })).error, /只能是 1（精确）或 2（模糊）/);
+  assert.match((await call({ originalWord: 'a', replacementWord: 'b' })).error, /上限 200 条/);
+  assert.equal(api.posts.length, 0);
+
+  const missing = await tools.call('voice', { action: 'replace_update', originalWord: 'a', replacementWord: 'b' });
+  assert.match(missing.error, /要传替换词 id/);
+  const ghost = await tools.call('voice', { action: 'replace_delete', id: 9999 });
+  assert.match(ghost.error, /没有 id 为 9999 的替换词/);
+  assert.match((await tools.call('voice', { action: 'nope' })).error, /不认识的 action/);
+  assert.equal(api.posts.length, 0);
+});
