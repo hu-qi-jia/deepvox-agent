@@ -1073,6 +1073,23 @@ async function toolVoice(args) {
   }
 }
 
+const FAQ_ACTIONS = ['category_list', 'category_create', 'category_update', 'category_delete', 'list', 'get', 'create', 'update', 'delete', 'set_status'];
+
+/** 问答知识库（知识管理 → 问答）：FAQ 分组和 FAQ 的增删改查。校验和拼 payload 都在扩展里，这里只转发和查确认。 */
+async function toolFaq(args) {
+  const action = String(args.action || '').trim();
+  if (!FAQ_ACTIONS.includes(action)) return { ok: false, error: `action 只能是 ${FAQ_ACTIONS.join('、')}。` };
+  if ((action === 'delete' || action === 'category_delete') && args.confirm !== true) {
+    const what = action === 'delete' ? '删除 FAQ 不可撤销。' : '删除 FAQ 分组不可撤销（分组下还有 FAQ 时会被接口拒绝）。';
+    return { ok: false, error: `${what}确认删除请传 confirm: true。` };
+  }
+  try {
+    return await call('faq', { ...args, action });
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+}
+
 // 同时开着多个机器人或多个 Chrome 账号时，用它指定目标。
 const ROBOT_PROPERTY = Object.freeze({
   type: 'string',
@@ -1340,6 +1357,39 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'huru_faq',
+    description:
+      '问答知识库 / FAQ（知识管理 → 问答；账号级的，多账号时用 robot 选账号）。FAQ 分组（页面上叫「问答知识分类」）：category_list 看分组树；category_create 建分组（name 最多 20 字；一级分组不传 parentId，子分组传 parentId，最多 6 级）；category_update 改名（id + name）；category_delete 删分组（confirm: true；下面还有 FAQ 时接口会拒绝，提示里带原因）。FAQ：list 列出（categoryId / keyword / status 0 启用 1 停用 / page / pageSize）；get 看详情；create 新建（categoryId 必填；standardQa 标准问 ≤ 20 字；voiceText 回复话术 ≤ 300 字；corpus 相似问 / 关键词 keywords 至少填一个，corpus 每条 ≤ 200 字；actionType 回答后动作，默认 0 回到主流程，3 转接至客服 / 4 转接至客服组 / 7 转接至 IVR 要带 targetId）；update 改单条（只传要改的字段，其余沿用原值）；delete 删除（confirm: true）；set_status 启用 / 停用（status 0 启用、1 停用）。每次写入回读核对，返回里带 verified。要让机器人用上 FAQ，还要在场景配置里写「启用 FAQ 知识库」和「FAQ 库」（scenes 里用 huru_push 传 scene）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: FAQ_ACTIONS, description: '要执行的操作' },
+        robot: ROBOT_PROPERTY,
+        id: { type: 'number', description: 'FAQ 分组 id（category_update / category_delete）或 FAQ id（get / update / delete / set_status）' },
+        name: { type: 'string', description: 'FAQ 分组名称，最多 20 字（category_create / category_update）' },
+        parentId: { type: 'number', description: '父分组 id（category_create）；不传或 -1 建一级分组' },
+        categoryId: { type: 'number', description: 'FAQ 所属分组 id（create 必填；list 按分组筛选；update 可用来换分组）' },
+        standardQa: { type: 'string', description: '标准问，最多 20 字' },
+        corpus: { type: 'array', items: { type: 'string' }, description: '问法语料 / 相似问，每条最多 200 字；和 keywords 至少填一个' },
+        keywords: { type: 'array', items: { type: 'string' }, description: '关键词 / 正则；和 corpus 至少填一个' },
+        voiceText: { type: 'string', description: '回复话术，最多 300 字；变量写成 ${变量id}' },
+        attributeClassifyId: { type: 'number', enum: [1, 2, 3], description: '知识类型：1 常规知识（默认）、2 敏感词、3 寒暄词' },
+        actionType: { type: ['number', 'string'], description: '回答后动作：0 回到主流程（默认）、1 挂机、3 转接至客服、4 转接至客服组、5 默认路由、6 等待用户回答、7 转接至 IVR；中文也认（回到主流程 / 挂机 / 转接至客服 / 转接至客服组 / 默认路由 / 等待用户回答 / 转接至IVR）' },
+        targetId: { type: ['number', 'string'], description: '转接对象 id：actionType 为 3（客服）、4（客服组）、7（IVR）时必填' },
+        allowInterrupt: { type: 'number', enum: [0, 1], description: '是否允许打断：1 允许，0 不允许；不限传 null 或不传' },
+        interruptPercent: { type: 'number', description: '允许打断时的打断概率 0~100（allowInterrupt 为 1 时必填）' },
+        extraConfig: { type: 'object', description: '扩展配置（规则话术、短信设置等），不传或 {}' },
+        keyword: { type: 'string', description: '按标准问关键字搜索（list）' },
+        status: { type: 'number', enum: [0, 1], description: '状态（list 筛选 / set_status）：0 启用、1 停用' },
+        page: { type: 'number', description: '页码，默认 1（list）' },
+        pageSize: { type: 'number', description: '每页条数，默认 20，最大 200（list）' },
+        confirm: { type: 'boolean', description: '确认删除，传 true（delete / category_delete）' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const rpc = createRpc({
@@ -1361,6 +1411,7 @@ const rpc = createRpc({
       if (name === 'huru_publish') return toolPublish(params);
       if (name === 'huru_variable') return toolVariable(params);
       if (name === 'huru_voice') return toolVoice(params);
+      if (name === 'huru_faq') return toolFaq(params);
       throw new Error(`Unknown tool: ${name}`);
     });
   },

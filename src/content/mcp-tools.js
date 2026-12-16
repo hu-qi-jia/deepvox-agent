@@ -53,6 +53,52 @@
   const REPLACE_WORD_LIMIT = 200;
   const REPLACE_WORD_PAGE_SIZE = 200;
   const REPLACE_WORD_MAX_LENGTH = 50;
+  // 问答知识库（知识管理 → 问答；页面脚本，2026-12-16 确认）。FAQ 分类是账号级的，和机器人无关。
+  const KNOWLEDGE_API = '/api/deepvox/console/knowledge';
+  const CATEGORY_API = '/api/deepvox/console/category';
+  const FAQ_CATEGORY_LIST_API = '/api/deepvox/console/v3/agent/config/faq/categories';
+  const FAQ_CONFIG_DEFAULTS = Object.freeze({
+    enabled: false,
+    categoryIds: [],
+    answerStrategy: 'ORIGINAL',
+    scoreThreshold: 95,
+    fallbackTopK: 5,
+    fallbackMinScore: 60,
+  });
+  const FAQ_LIMITS = Object.freeze({
+    categoryName: 20,
+    categoryLevels: 6,
+    standardQa: 20,
+    corpus: 200,
+    voiceText: 300,
+    total: 200,
+  });
+  // 回答后动作（页面「回答后动作」下拉和转接方式合并后的值）：0 回到主流程、1 挂机、3 转接至客服、
+  // 4 转接至客服组、5 默认路由、6 等待用户回答、7 转接至 IVR。3 / 4 / 7 要带转接对象 targetId。
+  const FAQ_ACTION_TYPES = Object.freeze([0, 1, 3, 4, 5, 6, 7]);
+  const FAQ_ACTION_NAMES = Object.freeze({
+    0: '回到主流程',
+    1: '挂机',
+    3: '转接至客服',
+    4: '转接至客服组',
+    5: '默认路由',
+    6: '等待用户回答',
+    7: '转接至IVR',
+  });
+  const FAQ_ACTION_LABELS = Object.freeze({
+    回到主流程: 0,
+    挂机: 1,
+    转人工: 3,
+    转接至客服: 3,
+    转接至客服组: 4,
+    默认路由: 5,
+    等待用户回答: 6,
+    转接至IVR: 7,
+  });
+  // knowledge/batch 的 type：0 启用、1 停用、2 移动、3 删除（和页面状态枚举一致）。
+  const FAQ_BATCH_ENABLE = 0;
+  const FAQ_BATCH_DISABLE = 1;
+  const FAQ_BATCH_DELETE = 3;
   const GLOBAL_SCENE_NAME = '全局配置';
   const CATALOG_TIMEOUT_MS = 3000;
   const API_TIMEOUT_MS = 15000;
@@ -701,9 +747,12 @@
         count: groups.length,
         max: apiField(table, 'completionConfig_handoffRuleGroups').max,
       });
+      // FAQ 配置：接口里没给这一段时按页面默认值显示。
+      const faq = faqConfigOf(detail);
       for (const field of table) {
+        const raw =
+          field.id.indexOf('faqConfig_') === 0 ? readNode({ faqConfig: faq }, fieldPath(field.id)) : readNode(detail, fieldPath(field.id));
         if (field.kind === 'select') {
-          const raw = readNode(detail, fieldPath(field.id));
           const available = typeof raw === 'string';
           const option = available ? field.options.find((item) => item.value === String(raw).toUpperCase()) : null;
           fields.push({
@@ -717,7 +766,6 @@
             max: null,
           });
         } else if (field.kind === 'switch') {
-          const raw = readNode(detail, fieldPath(field.id));
           const available = typeof raw === 'number' || typeof raw === 'boolean';
           fields.push({
             id: field.id,
@@ -741,7 +789,6 @@
             max: null,
           });
         } else if (field.kind === 'slots') {
-          const raw = readNode(detail, fieldPath(field.id));
           const slots = PromptMcpList.normalizeSlots(raw);
           fields.push({
             id: field.id,
@@ -753,9 +800,47 @@
             count: slots.length,
             max: null,
           });
+        } else if (field.kind === 'number') {
+          const available = typeof raw === 'number';
+          fields.push({
+            id: field.id,
+            label: field.label,
+            kind: 'number',
+            available,
+            hidden: false,
+            text: available ? String(raw) : '',
+            count: available ? raw : null,
+            max: field.max,
+            min: field.min,
+          });
+        } else if (field.kind === 'idList') {
+          const list = Array.isArray(raw) ? raw.map(Number).filter((n) => Number.isFinite(n)) : [];
+          fields.push({
+            id: field.id,
+            label: field.label,
+            kind: 'idList',
+            available: Array.isArray(raw),
+            hidden: false,
+            text: list.join(', '),
+            count: list.length,
+            max: null,
+          });
         }
       }
       return fields;
+    }
+
+    /** 场景的 FAQ 配置：接口里没给这一段（或只给了部分）时补页面默认值。 */
+    function faqConfigOf(detail) {
+      const raw = detail && detail.faqConfig && typeof detail.faqConfig === 'object' ? detail.faqConfig : {};
+      return {
+        enabled: raw.enabled === true || Number(raw.enabled) === 1,
+        categoryIds: Array.isArray(raw.categoryIds) ? raw.categoryIds.map(Number).filter((n) => Number.isFinite(n)) : [],
+        answerStrategy: typeof raw.answerStrategy === 'string' && raw.answerStrategy ? raw.answerStrategy : FAQ_CONFIG_DEFAULTS.answerStrategy,
+        scoreThreshold: typeof raw.scoreThreshold === 'number' ? raw.scoreThreshold : FAQ_CONFIG_DEFAULTS.scoreThreshold,
+        fallbackTopK: typeof raw.fallbackTopK === 'number' ? raw.fallbackTopK : FAQ_CONFIG_DEFAULTS.fallbackTopK,
+        fallbackMinScore: typeof raw.fallbackMinScore === 'number' ? raw.fallbackMinScore : FAQ_CONFIG_DEFAULTS.fallbackMinScore,
+      };
     }
 
     /** 接口返回的 detail → 全局字段的展示形态（22 个文本 + 全局红线 / 意图调教 + 数字 / 选择）。 */
@@ -1262,6 +1347,22 @@
         };
       }
 
+      if (field.kind === 'idList') {
+        const text = String(entry.text === null || entry.text === undefined ? '' : entry.text).trim();
+        const ids = [];
+        if (text) {
+          for (const part of text.split(/[\s,，、;；]+/)) {
+            if (!part) continue;
+            if (!/^\d+$/.test(part) || Number(part) <= 0) {
+              return { problem: `${field.label}：要填正整数 id（用逗号或换行分隔），现在是「${part}」` };
+            }
+            const number = Number(part);
+            if (!ids.includes(number)) ids.push(number);
+          }
+        }
+        return { item: { field, path, value: ids, count: ids.length } };
+      }
+
       if (field.kind === 'slots') {
         const parsed = PromptMcpList.textToSlots(entry.text);
         if (parsed.error) return { problem: parsed.error };
@@ -1293,6 +1394,10 @@
 
     /** 回读核对：列表类字段先规整再比（接口会省掉值为 null 的键、键的顺序也不一定）。 */
     function sameValue(kind, actual, expected) {
+      if (kind === 'idList') {
+        const sortIds = (value) => (Array.isArray(value) ? value.map(Number).filter((n) => Number.isFinite(n)).sort((a, b) => a - b) : []);
+        return JSON.stringify(sortIds(actual)) === JSON.stringify(sortIds(expected));
+      }
       if (kind === 'groups') return PromptMcpList.sameGroups(actual, expected);
       if (kind === 'fixedGroups') return PromptMcpList.sameFixedGroups(actual, expected);
       if (kind === 'slots') return PromptMcpList.sameSlots(actual, expected);
@@ -1403,26 +1508,54 @@
     }
 
     /**
-     * 场景配置里互相牵连的规则，按写入后的最终状态校验（规则来自页面脚本，2026-12-11 确认）：
-     * 专家模式要求专家 Prompt 非空；普通模式要求处理流程和完成条件非空。
+     * 场景配置里互相牵连的规则，按写入后的最终状态校验（规则来自页面脚本，2026-12-11、2026-12-16 确认）：
+     * 专家模式要求专家 Prompt 非空；普通模式要求处理流程和完成条件非空；
+     * 启用 FAQ 知识库时至少要选一个 FAQ 库，选的库必须还在（读不到分类清单时不拦）。
      * 只有这一批碰到了相关字段才管。
      */
-    function checkSceneRules(prepared, detail) {
+    async function checkSceneRules(prepared, detail) {
       const written = new Set(prepared.map((item) => item.field.id));
       const touches = (ids) => ids.some((id) => written.has(id));
-      if (!touches(['configMode', 'promptConfig_systemPrompt', 'promptConfig_processFlow', 'completionConfig_criteria'])) return [];
       const value = (id) => (written.has(id) ? prepared.find((item) => item.field.id === id).value : readNode(detail, fieldPath(id)));
       const text = (id) => (typeof value(id) === 'string' ? value(id).trim() : '');
       const problems = [];
-      const mode = String(value('configMode') || 'STANDARD').toUpperCase() === 'EXPERT' ? 'EXPERT' : 'STANDARD';
-      if (mode === 'EXPERT') {
-        if (!text('promptConfig_systemPrompt')) problems.push('配置模式选「专家」时，专家 Prompt 必须填写');
-      } else {
-        if (!text('promptConfig_processFlow')) problems.push('配置模式选「普通」时，处理流程必须填写');
-        const criteria = value('completionConfig_criteria');
-        const list = Array.isArray(criteria) ? criteria : [];
-        if (!list.some((item) => String(item === null || item === undefined ? '' : item).trim())) {
-          problems.push('配置模式选「普通」时，完成条件至少要有一条');
+      if (touches(['configMode', 'promptConfig_systemPrompt', 'promptConfig_processFlow', 'completionConfig_criteria'])) {
+        const mode = String(value('configMode') || 'STANDARD').toUpperCase() === 'EXPERT' ? 'EXPERT' : 'STANDARD';
+        if (mode === 'EXPERT') {
+          if (!text('promptConfig_systemPrompt')) problems.push('配置模式选「专家」时，专家 Prompt 必须填写');
+        } else {
+          if (!text('promptConfig_processFlow')) problems.push('配置模式选「普通」时，处理流程必须填写');
+          const criteria = value('completionConfig_criteria');
+          const list = Array.isArray(criteria) ? criteria : [];
+          if (!list.some((item) => String(item === null || item === undefined ? '' : item).trim())) {
+            problems.push('配置模式选「普通」时，完成条件至少要有一条');
+          }
+        }
+      }
+      if (touches(['faqConfig_enabled', 'faqConfig_categoryIds'])) {
+        const faq = faqConfigOf(detail);
+        const enabled = written.has('faqConfig_enabled') ? value('faqConfig_enabled') === true : faq.enabled === true;
+        const ids = written.has('faqConfig_categoryIds') ? value('faqConfig_categoryIds') : faq.categoryIds;
+        const list = Array.isArray(ids) ? ids : [];
+        if (enabled && !list.length) problems.push('启用 FAQ 知识库时至少选一个 FAQ 库（FAQ 库）');
+        if (list.length) {
+          let known = null;
+          try {
+            const data = await apiFetch(FAQ_CATEGORY_LIST_API);
+            if (Array.isArray(data)) {
+              known = new Set(
+                data
+                  .filter((item) => item && typeof item.id === 'number' && (item.status === undefined || Number(item.status) === 0))
+                  .map((item) => item.id),
+              );
+            }
+          } catch (error) {
+            known = null; // 读不到分类清单就不拦。
+          }
+          if (known) {
+            const missing = list.filter((id) => !known.has(Number(id)));
+            if (missing.length) problems.push(`FAQ 库里没有这些 id：${missing.join('、')}（可能已失效，用 huru_faq 的 category_list 重新确认）`);
+          }
         }
       }
       return problems;
@@ -1534,7 +1667,7 @@
         if (result.problem) problems.push(result.problem);
         else prepared.push(result.item);
       }
-      for (const problem of checkSceneRules(prepared, detail)) problems.push(problem);
+      for (const problem of await checkSceneRules(prepared, detail)) problems.push(problem);
 
       if (problems.length) return { ok: false, error: `整批未写入：${problems.join('；')}`, problems };
 
@@ -1594,9 +1727,23 @@
       const payload = cloneJson(detail);
       delete payload.dbCreateTime;
       delete payload.dbUpdateTime;
+      // FAQ 配置：接口里没有这一段时按页面默认值补齐（页面保存时也是整段发）。
+      const touchesFaq = rest.some((item) => item.field.id.indexOf('faqConfig_') === 0);
+      if (touchesFaq) {
+        const currentFaq = payload.faqConfig && typeof payload.faqConfig === 'object' ? payload.faqConfig : {};
+        payload.faqConfig = { ...FAQ_CONFIG_DEFAULTS, ...currentFaq };
+      }
       for (const item of rest) {
         setPath(payload, item.path, item.value);
         if (item.targetPath) setPath(payload, item.targetPath, item.targetValue);
+      }
+      // 页面规则：FAQ 与 RAG 二选一；启用 FAQ 时把 RAG 关掉（和页面切换开关时一样）。
+      let disabledRag = false;
+      if (touchesFaq && payload.faqConfig && (payload.faqConfig.enabled === true || Number(payload.faqConfig.enabled) === 1)) {
+        if (payload.ragConfig && typeof payload.ragConfig === 'object' && payload.ragConfig.enabled) {
+          payload.ragConfig.enabled = false;
+          disabledRag = true;
+        }
       }
       if (rest.some((item) => item.field.kind === 'groups')) {
         // 和页面保存时一样：旧的扁平字段 handoffCriteria 不再发，顶层转人工方式规整成数字。
@@ -1623,6 +1770,9 @@
       });
       if (enabledItem && !saved.ok && /^保存失败/.test(saved.error || '')) {
         saved.error = `场景启用状态已修改，但其余字段保存失败：${saved.error}`;
+      }
+      if (disabledRag && saved && saved.ok) {
+        saved.warning = `${saved.warning ? `${saved.warning}；` : ''}已同时关闭 RAG：页面规则是 FAQ 与 RAG 二选一，启用 FAQ 后 RAG 不生效。`;
       }
       return saved;
     }
@@ -2734,6 +2884,429 @@
       }
     }
 
+    // ---- 问答知识库（知识管理 → 问答）：FAQ 分组（问答知识分类）和 FAQ ----
+
+    function faqText(value) {
+      return String(value === null || value === undefined ? '' : value).trim();
+    }
+
+    function faqId(value) {
+      const number = Number(value);
+      return Number.isInteger(number) && number > 0 ? number : null;
+    }
+
+    function faqLines(value) {
+      if (Array.isArray(value)) return value.map(faqText).filter(Boolean);
+      if (typeof value === 'string') return value.split(/\r?\n/).map(faqText).filter(Boolean);
+      return [];
+    }
+
+    function faqJsonPost(path, body) {
+      return apiFetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    }
+
+    /** ${变量id} → 变量 id 数组（和页面里一样）。 */
+    function faqVariables(text) {
+      const ids = [];
+      const re = /\$\{(-?\d+)\}/g;
+      let match = re.exec(text);
+      while (match) {
+        const id = Number(match[1]);
+        if (!ids.includes(id)) ids.push(id);
+        match = re.exec(text);
+      }
+      return ids;
+    }
+
+    /** FAQ 分组：category/list 返回全部，按 parentId 拼成树；根节点的 parentId 记成 -1。 */
+    async function faqCategories() {
+      const data = await apiFetch(`${CATEGORY_API}/list`);
+      const raw = Array.isArray(data) ? data : data && Array.isArray(data.list) ? data.list : [];
+      const list = [];
+      const visit = (items, parentHint) => {
+        for (const item of Array.isArray(items) ? items : []) {
+          if (!item || item.id === undefined || item.id === null) continue;
+          const id = Number(item.id);
+          if (!Number.isFinite(id)) continue;
+          const rawParent = item.parentId !== undefined ? item.parentId : item.parentid;
+          const parentId =
+            parentHint !== undefined ? parentHint : rawParent === undefined || rawParent === null || Number(rawParent) <= 0 ? -1 : Number(rawParent);
+          list.push({ id, name: faqText(item.name), parentId });
+          if (Array.isArray(item.children) && item.children.length) visit(item.children, id);
+        }
+      };
+      visit(raw);
+      const byId = new Map(list.map((item) => [item.id, { id: item.id, name: item.name, parentId: item.parentId, children: [] }]));
+      const roots = [];
+      for (const node of byId.values()) {
+        const parent = node.parentId === -1 ? null : byId.get(node.parentId);
+        if (parent) parent.children.push(node);
+        else roots.push(node);
+      }
+      return { list, tree: roots };
+    }
+
+    function faqCategoryLevel(list, id) {
+      const byId = new Map(list.map((item) => [item.id, item]));
+      let level = 1;
+      let current = byId.get(id);
+      const seen = new Set();
+      while (current && current.parentId !== -1 && !seen.has(current.id)) {
+        seen.add(current.id);
+        const parent = byId.get(current.parentId);
+        if (!parent) break;
+        current = parent;
+        level += 1;
+      }
+      return level;
+    }
+
+    async function faqCategoryCreate(args) {
+      const name = faqText(args.name);
+      if (!name) return { ok: false, error: '要填 FAQ 分组名称（name）。' };
+      if ([...name].length > FAQ_LIMITS.categoryName) {
+        return { ok: false, error: `FAQ 分组名称最多 ${FAQ_LIMITS.categoryName} 个字，现在 ${[...name].length} 个。` };
+      }
+      const parentId = args.parentId === undefined || args.parentId === null || args.parentId === '' ? -1 : Number(args.parentId);
+      if (!Number.isInteger(parentId) || parentId < -1) return { ok: false, error: `parentId 不对：${args.parentId}。` };
+      const before = await faqCategories();
+      if (parentId !== -1) {
+        if (!before.list.some((item) => item.id === parentId)) return { ok: false, error: `没有 id 为 ${parentId} 的 FAQ 分组。` };
+        if (faqCategoryLevel(before.list, parentId) >= FAQ_LIMITS.categoryLevels) {
+          return { ok: false, error: `最多支持 ${FAQ_LIMITS.categoryLevels} 级 FAQ 分组。` };
+        }
+      }
+      const added = await faqJsonPost(`${CATEGORY_API}/add`, { name, parentId });
+      const after = await faqCategories();
+      const addedId = added && typeof added === 'object' ? faqId(added.id) : faqId(added);
+      const oldIds = new Set(before.list.map((item) => item.id));
+      const created =
+        (addedId !== null ? after.list.find((item) => item.id === addedId) : null) ||
+        after.list.find((item) => !oldIds.has(item.id) && item.name === name && item.parentId === parentId) ||
+        null;
+      if (!created) return { ok: true, verified: false, warning: '已提交，但回读没找到这个 FAQ 分组。' };
+      return { ok: true, verified: true, category: created };
+    }
+
+    async function faqCategoryUpdate(args) {
+      const id = faqId(args.id);
+      if (id === null) return { ok: false, error: '要传 FAQ 分组 id（正整数）。' };
+      const name = faqText(args.name);
+      if (!name) return { ok: false, error: '要填 FAQ 分组名称（name）。' };
+      if ([...name].length > FAQ_LIMITS.categoryName) {
+        return { ok: false, error: `FAQ 分组名称最多 ${FAQ_LIMITS.categoryName} 个字，现在 ${[...name].length} 个。` };
+      }
+      const before = await faqCategories();
+      if (!before.list.some((item) => item.id === id)) return { ok: false, error: `没有 id 为 ${id} 的 FAQ 分组。` };
+      await faqJsonPost(`${CATEGORY_API}/edit`, { id, name });
+      const after = await faqCategories();
+      const item = after.list.find((entry) => entry.id === id) || null;
+      if (!item || item.name !== name) {
+        return { ok: false, verified: false, category: item, error: '已提交，但回读发现这个 FAQ 分组的名称和写入内容不一致。' };
+      }
+      return { ok: true, verified: true, category: item };
+    }
+
+    async function faqCategoryDelete(args) {
+      const id = faqId(args.id);
+      if (id === null) return { ok: false, error: '要传 FAQ 分组 id（正整数）。' };
+      const before = await faqCategories();
+      const target = before.list.find((item) => item.id === id) || null;
+      if (!target) return { ok: false, error: `没有 id 为 ${id} 的 FAQ 分组。` };
+      await faqJsonPost(`${CATEGORY_API}/delete`, { id });
+      const after = await faqCategories();
+      if (after.list.some((item) => item.id === id)) {
+        return { ok: false, verified: false, error: '已提交删除，但回读发现这个 FAQ 分组还在。' };
+      }
+      return { ok: true, verified: true, deleted: target };
+    }
+
+    async function faqList(args) {
+      const page = args.page === undefined || args.page === null ? 1 : Number(args.page);
+      const pageSize = args.pageSize === undefined || args.pageSize === null ? 20 : Number(args.pageSize);
+      if (!Number.isInteger(page) || page < 1) return { ok: false, error: `page 要填正整数，现在是 ${args.page}。` };
+      if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 200) {
+        return { ok: false, error: `pageSize 要在 1 到 200 之间，现在是 ${args.pageSize}。` };
+      }
+      const params = { page, pageSize };
+      if (args.keyword !== undefined && args.keyword !== null && String(args.keyword).trim()) params.keyword = String(args.keyword).trim();
+      if (args.status !== undefined && args.status !== null && args.status !== '') {
+        const status = Number(args.status);
+        if (status !== 0 && status !== 1) return { ok: false, error: `status 只能是 0（启用）或 1（停用），现在是 ${args.status}。` };
+        params.status = status;
+      }
+      if (args.categoryId !== undefined && args.categoryId !== null && args.categoryId !== '') {
+        const categoryId = faqId(args.categoryId);
+        if (categoryId === null) return { ok: false, error: `categoryId 不对：${args.categoryId}。` };
+        params.categoryId = categoryId;
+      }
+      const data = await apiFetch(apiUrl(`${KNOWLEDGE_API}/list`, params));
+      const list = Array.isArray(data) ? data : data && Array.isArray(data.list) ? data.list : [];
+      const total = data && !Array.isArray(data) && typeof data.total === 'number' ? data.total : list.length;
+      return { ok: true, total, page, pageSize, list };
+    }
+
+    async function faqGet(args) {
+      const id = faqId(args.id);
+      if (id === null) return { ok: false, error: '要传 FAQ 的 id（正整数）。' };
+      const data = await apiFetch(apiUrl(`${KNOWLEDGE_API}/detail`, { id }));
+      if (!data || typeof data !== 'object') return { ok: false, error: `没有读到 id 为 ${id} 的 FAQ。` };
+      return { ok: true, faq: data };
+    }
+
+    async function faqFindByText(standardQa, categoryId) {
+      try {
+        const data = await apiFetch(apiUrl(`${KNOWLEDGE_API}/list`, { page: 1, pageSize: 50, keyword: standardQa, categoryId }));
+        const list = Array.isArray(data) ? data : data && Array.isArray(data.list) ? data.list : [];
+        return list.filter((item) => faqText(item.standardQa) === standardQa);
+      } catch (error) {
+        return [];
+      }
+    }
+
+    function faqActionTypeOf(value) {
+      let raw = value;
+      if (typeof raw === 'string' && /^\d+$/.test(raw.trim())) raw = Number(raw.trim());
+      if (typeof raw === 'string') {
+        const label = raw.trim();
+        if (Object.prototype.hasOwnProperty.call(FAQ_ACTION_LABELS, label)) return { value: FAQ_ACTION_LABELS[label] };
+        return { error: `actionType 不认识「${value}」。只能是 ${FAQ_ACTION_TYPES.join(' / ')}，或写中文：${Object.keys(FAQ_ACTION_LABELS).join('、')}` };
+      }
+      if (FAQ_ACTION_TYPES.includes(raw)) return { value: raw };
+      return { error: `actionType 只能是 ${FAQ_ACTION_TYPES.join(' / ')}，现在是 ${JSON.stringify(value)}` };
+    }
+
+    /**
+     * 校验并按页面保存时的格式拼 knowledge/save 的 body（页面脚本里的 th 函数，2026-12-16 确认）。
+     * current 是编辑前的详情（新建传 null）。返回 { body } 或 { problem }。
+     */
+    async function buildFaqBody(input, current) {
+      const pick = (key, fallback) => (input[key] !== undefined ? input[key] : current && current[key] !== undefined ? current[key] : fallback);
+      const problems = [];
+      const categoryId = faqId(pick('categoryId', null));
+      if (categoryId === null) problems.push('categoryId（FAQ 所属分组 id）必填，且要是正整数');
+      const standardQa = faqText(pick('standardQa', ''));
+      if (!standardQa) problems.push('standardQa（标准问）不能为空');
+      else if ([...standardQa].length > FAQ_LIMITS.standardQa) problems.push(`标准问最多 ${FAQ_LIMITS.standardQa} 个字符，现在 ${[...standardQa].length} 个`);
+      const corpus = faqLines(pick('corpus', []));
+      for (const line of corpus) {
+        if ([...line].length > FAQ_LIMITS.corpus) problems.push(`问法语料每条最多 ${FAQ_LIMITS.corpus} 个字符，现在有一条 ${[...line].length} 个`);
+      }
+      const keywords = faqLines(pick('keywords', []));
+      if (!corpus.length && !keywords.length) problems.push('关键词 / 正则（keywords）和问法语料（corpus）至少要填一个');
+      const voiceText = faqText(pick('voiceText', ''));
+      if (!voiceText) problems.push('voiceText（回复话术）不能为空');
+      else if ([...voiceText].length > FAQ_LIMITS.voiceText) problems.push(`回复话术最多 ${FAQ_LIMITS.voiceText} 个字符，现在 ${[...voiceText].length} 个`);
+      const classifyRaw = pick('attributeClassifyId', 1);
+      const attributeClassifyId = Number(classifyRaw === null || classifyRaw === '' ? 1 : classifyRaw);
+      if (![1, 2, 3].includes(attributeClassifyId)) problems.push('attributeClassifyId 只能是 1（常规知识）、2（敏感词）或 3（寒暄词）');
+      const actionParsed = faqActionTypeOf(pick('actionType', 0));
+      if (actionParsed.error) problems.push(actionParsed.error);
+      const actionType = actionParsed.value;
+      let targetId = pick('targetId', null);
+      if (targetId === '' || targetId === undefined) targetId = null;
+      const needsTarget = [3, 4, 7].includes(actionType);
+      if (needsTarget && (targetId === null || String(targetId).trim() === '')) {
+        problems.push(`actionType 选「${FAQ_ACTION_NAMES[actionType]}」时要传 targetId（转接对象 id）`);
+      }
+      if (!needsTarget) targetId = null;
+      let allowInterrupt = pick('allowInterrupt', null);
+      if (allowInterrupt === '') allowInterrupt = null;
+      if (allowInterrupt !== null && allowInterrupt !== undefined) allowInterrupt = Number(allowInterrupt);
+      if (allowInterrupt !== null && allowInterrupt !== undefined && allowInterrupt !== 0 && allowInterrupt !== 1) {
+        problems.push('allowInterrupt 只能是 1（允许打断）、0（不允许）或 null');
+      }
+      let interruptPercent = pick('interruptPercent', null);
+      if (allowInterrupt === 1) {
+        const percent = Number(interruptPercent);
+        if (interruptPercent === null || interruptPercent === undefined || interruptPercent === '' || !Number.isInteger(percent) || percent < 0 || percent > 100) {
+          problems.push('allowInterrupt 为 1 时要传 interruptPercent（0~100 的整数）');
+        }
+        interruptPercent = percent;
+      } else {
+        interruptPercent = null;
+      }
+      if (allowInterrupt === undefined) allowInterrupt = null;
+      let extraConfig = pick('extraConfig', {});
+      if (extraConfig === null || extraConfig === undefined) extraConfig = {};
+      if (typeof extraConfig !== 'object' || Array.isArray(extraConfig)) problems.push('extraConfig 要传对象（没有就传 {} 或不传）');
+      if (problems.length) return { problem: problems.join('；') };
+      return {
+        body: {
+          id: current && current.id !== undefined ? current.id : null,
+          attributeClassifyId,
+          categoryId,
+          standardQa,
+          corpus,
+          voiceText,
+          variableId: faqVariables(voiceText),
+          actionType,
+          targetId,
+          keywords,
+          allowInterrupt,
+          interruptPercent,
+          extraConfig,
+        },
+      };
+    }
+
+    async function faqCheckRepeat(text, id) {
+      const data = await faqJsonPost(`${KNOWLEDGE_API}/checkRepeat`, { text, id: id === undefined ? null : id });
+      const success = data && data.success !== undefined ? Number(data.success) : 1;
+      const message = data && Array.isArray(data.failInfo) && data.failInfo[0] ? String(data.failInfo[0]) : '';
+      return { duplicate: success === 0, message };
+    }
+
+    async function faqCreate(args) {
+      const built = await buildFaqBody(args, null);
+      if (built.problem) return { ok: false, error: `整批未写入：${built.problem}` };
+      const body = built.body;
+      const cats = await faqCategories();
+      if (!cats.list.some((item) => item.id === body.categoryId)) {
+        return { ok: false, error: `没有 id 为 ${body.categoryId} 的 FAQ 分组。先用 category_list 查看，或 category_create 新建。` };
+      }
+      const repeat = await faqCheckRepeat(body.standardQa, null);
+      if (repeat.duplicate) return { ok: false, error: repeat.message || `标准问「${body.standardQa}」已存在（重复）。` };
+      const saved = await faqJsonPost(`${KNOWLEDGE_API}/save`, body);
+      const savedId = saved && typeof saved === 'object' ? faqId(saved.id) : null;
+      const found = await faqFindByText(body.standardQa, body.categoryId);
+      const faq = (savedId !== null ? found.find((item) => Number(item.id) === savedId) : null) || found.find((item) => Number(item.categoryId) === body.categoryId) || found[0] || null;
+      if (!faq) return { ok: true, verified: false, ...(savedId !== null ? { id: savedId } : {}), warning: '已提交，但回读列表没找到这条 FAQ。' };
+      return { ok: true, verified: true, faq, id: faq.id };
+    }
+
+    function faqMismatched(body, after) {
+      if (!after || typeof after !== 'object') return ['回读失败'];
+      const mismatched = [];
+      const same = (name, a, b) => {
+        if (JSON.stringify(a) !== JSON.stringify(b)) mismatched.push(name);
+      };
+      same('标准问', body.standardQa, faqText(after.standardQa));
+      same('回复话术', body.voiceText, faqText(after.voiceText));
+      same('问法语料', body.corpus, faqLines(after.corpus));
+      same('关键词', body.keywords, faqLines(after.keywords));
+      same('所属分组', Number(body.categoryId), Number(after.categoryId));
+      same('回答后动作', Number(body.actionType), Number(after.actionType));
+      if (Number(after.attributeClassifyId) !== Number(body.attributeClassifyId)) mismatched.push('知识类型');
+      return mismatched;
+    }
+
+    async function faqUpdate(args) {
+      const id = faqId(args.id);
+      if (id === null) return { ok: false, error: '要传 FAQ 的 id（正整数）。' };
+      let current = null;
+      try {
+        current = await apiFetch(apiUrl(`${KNOWLEDGE_API}/detail`, { id }));
+      } catch (error) {
+        return { ok: false, error: `读取原 FAQ 失败：${errorText(error)}` };
+      }
+      if (!current || typeof current !== 'object') return { ok: false, error: `没有 id 为 ${id} 的 FAQ。` };
+      const built = await buildFaqBody(args, current);
+      if (built.problem) return { ok: false, error: `整批未写入：${built.problem}` };
+      const body = built.body;
+      const cats = await faqCategories();
+      if (!cats.list.some((item) => item.id === body.categoryId)) return { ok: false, error: `没有 id 为 ${body.categoryId} 的 FAQ 分组。` };
+      if (body.standardQa !== faqText(current.standardQa)) {
+        const repeat = await faqCheckRepeat(body.standardQa, id);
+        if (repeat.duplicate) return { ok: false, error: repeat.message || `标准问「${body.standardQa}」已存在（重复）。` };
+      }
+      await faqJsonPost(`${KNOWLEDGE_API}/save`, body);
+      let after = null;
+      try {
+        after = await apiFetch(apiUrl(`${KNOWLEDGE_API}/detail`, { id }));
+      } catch (error) {
+        after = null;
+      }
+      const mismatched = faqMismatched(body, after);
+      if (mismatched.length) {
+        return { ok: false, verified: false, faq: after || undefined, error: `已提交保存，但回读发现这些字段和写入内容不一致：${mismatched.join('、')}` };
+      }
+      return { ok: true, verified: true, faq: after };
+    }
+
+    async function faqDelete(args) {
+      const id = faqId(args.id);
+      if (id === null) return { ok: false, error: '要传 FAQ 的 id（正整数）。' };
+      let current = null;
+      try {
+        current = await apiFetch(apiUrl(`${KNOWLEDGE_API}/detail`, { id }));
+      } catch (error) {
+        current = null;
+      }
+      if (!current || typeof current !== 'object') return { ok: false, error: `没有 id 为 ${id} 的 FAQ。` };
+      await faqJsonPost(`${KNOWLEDGE_API}/batch`, { ids: [id], type: FAQ_BATCH_DELETE });
+      let remaining = null;
+      try {
+        remaining = await apiFetch(apiUrl(`${KNOWLEDGE_API}/detail`, { id }));
+      } catch (error) {
+        remaining = null;
+      }
+      if (remaining && typeof remaining === 'object') return { ok: false, verified: false, error: '已提交删除，但回读发现这条 FAQ 还在。' };
+      return { ok: true, verified: true, deleted: { id, standardQa: current.standardQa } };
+    }
+
+    async function faqSetStatus(args) {
+      const id = faqId(args.id);
+      if (id === null) return { ok: false, error: '要传 FAQ 的 id（正整数）。' };
+      let raw = args.status !== undefined ? args.status : args.enableStatus;
+      if (raw === '启用') raw = 0;
+      else if (raw === '停用') raw = 1;
+      const status = Number(raw);
+      if (status !== 0 && status !== 1) return { ok: false, error: `status 只能是 0（启用）或 1（停用），现在是 ${args.status}。` };
+      let current = null;
+      try {
+        current = await apiFetch(apiUrl(`${KNOWLEDGE_API}/detail`, { id }));
+      } catch (error) {
+        current = null;
+      }
+      if (!current || typeof current !== 'object') return { ok: false, error: `没有 id 为 ${id} 的 FAQ。` };
+      await faqJsonPost(`${KNOWLEDGE_API}/batch`, { ids: [id], type: status === 0 ? FAQ_BATCH_ENABLE : FAQ_BATCH_DISABLE });
+      let after = null;
+      try {
+        after = await apiFetch(apiUrl(`${KNOWLEDGE_API}/detail`, { id }));
+      } catch (error) {
+        after = null;
+      }
+      if (!after || typeof after !== 'object' || Number(after.status) !== status) {
+        return { ok: false, verified: false, faq: after || undefined, error: '已提交，但回读发现启用状态和写入内容不一致。' };
+      }
+      return { ok: true, verified: true, faq: after };
+    }
+
+    async function faqTool(args) {
+      const action = String(args.action || '').trim();
+      try {
+        switch (action) {
+          case 'category_list': {
+            const cats = await faqCategories();
+            return { ok: true, total: cats.list.length, list: cats.list, tree: cats.tree };
+          }
+          case 'category_create':
+            return await faqCategoryCreate(args);
+          case 'category_update':
+            return await faqCategoryUpdate(args);
+          case 'category_delete':
+            return await faqCategoryDelete(args);
+          case 'list':
+            return await faqList(args);
+          case 'get':
+            return await faqGet(args);
+          case 'create':
+            return await faqCreate(args);
+          case 'update':
+            return await faqUpdate(args);
+          case 'delete':
+            return await faqDelete(args);
+          case 'set_status':
+            return await faqSetStatus(args);
+          default:
+            return { ok: false, error: `不认识的 action：${action}` };
+        }
+      } catch (error) {
+        return { ok: false, error: errorText(error) };
+      }
+    }
+
     async function call(method, params) {
       const args = params || {};
       // 服务端按 robot 选标签页；万一选错，也不能落到这个页面的机器人上。
@@ -2777,6 +3350,8 @@
           return variableTool(args);
         case 'voice':
           return voiceTool(args);
+        case 'faq':
+          return faqTool(args);
         case 'huru_test':
           return testTool(args);
         case 'davinci_logs':

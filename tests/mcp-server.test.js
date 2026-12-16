@@ -307,6 +307,9 @@ function responder(method, params) {
   if (method === 'voice') {
     return { ok: true, robotId: '10303', action: params.action, received: params };
   }
+  if (method === 'faq') {
+    return { ok: true, robotId: '10303', action: params.action, received: params };
+  }
   return { ok: false, error: `假扩展不认识 ${method}` };
 }
 
@@ -374,7 +377,7 @@ test('MCP 服务器：初始化、状态、拉取、推送、版本文件', asyn
   server.write({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const list = await server.next();
   const names = list.result.tools.map((tool) => tool.name);
-  assert.deepEqual(names, ['huru_status', 'huru_scan', 'huru_pull', 'huru_push', 'huru_create_scene', 'huru_delete_scene', 'huru_mode', 'huru_test', 'huru_davinci', 'huru_publish', 'huru_variable', 'huru_voice']);
+  assert.deepEqual(names, ['huru_status', 'huru_scan', 'huru_pull', 'huru_push', 'huru_create_scene', 'huru_delete_scene', 'huru_mode', 'huru_test', 'huru_davinci', 'huru_publish', 'huru_variable', 'huru_voice', 'huru_faq']);
 
   const status = await server.call(3, 'huru_status');
   assert.equal(status.connected, true);
@@ -1238,4 +1241,38 @@ test('MCP 服务器：huru_voice 转发给扩展，删除替换词要 confirm', 
   const deleted = await server.call(4, 'huru_voice', { action: 'replace_delete', id: 5, confirm: true });
   assert.equal(deleted.ok, true);
   assert.equal(calls.filter((item) => item.method === 'voice').length, 2);
+});
+
+test('MCP 服务器：huru_faq 转发给扩展，删 FAQ 和删分组都要 confirm', async (t) => {
+  const { server, extension, home, calls } = await startServer();
+  t.after(() => {
+    server.stop();
+    extension.ws.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  const created = await server.call(1, 'huru_faq', { action: 'category_create', name: '售后' });
+  assert.equal(created.ok, true);
+  assert.equal(created.action, 'category_create');
+  const forwarded = calls.find((item) => item.method === 'faq');
+  assert.equal(forwarded.params.action, 'category_create');
+  assert.equal(forwarded.params.name, '售后');
+
+  const unknown = await server.call(2, 'huru_faq', { action: 'nope' });
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.error, /action 只能是/);
+
+  const noConfirm = await server.call(3, 'huru_faq', { action: 'delete', id: 5 });
+  assert.equal(noConfirm.ok, false);
+  assert.match(noConfirm.error, /confirm: true/);
+  const noConfirmCategory = await server.call(4, 'huru_faq', { action: 'category_delete', id: 9 });
+  assert.equal(noConfirmCategory.ok, false);
+  assert.match(noConfirmCategory.error, /confirm: true/);
+  assert.equal(calls.filter((item) => item.method === 'faq').length, 1, '没确认就不发给扩展');
+
+  const deleted = await server.call(5, 'huru_faq', { action: 'delete', id: 5, confirm: true });
+  assert.equal(deleted.ok, true);
+  const removedCategory = await server.call(6, 'huru_faq', { action: 'category_delete', id: 9, confirm: true });
+  assert.equal(removedCategory.ok, true);
+  assert.equal(calls.filter((item) => item.method === 'faq').length, 3);
 });

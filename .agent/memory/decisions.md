@@ -550,3 +550,14 @@
   - 扩展 0.2.28，插件 0.4.5。
 - **为什么**：替换词和热词是机器人配置的一部分，和其他字段一样应该能经 MCP 读写；规则放在扩展里校验，和现有列表类字段一致。
 - **代价 / 影响**：接口行为是读页面脚本得出的，没有在真实机器人上调用验证；`asr_save` 的热词是整份替换，加一个词要先读再写。
+
+## 2026-12-16 — 问答知识库进插件：huru_faq；场景加 FAQ 配置字段
+
+- **背景**：使用者问能不能通过接口加 FAQ、建 FAQ 组并在组下加。读页面脚本确认：FAQ 分组是 `api/deepvox/console/category/{list,add,edit,delete,order}`（页面上叫「问答知识分类」，最多 6 级，名称 ≤ 20 字，下面还有知识时不能删）；FAQ 是 `api/deepvox/console/knowledge/{list,detail,save,batch,checkRepeat,...}`（账号级）；场景的「关联知识 → FAQ知识库」是 `faqConfig`（`enabled`、`categoryIds`、`answerStrategy`、`scoreThreshold` 95~100、`fallbackTopK` 1~10、`fallbackMinScore` 40~94）。实测场景 5368 的 `faqConfig` 只在 `scene/detail` 里给这些字段，没有 `categories`（那是页面表单自己的缓存）。
+- **决定**：
+  - 新增 MCP 工具 `huru_faq`：`category_list / category_create / category_update / category_delete`，`list / get / create / update / delete / set_status`。校验按页面规则：标准问 ≤ 20 字、回复话术 ≤ 300 字、问法语料每条 ≤ 200 字、关键词 / 语料至少一个、回答后动作 0/1/3/4/5/6/7（3/4/7 要 `targetId`）、打断设置；保存前 `knowledge/checkRepeat` 查重；`variableId` 从话术里的 `${id}` 提取；写入后回读核对。删除要 `confirm: true`（走 `knowledge/batch` type 3）。
+  - 场景 `SCENE_API_FIELDS` 加 6 个字段：`faqConfig_enabled`（switch）、`faqConfig_categoryIds`（新的 `idList` 类型，逗号 / 空格 / 换行分隔的正整数 id）、`faqConfig_answerStrategy`（select）、三个 number。接口里没有 `faqConfig` 时按页面默认值显示和补齐（`{enabled:false, categoryIds:[], answerStrategy:'ORIGINAL', scoreThreshold:95, fallbackTopK:5, fallbackMinScore:60}`）。
+  - 联动规则：启用 FAQ 时至少选一个 FAQ 库、id 要能在 `v3/agent/config/faq/categories` 里找到（读不到清单不拦）；启用 FAQ 时把场景的 `ragConfig.enabled` 关掉（页面是二选一），返回 `warning` 说明。
+  - 扩展 0.2.29，插件 0.4.6。
+- **为什么**：FAQ 是呼入机器人最常用的知识配置之一，和字段一样应该走 MCP；写入校验放在扩展里和现有列表类字段一致。
+- **代价 / 影响**：接口和规则都来自页面脚本，没有在真实机器人上调用过；`faqConfig_categoryIds` 只写 id，不更新 `faqConfig.categories`（详情里本来也没有这个键）；`category_order`、FAQ 批量移动 / 导入导出 / 训练没做。

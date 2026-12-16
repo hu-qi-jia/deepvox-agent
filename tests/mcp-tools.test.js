@@ -425,6 +425,19 @@ function sceneApi(options = {}) {
       detail = { ...JSON.parse(init.body), rowVersion: (detail.rowVersion || 0) + 1 };
       return { ok: true, json: async () => ({ code: 200, msg: 'success', data: null }) };
     }
+    if (url.indexOf('config/faq/categories') >= 0) {
+      return {
+        ok: true,
+        json: async () => ({
+          code: 0,
+          data: options.faqCategories || [
+            { id: 1, name: '售前', status: 0 },
+            { id: 2, name: '售后', status: 0 },
+            { id: 11, name: '退换货', parentId: 2, status: 0 },
+          ],
+        }),
+      };
+    }
     if (url.indexOf('qiyu/staffList') >= 0) {
       return { ok: true, json: async () => ({ code: 0, data: [{ id: 12345, realname: '张三', username: 'zhangsan' }, { id: 12346, realname: '李四', username: 'lisi' }] }) };
     }
@@ -623,7 +636,7 @@ test('read_scene：快照里有场景红线和转人工条件，转接对象显�
   const { tools } = setup({ fetchImpl: api.fetchImpl });
   const result = await tools.call('read_scene', { scene: '机型推荐' });
   assert.equal(result.ok, true, JSON.stringify(result));
-  assert.equal(result.fields.length, 21, '14 个文本字段 + 完成条件 / 场景红线 / 转人工条件 + 配置模式 / 场景启用 / 转人工方式 / 采集变量');
+  assert.equal(result.fields.length, 27, '14 个文本字段 + 完成条件 / 场景红线 / 转人工条件 + 配置模式 / 场景启用 / 转人工方式 / 采集变量 + 6 个 FAQ 配置字段');
   const byId = Object.fromEntries(result.fields.map((field) => [field.id, field]));
   assert.equal(byId.completionConfig_criteria.text, '已确认{{门店名称}}');
   assert.equal(byId.promptConfig_redLines.text, '不得编造电话。');
@@ -2439,4 +2452,398 @@ test('voice replace_create：不合规或超过上限时拒绝，不发请求', 
   assert.match(ghost.error, /没有 id 为 9999 的替换词/);
   assert.match((await tools.call('voice', { action: 'nope' })).error, /不认识的 action/);
   assert.equal(api.posts.length, 0);
+});
+
+// ---- 问答知识库：FAQ 分组和 FAQ ----
+
+function faqApi(options = {}) {
+  const state = {
+    categories: options.categories || [
+      { id: 1, name: '售前', parentId: -1 },
+      { id: 2, name: '售后', parentId: -1 },
+      { id: 11, name: '退换货', parentId: 2 },
+    ],
+    faqs: options.faqs || [
+      { id: 101, standardQa: '怎么退货', categoryId: 11, status: 0, corpus: ['我要退货'], keywords: [], voiceText: '可以在订单页申请退货。', attributeClassifyId: 1, actionType: 0, targetId: null, allowInterrupt: null, interruptPercent: null, extraConfig: {} },
+      { id: 102, standardQa: '转人工', categoryId: 2, status: 0, corpus: [], keywords: ['人工'], voiceText: '正在为您转接。', attributeClassifyId: 1, actionType: 3, targetId: 12345, allowInterrupt: null, interruptPercent: null, extraConfig: {} },
+    ],
+    nextCategoryId: 50,
+    nextFaqId: 200,
+  };
+  const posts = [];
+  const urls = [];
+  const ok = (data) => ({ ok: true, json: async () => ({ code: 200, data }) });
+  const fail = (code, message) => ({ ok: true, json: async () => ({ code, message }) });
+  const fetchImpl = async (url, init = {}) => {
+    urls.push(url);
+    const body = init.body ? JSON.parse(init.body) : null;
+    if (url.indexOf('/category/list') >= 0) return ok(state.categories);
+    if (url.indexOf('/category/add') >= 0) {
+      posts.push({ url, body });
+      const item = { id: state.nextCategoryId++, name: body.name, parentId: body.parentId };
+      state.categories.push(item);
+      return ok(item);
+    }
+    if (url.indexOf('/category/edit') >= 0) {
+      posts.push({ url, body });
+      const item = state.categories.find((c) => c.id === body.id);
+      if (item) item.name = body.name;
+      return ok(null);
+    }
+    if (url.indexOf('/category/delete') >= 0) {
+      posts.push({ url, body });
+      if (state.faqs.some((f) => Number(f.categoryId) === Number(body.id))) return fail(1010, '该分类下可能存在知识');
+      state.categories = state.categories.filter((c) => c.id !== body.id);
+      return ok(null);
+    }
+    if (url.indexOf('/knowledge/list') >= 0) {
+      const q = new URL(url, 'https://x').searchParams;
+      const keyword = q.get('keyword') || '';
+      const categoryId = q.get('categoryId');
+      const status = q.get('status');
+      const page = Number(q.get('page')) || 1;
+      const pageSize = Math.min(Number(q.get('pageSize')) || 20, 100);
+      let list = state.faqs.slice();
+      if (keyword) list = list.filter((f) => String(f.standardQa).indexOf(keyword) >= 0);
+      if (categoryId) list = list.filter((f) => Number(f.categoryId) === Number(categoryId));
+      if (status !== null && status !== '') list = list.filter((f) => Number(f.status) === Number(status));
+      return ok({ total: list.length, list: list.slice((page - 1) * pageSize, page * pageSize) });
+    }
+    if (url.indexOf('/knowledge/detail') >= 0) {
+      const id = Number(new URL(url, 'https://x').searchParams.get('id'));
+      const item = state.faqs.find((f) => Number(f.id) === id);
+      if (!item) return fail(404, '知识不存在');
+      return ok(JSON.parse(JSON.stringify(item)));
+    }
+    if (url.indexOf('/knowledge/checkRepeat') >= 0) {
+      const dup = state.faqs.some((f) => f.standardQa === body.text && Number(f.id) !== Number(body.id));
+      return ok(dup ? { success: 0, failInfo: ['标准问已存在'] } : { success: 1 });
+    }
+    if (url.indexOf('/knowledge/save') >= 0) {
+      posts.push({ url, body });
+      if (body.id === null || body.id === undefined) {
+        const item = { ...body, id: state.nextFaqId++, status: 0 };
+        state.faqs.push(item);
+        return ok(item);
+      }
+      const item = state.faqs.find((f) => Number(f.id) === Number(body.id));
+      if (!item) return fail(404, '知识不存在');
+      Object.assign(item, body);
+      return ok(item);
+    }
+    if (url.indexOf('/knowledge/batch') >= 0) {
+      posts.push({ url, body });
+      if (body.type === 3) state.faqs = state.faqs.filter((f) => !body.ids.includes(f.id));
+      if (body.type === 0 || body.type === 1) {
+        for (const id of body.ids) {
+          const item = state.faqs.find((f) => f.id === id);
+          if (item) item.status = body.type;
+        }
+      }
+      return ok(null);
+    }
+    throw new Error(`没预料到的请求：${url}`);
+  };
+  return { fetchImpl, posts, urls, state };
+}
+
+test('faq category_*：分组树、建分组（一级和子分组）、改名、删除', async () => {
+  const api = faqApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const call = (args) => tools.call('faq', args);
+
+  const listed = await call({ action: 'category_list' });
+  assert.equal(listed.ok, true, JSON.stringify(listed));
+  assert.equal(listed.total, 3);
+  const root = listed.tree.find((node) => node.id === 2);
+  assert.equal(root.name, '售后');
+  assert.deepEqual(root.children.map((node) => node.id), [11]);
+
+  const rootCreated = await call({ action: 'category_create', name: '其他' });
+  assert.equal(rootCreated.ok, true, JSON.stringify(rootCreated));
+  assert.equal(rootCreated.verified, true);
+  assert.equal(rootCreated.category.parentId, -1);
+  assert.equal(api.posts[0].body.parentId, -1);
+
+  const childCreated = await call({ action: 'category_create', name: '价保', parentId: 2 });
+  assert.equal(childCreated.ok, true, JSON.stringify(childCreated));
+  assert.equal(childCreated.category.parentId, 2);
+  assert.equal(api.posts[1].body.parentId, 2);
+
+  const renamed = await call({ action: 'category_update', id: childCreated.category.id, name: '保价' });
+  assert.equal(renamed.ok, true, JSON.stringify(renamed));
+  assert.equal(api.state.categories.find((c) => c.id === childCreated.category.id).name, '保价');
+
+  const blocked = await call({ action: 'category_delete', id: 11 });
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.error, /该分类下可能存在知识/);
+
+  const removed = await call({ action: 'category_delete', id: rootCreated.category.id });
+  assert.equal(removed.ok, true, JSON.stringify(removed));
+  assert.equal(api.state.categories.some((c) => c.id === rootCreated.category.id), false);
+});
+
+test('faq category_create：名称、父分组和层级校验', async () => {
+  const chain = [
+    { id: 1, name: '一级', parentId: -1 },
+    { id: 2, name: '二级', parentId: 1 },
+    { id: 3, name: '三级', parentId: 2 },
+    { id: 4, name: '四级', parentId: 3 },
+    { id: 5, name: '五级', parentId: 4 },
+    { id: 6, name: '六级', parentId: 5 },
+  ];
+  const api = faqApi({ categories: chain, faqs: [] });
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const call = (args) => tools.call('faq', { action: 'category_create', ...args });
+
+  assert.match((await call({ name: ' ' })).error, /要填 FAQ 分组名称/);
+  assert.match((await call({ name: '字'.repeat(21) })).error, /最多 20 个字/);
+  assert.match((await call({ name: '七级', parentId: 6 })).error, /最多支持 6 级/);
+  assert.match((await call({ name: '孤儿', parentId: 999 })).error, /没有 id 为 999 的 FAQ 分组/);
+  assert.equal(api.posts.length, 0, '被拒绝的不发请求');
+
+  const sixth = await call({ name: '六级补充', parentId: 5 });
+  assert.equal(sixth.ok, true, JSON.stringify(sixth));
+});
+
+test('faq list / get：按分组、关键字、状态筛选，看详情', async () => {
+  const api = faqApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const call = (args) => tools.call('faq', args);
+
+  const all = await call({ action: 'list' });
+  assert.equal(all.ok, true, JSON.stringify(all));
+  assert.equal(all.total, 2);
+
+  const byCategory = await call({ action: 'list', categoryId: 2 });
+  assert.equal(byCategory.total, 1);
+  assert.equal(byCategory.list[0].id, 102);
+
+  const byKeyword = await call({ action: 'list', keyword: '退货' });
+  assert.equal(byKeyword.total, 1);
+  assert.equal(byKeyword.list[0].id, 101);
+
+  const disabled = await call({ action: 'list', status: 1 });
+  assert.equal(disabled.total, 0);
+
+  const detail = await call({ action: 'get', id: 101 });
+  assert.equal(detail.ok, true, JSON.stringify(detail));
+  assert.equal(detail.faq.standardQa, '怎么退货');
+
+  const missing = await call({ action: 'get', id: 999 });
+  assert.equal(missing.ok, false);
+  assert.match(missing.error, /知识不存在/);
+
+  assert.match((await call({ action: 'list', status: 3 })).error, /status 只能是 0（启用）或 1（停用）/);
+  assert.match((await call({ action: 'list', pageSize: 0 })).error, /pageSize 要在 1 到 200 之间/);
+});
+
+test('faq create：按页面格式拼 body，查重，写完回读核对', async () => {
+  const api = faqApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const call = (args) => tools.call('faq', { action: 'create', ...args });
+
+  const created = await call({ categoryId: 2, standardQa: '营业时间', corpus: ['几点开门'], voiceText: '每天 9 点到 18 点。' });
+  assert.equal(created.ok, true, JSON.stringify(created));
+  assert.equal(created.verified, true);
+  assert.equal(created.faq.standardQa, '营业时间');
+  assert.equal(created.id, created.faq.id);
+  const body = api.posts.find((item) => item.url.indexOf('/knowledge/save') >= 0).body;
+  assert.deepEqual(body, {
+    id: null,
+    attributeClassifyId: 1,
+    categoryId: 2,
+    standardQa: '营业时间',
+    corpus: ['几点开门'],
+    voiceText: '每天 9 点到 18 点。',
+    variableId: [],
+    actionType: 0,
+    targetId: null,
+    keywords: [],
+    allowInterrupt: null,
+    interruptPercent: null,
+    extraConfig: {},
+  });
+
+  const duplicate = await call({ categoryId: 2, standardQa: '怎么退货', keywords: ['退货'], voiceText: '话术' });
+  assert.equal(duplicate.ok, false);
+  assert.match(duplicate.error, /标准问已存在/);
+
+  const handoff = await call({
+    categoryId: 2,
+    standardQa: '投诉',
+    keywords: ['投诉', '举报'],
+    voiceText: '登记一下${13778}，马上为您转接。',
+    actionType: '转接至客服',
+    targetId: 12345,
+    allowInterrupt: 1,
+    interruptPercent: 30,
+    attributeClassifyId: 2,
+  });
+  assert.equal(handoff.ok, true, JSON.stringify(handoff));
+  const handoffBody = api.posts.filter((item) => item.url.indexOf('/knowledge/save') >= 0).at(-1).body;
+  assert.equal(handoffBody.actionType, 3);
+  assert.equal(handoffBody.targetId, 12345);
+  assert.equal(handoffBody.attributeClassifyId, 2);
+  assert.equal(handoffBody.allowInterrupt, 1);
+  assert.equal(handoffBody.interruptPercent, 30);
+  assert.deepEqual(handoffBody.variableId, [13778]);
+  assert.deepEqual(handoffBody.keywords, ['投诉', '举报']);
+});
+
+test('faq create：不合规时整批拒绝，不发请求', async () => {
+  const api = faqApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const call = (args) => tools.call('faq', { action: 'create', ...args });
+  const base = { categoryId: 2, standardQa: '测试', corpus: ['语料'], voiceText: '话术' };
+
+  assert.match((await call({ ...base, categoryId: undefined })).error, /categoryId（FAQ 所属分组 id）必填/);
+  assert.match((await call({ ...base, categoryId: 99 })).error, /没有 id 为 99 的 FAQ 分组/);
+  assert.match((await call({ ...base, standardQa: '字'.repeat(21) })).error, /标准问最多 20 个字符/);
+  assert.match((await call({ ...base, corpus: [], keywords: [] })).error, /至少要填一个/);
+  assert.match((await call({ ...base, voiceText: '' })).error, /voiceText（回复话术）不能为空/);
+  assert.match((await call({ ...base, voiceText: '字'.repeat(301) })).error, /回复话术最多 300 个字符/);
+  assert.match((await call({ ...base, corpus: ['语'.repeat(201)] })).error, /问法语料每条最多 200 个字符/);
+  assert.match((await call({ ...base, actionType: 9 })).error, /actionType 只能是/);
+  assert.match((await call({ ...base, actionType: '转接至客服' })).error, /要传 targetId/);
+  assert.match((await call({ ...base, actionType: 4, targetId: 1, allowInterrupt: 1 })).error, /要传 interruptPercent/);
+  assert.match((await call({ ...base, attributeClassifyId: 5 })).error, /attributeClassifyId 只能是 1/);
+  assert.match((await call({ ...base, extraConfig: [] })).error, /extraConfig 要传对象/);
+  assert.equal(api.posts.length, 0);
+});
+
+test('faq update：只传要改的字段，其余沿用原值；改标准问要查重；写完回读核对', async () => {
+  const api = faqApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+  const call = (args) => tools.call('faq', { action: 'update', ...args });
+
+  const updated = await call({ id: 101, voiceText: '7 天无理由退货。' });
+  assert.equal(updated.ok, true, JSON.stringify(updated));
+  assert.equal(updated.verified, true);
+  assert.equal(updated.faq.voiceText, '7 天无理由退货。');
+  const body = api.posts.find((item) => item.url.indexOf('/knowledge/save') >= 0).body;
+  assert.equal(body.id, 101);
+  assert.equal(body.standardQa, '怎么退货', '没传的字段沿用原值');
+  assert.deepEqual(body.corpus, ['我要退货']);
+  assert.equal(body.categoryId, 11);
+
+  const duplicate = await call({ id: 101, standardQa: '转人工' });
+  assert.equal(duplicate.ok, false);
+  assert.match(duplicate.error, /标准问已存在/);
+
+  const toHangup = await call({ id: 102, actionType: 0 });
+  assert.equal(toHangup.ok, true, JSON.stringify(toHangup));
+  const hangupBody = api.posts.filter((item) => item.url.indexOf('/knowledge/save') >= 0).at(-1).body;
+  assert.equal(hangupBody.actionType, 0);
+  assert.equal(hangupBody.targetId, null, '改成不需要转接对象的动作时清掉 targetId');
+
+  const needTarget = await call({ id: 102, actionType: 7 });
+  assert.equal(needTarget.ok, false);
+  assert.match(needTarget.error, /要传 targetId/);
+});
+
+test('faq delete / set_status：删除和启停都回读核对', async () => {
+  const api = faqApi();
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+
+  const disabled = await tools.call('faq', { action: 'set_status', id: 101, status: 1 });
+  assert.equal(disabled.ok, true, JSON.stringify(disabled));
+  assert.equal(disabled.verified, true);
+  assert.equal(api.state.faqs.find((f) => f.id === 101).status, 1);
+  assert.deepEqual(api.posts.find((item) => item.url.indexOf('/knowledge/batch') >= 0).body, { ids: [101], type: 1 });
+
+  const enabled = await tools.call('faq', { action: 'set_status', id: 101, status: '启用' });
+  assert.equal(enabled.ok, true, JSON.stringify(enabled));
+  assert.equal(api.state.faqs.find((f) => f.id === 101).status, 0);
+
+  const deleted = await tools.call('faq', { action: 'delete', id: 101 });
+  assert.equal(deleted.ok, true, JSON.stringify(deleted));
+  assert.equal(deleted.verified, true);
+  assert.equal(api.state.faqs.some((f) => f.id === 101), false);
+  assert.deepEqual(api.posts.filter((item) => item.url.indexOf('/knowledge/batch') >= 0).at(-1).body, { ids: [101], type: 3 });
+
+  const missing = await tools.call('faq', { action: 'delete', id: 101 });
+  assert.equal(missing.ok, false);
+  assert.match(missing.error, /没有 id 为 101 的 FAQ/);
+  assert.match((await tools.call('faq', { action: 'nope' })).error, /不认识的 action/);
+});
+
+// ---- 场景的 FAQ 配置（只走接口） ----
+
+test('read_scene：FAQ 配置字段，接口没给时按页面默认值显示', async () => {
+  const withConfig = sceneApi({
+    detail: sceneDetail({
+      faqConfig: { enabled: true, categoryIds: [2, 11], answerStrategy: 'AUTO_REWRITE', scoreThreshold: 97, fallbackTopK: 7, fallbackMinScore: 70 },
+    }),
+  });
+  const first = await setup({ fetchImpl: withConfig.fetchImpl }).tools.call('read_scene', { scene: '机型推荐' });
+  const byId = Object.fromEntries(first.fields.map((field) => [field.id, field]));
+  assert.equal(byId.faqConfig_enabled.text, '开');
+  assert.equal(byId.faqConfig_categoryIds.text, '2, 11');
+  assert.equal(byId.faqConfig_categoryIds.count, 2);
+  assert.equal(byId.faqConfig_answerStrategy.text, '模型改写');
+  assert.equal(byId.faqConfig_scoreThreshold.text, '97');
+  assert.equal(byId.faqConfig_fallbackTopK.text, '7');
+  assert.equal(byId.faqConfig_fallbackMinScore.text, '70');
+
+  const plain = await setup({ fetchImpl: sceneApi().fetchImpl }).tools.call('read_scene', { scene: '机型推荐' });
+  const defaults = Object.fromEntries(plain.fields.map((field) => [field.id, field]));
+  assert.equal(defaults.faqConfig_enabled.text, '关');
+  assert.equal(defaults.faqConfig_categoryIds.text, '');
+  assert.equal(defaults.faqConfig_answerStrategy.text, '直接返回FAQ答案');
+  assert.equal(defaults.faqConfig_scoreThreshold.text, '95');
+  assert.equal(defaults.faqConfig_fallbackTopK.text, '5');
+  assert.equal(defaults.faqConfig_fallbackMinScore.text, '60');
+});
+
+test('write_scene：启用 FAQ 知识库和选 FAQ 库，补默认值、校验并回读核对', async () => {
+  const api = sceneApi({ detail: sceneDetail({ ragConfig: { enabled: true, topK: 10 } }) });
+  const { tools } = setup({ fetchImpl: api.fetchImpl });
+
+  const written = await tools.call('write_scene', {
+    scene: '机型推荐',
+    fields: [
+      { key: '启用 FAQ 知识库', text: '开' },
+      { key: 'FAQ 库', text: '2, 11' },
+      { key: 'FAQ 命中置信度', text: '98' },
+      { key: 'FAQ 命中时回复策略', text: '模型改写' },
+    ],
+  });
+  assert.equal(written.ok, true, JSON.stringify(written));
+  assert.equal(written.verified, true);
+  const body = api.posts[0].body;
+  assert.deepEqual(body.faqConfig, {
+    enabled: true,
+    categoryIds: [2, 11],
+    answerStrategy: 'AUTO_REWRITE',
+    scoreThreshold: 98,
+    fallbackTopK: 5,
+    fallbackMinScore: 60,
+  });
+  assert.equal(body.ragConfig.enabled, false, '页面规则：启用 FAQ 时 RAG 关掉');
+  assert.match(written.warning, /已同时关闭 RAG/);
+
+  const second = sceneApi();
+  const secondTools = setup({ fetchImpl: second.fetchImpl }).tools;
+  const noCategory = await secondTools.call('write_scene', { scene: '机型推荐', fields: [{ key: '启用 FAQ 知识库', text: '开' }] });
+  assert.equal(noCategory.ok, false);
+  assert.match(noCategory.error, /至少选一个 FAQ 库/);
+  assert.equal(second.posts.length, 0);
+
+  const unknown = await secondTools.call('write_scene', { scene: '机型推荐', fields: [{ key: '启用 FAQ 知识库', text: '开' }, { key: 'FAQ 库', text: '2, 99' }] });
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.error, /FAQ 库里没有这些 id：99/);
+  assert.equal(second.posts.length, 0);
+
+  const badId = await secondTools.call('write_scene', { scene: '机型推荐', fields: [{ key: 'FAQ 库', text: '二' }] });
+  assert.match(badId.error, /要填正整数 id/);
+  const badNumber = await secondTools.call('write_scene', { scene: '机型推荐', fields: [{ key: 'FAQ 命中置信度', text: '90' }] });
+  assert.match(badNumber.error, /要在 95 到 100 之间/);
+  const badSelect = await secondTools.call('write_scene', { scene: '机型推荐', fields: [{ key: 'FAQ 命中时回复策略', text: '随便' }] });
+  assert.match(badSelect.error, /只能填 ORIGINAL（直接返回FAQ答案） 或 AUTO_REWRITE（模型改写）/);
+  assert.equal(second.posts.length, 0);
+
+  const off = await secondTools.call('write_scene', { scene: '机型推荐', fields: [{ key: '启用 FAQ 知识库', text: '关' }] });
+  assert.equal(off.ok, true, JSON.stringify(off));
+  assert.equal(second.posts[0].body.faqConfig.enabled, false);
 });

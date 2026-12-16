@@ -131,7 +131,7 @@ test('resolveAny 两套表都能认，服务器早检查用', () => {
 
 const { resolveSceneApi, resolveGlobalApi, pathOf, SCENE_API_FIELDS, GLOBAL_API_FIELDS } = require('../src/lib/mcp-fields.js');
 
-test('跨场景接口字段：列表类字段和配置模式 / 场景启用 / 转人工方式 / 采集变量只走接口不走页面表单', () => {
+test('跨场景接口字段：列表类字段、场景配置和 FAQ 配置只走接口不走页面表单', () => {
   assert.deepEqual(
     SCENE_API_FIELDS.map((field) => [field.id, field.label, field.kind, field.max]),
     [
@@ -142,6 +142,12 @@ test('跨场景接口字段：列表类字段和配置模式 / 场景启用 / �
       ['enabled', '场景启用', 'switch', undefined],
       ['completionConfig_transferType', '转人工方式', 'transfer', undefined],
       ['slotsConfig_slots', '采集变量', 'slots', undefined],
+      ['faqConfig_enabled', '启用 FAQ 知识库', 'switch', undefined],
+      ['faqConfig_categoryIds', 'FAQ 库', 'idList', undefined],
+      ['faqConfig_answerStrategy', 'FAQ 命中时回复策略', 'select', undefined],
+      ['faqConfig_scoreThreshold', 'FAQ 命中置信度', 'number', 100],
+      ['faqConfig_fallbackTopK', '候选 FAQ 数量', 'number', 10],
+      ['faqConfig_fallbackMinScore', '兜底候选最低置信度', 'number', 94],
     ],
   );
   assert.equal(resolveSceneApi('完成条件').id, 'completionConfig_criteria');
@@ -155,6 +161,19 @@ test('跨场景接口字段：列表类字段和配置模式 / 场景启用 / �
   assert.equal(resolveSceneApi('转人工方式').id, 'completionConfig_transferType');
   assert.equal(resolveSceneApi('采集变量').id, 'slotsConfig_slots');
   assert.equal(pathOf('slotsConfig_slots').join('.'), 'slotsConfig.slots');
+  assert.equal(resolveSceneApi('启用 FAQ 知识库').id, 'faqConfig_enabled');
+  assert.equal(resolveSceneApi('FAQ 库').id, 'faqConfig_categoryIds');
+  assert.equal(resolveSceneApi('FAQ 命中时回复策略').id, 'faqConfig_answerStrategy');
+  assert.equal(resolveSceneApi('FAQ 命中置信度').id, 'faqConfig_scoreThreshold');
+  assert.equal(resolveSceneApi('候选 FAQ 数量').id, 'faqConfig_fallbackTopK');
+  assert.equal(resolveSceneApi('兜底候选最低置信度').id, 'faqConfig_fallbackMinScore');
+  assert.deepEqual(resolveSceneApi('FAQ 命中时回复策略').options.map((item) => item.value), ['ORIGINAL', 'AUTO_REWRITE']);
+  assert.equal(resolveSceneApi('FAQ 命中置信度').min, 95);
+  assert.equal(resolveSceneApi('兜底候选最低置信度').min, 40);
+  assert.equal(resolveSceneApi('候选 FAQ 数量').min, 1);
+  assert.equal(pathOf('faqConfig_categoryIds').join('.'), 'faqConfig.categoryIds');
+  assert.equal(pathOf('faqConfig_enabled').join('.'), 'faqConfig.enabled');
+  assert.equal(resolve('启用 FAQ 知识库'), null, '页面表单表里没有 FAQ 配置');
   assert.equal(resolveSceneApi('全局红线'), null, '全局字段不属于场景接口');
   assert.equal(resolveSceneApi('不存在的'), null);
   assert.equal(resolve('完成条件'), null, '页面表单表里不应该有完成条件');

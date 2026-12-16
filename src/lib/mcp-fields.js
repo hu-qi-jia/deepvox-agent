@@ -31,6 +31,11 @@
     Object.freeze({ value: 'STANDARD', label: '普通' }),
     Object.freeze({ value: 'EXPERT', label: '专家' }),
   ]);
+  // FAQ 命中时的回复策略（页面脚本，2026-12-16 确认）。
+  const FAQ_ANSWER_STRATEGIES = Object.freeze([
+    Object.freeze({ value: 'ORIGINAL', label: '直接返回FAQ答案' }),
+    Object.freeze({ value: 'AUTO_REWRITE', label: '模型改写' }),
+  ]);
 
   const SCENE_FIELDS = Object.freeze(
     [
@@ -68,6 +73,14 @@
       { id: 'enabled', label: '场景启用', kind: 'switch' },
       { id: 'completionConfig_transferType', label: '转人工方式', kind: 'transfer' },
       { id: 'slotsConfig_slots', label: '采集变量', kind: 'slots' },
+      // FAQ 知识库（页面「关联知识 → FAQ知识库」，页面脚本 js/23.*.chunk.js，2026-12-16 确认）：
+      // 开关、选中的 FAQ 库 id、命中后的回复策略、命中置信度 95~100、候选 FAQ 数量 1~10、兜底候选最低置信度 40~94。
+      { id: 'faqConfig_enabled', label: '启用 FAQ 知识库', kind: 'switch' },
+      { id: 'faqConfig_categoryIds', label: 'FAQ 库', kind: 'idList' },
+      { id: 'faqConfig_answerStrategy', label: 'FAQ 命中时回复策略', kind: 'select', options: FAQ_ANSWER_STRATEGIES },
+      { id: 'faqConfig_scoreThreshold', label: 'FAQ 命中置信度', kind: 'number', min: 95, max: 100 },
+      { id: 'faqConfig_fallbackTopK', label: '候选 FAQ 数量', kind: 'number', min: 1, max: 10 },
+      { id: 'faqConfig_fallbackMinScore', label: '兜底候选最低置信度', kind: 'number', min: 40, max: 94 },
     ].map((item) => Object.freeze(item)),
   );
 

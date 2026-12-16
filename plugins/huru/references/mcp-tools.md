@@ -1,6 +1,6 @@
 # MCP 工具参考
 
-huru 插件的 MCP 服务器提供 12 个工具，只做接口转发和参数校验，不含业务判断。Claude Code 里的全名是 `mcp__plugin_huru_huru__<工具名>`；其他客户端按工具列表里的名字调用。文本测试工具 `huru_test` 的用法见 `text-test.md`。
+huru 插件的 MCP 服务器提供 13 个工具，只做接口转发和参数校验，不含业务判断。Claude Code 里的全名是 `mcp__plugin_huru_huru__<工具名>`；其他客户端按工具列表里的名字调用。文本测试工具 `huru_test` 的用法见 `text-test.md`。
 
 | 工具 | 用途 | 关键参数 |
 | --- | --- | --- |
@@ -16,6 +16,7 @@ huru 插件的 MCP 服务器提供 12 个工具，只做接口转发和参数校
 | `huru_publish` | 发布机器人：不带 `confirm` 只检查，带 `confirm: true` 才发布 | `versionName`、`updateNote`、`confirm`、`refresh` |
 | `huru_variable` | 账号级变量管理：list / create / update / delete | `action`、`id`、`code`、`name`、`varType`、`confirm`、`refresh` |
 | `huru_voice` | 语音识别：替换词增删改查、热词和 ASR 模型 | `action`、`id`、`originalWord`、`replacementWord`、`matchMode`、`enableStatus`、`asrModelId`、`customHotwords`、`confirm` |
+| `huru_faq` | 问答知识库：FAQ 分组和 FAQ 的增删改查 | `action`、`id`、`name`、`parentId`、`categoryId`、`standardQa`、`corpus`、`keywords`、`voiceText`、`actionType`、`targetId`、`status`、`confirm` |
 
 ## 多个机器人 / 多个 Chrome 账号（robot 参数）
 
@@ -42,6 +43,36 @@ AgentBot「语音」页签里的语音识别设置，走 `asrHotWord/asr/*` 接�
 - `replace_status`：`{ id, enableStatus }`，1 启用、0 停用。
 - `replace_delete`：`{ id, confirm: true }`，必须传 `confirm: true`。
 - 每次写入后回读核对，结果里带 `verified`。
+
+## huru_faq（问答知识库：FAQ 分组和 FAQ）
+
+「知识管理 → 问答」里的问答知识，账号级的（所有机器人共用）；多账号时用 `robot` 选哪个账号。接口在 `api/deepvox/console/category/*`（分组）和 `api/deepvox/console/knowledge/*`（FAQ）。
+
+分组（页面上叫「问答知识分类」）：
+
+- `huru_faq({ action: "category_list" })`：全部分组，`list` 是平铺（`id`、`name`、`parentId`，根分组 `parentId` 是 -1），`tree` 是按层级组好的树。
+- `huru_faq({ action: "category_create", name, parentId? })`：建分组。名称必填、最多 20 字；不传 `parentId`（或 -1）是一级分组，传父分组 id 是子分组；最多 6 级。写完回读确认，返回 `category`。
+- `huru_faq({ action: "category_update", id, name })`：改名。
+- `huru_faq({ action: "category_delete", id, confirm: true })`：删除分组，必须传 `confirm: true`。下面还有 FAQ 时接口会拒绝，报错里带原因。
+
+FAQ：
+
+- `huru_faq({ action: "list", categoryId?, keyword?, status?, page?, pageSize? })`：列出 FAQ（`total`、`list`）。`keyword` 搜标准问；`status` 0 启用、1 停用；`page` 默认 1，`pageSize` 默认 20、最大 200。
+- `huru_faq({ action: "get", id })`：单条详情。
+- `huru_faq({ action: "create", ... })`：新建，字段和规则（页面表单 + 页面保存逻辑，2026-12-16 确认）：
+  - `categoryId`：所属分组 id，必填，分组必须存在。
+  - `standardQa`：标准问，必填、最多 20 字；保存前查重（`knowledge/checkRepeat`），重名直接拒绝。
+  - `voiceText`：回复话术，必填、最多 300 字；变量写成 `${变量id}`，`variableId` 自动提取。
+  - `corpus`：问法语料 / 相似问，字符串数组，每条最多 200 字；`keywords`：关键词 / 正则，字符串数组。两者至少填一个。
+  - `attributeClassifyId`：1 常规知识（默认）、2 敏感词、3 寒暄词。
+  - `actionType`：回答后动作，默认 0 回到主流程；1 挂机、3 转接至客服、4 转接至客服组、5 默认路由、6 等待用户回答、7 转接至 IVR；中文也认。3 / 4 / 7 要带 `targetId`（转接对象 id），其他动作 `targetId` 会被清成 null。
+  - `allowInterrupt`：1 允许打断、0 不允许（或不传）；为 1 时要带 `interruptPercent`（0~100 的整数）。
+  - `extraConfig`：规则话术、短信设置等扩展配置，不传按 `{}`。
+- `huru_faq({ action: "update", id, ... })`：只传要改的字段，其余沿用原详情；改了标准问会重新查重；写完回读核对。
+- `huru_faq({ action: "delete", id, confirm: true })`：删除，必须传 `confirm: true`（走 `knowledge/batch` type 3）。
+- `huru_faq({ action: "set_status", id, status })`：启用 / 停用，`status` 0 启用、1 停用（也认「启用」「停用」）。
+
+要让机器人用上 FAQ，还要在场景配置里写「启用 FAQ 知识库」和「FAQ 库」（见下面场景配置一节）。
 
 ## huru_publish（发布机器人）
 
@@ -165,11 +196,17 @@ AgentBot「语音」页签里的语音识别设置，走 `asrHotWord/asr/*` 接�
   组 ID 自己起（字母、数字、下划线、连字符），不能重复；必须且只能有一个 ID 为 `general` 的通用对话承接组；组名非空、最多 20 字、不重复；用途说明非空；话术至少 1 条，每条非空、最多 20 字。
 - 联动规则按写入后的最终状态校验：启用承接语时，启用智能承接、兜底承接语（最多 20 字）和固定承接组必须齐全；模式选自定义时，六项自定义提示词（常规和富文本的生成要求、表达风格、内容约束）必须都填；这六项要么都填、要么都留空。
 
-## 场景配置：配置模式、场景启用、转人工方式、采集变量（只走接口）
+## 场景配置：配置模式、场景启用、转人工方式、采集变量、FAQ 知识库（只走接口）
 
 - 配置模式：普通（`STANDARD`）或 专家（`EXPERT`）。专家模式要求专家 Prompt 非空；普通模式要求处理流程和完成条件非空。
 - 场景启用（开 / 关）：走单独的 `scene/enabled/update` 接口，带 `rowVersion`，写完回读核对。
 - 转人工方式（场景级）：`默认全局` / `默认路由` / `客服 张三（12345）` / `客服组 售后组` / `IVR 总机`。选了客服、客服组、IVR 必须带转接对象（名称或 id）。条件组级别的转人工方式写在「转人工条件」里。
+- FAQ 知识库（页面「关联知识 → FAQ知识库」，接口里没给这一段时按页面默认值显示）：
+  - 启用 FAQ 知识库（开 / 关）
+  - FAQ 库：选中的 FAQ 分组 id，用逗号、空格或换行分隔（如 `2, 11`）；启用 FAQ 知识库时至少选一个，且 id 要在可用的 FAQ 分类里（`v3/agent/config/faq/categories`，读不到分类清单时不拦）
+  - FAQ 命中时回复策略：`ORIGINAL`（直接返回FAQ答案）或 `AUTO_REWRITE`（模型改写）
+  - FAQ 命中置信度：95 ~ 100 的整数；候选 FAQ 数量：1 ~ 10 的整数；兜底候选最低置信度：40 ~ 94 的整数
+  - 页面规则：FAQ 与 RAG 二选一，启用 FAQ 时会把场景的 RAG 一并关掉（返回的 `warning` 里有说明）
 - 采集变量，正文格式：
 
   ```
@@ -183,7 +220,7 @@ AgentBot「语音」页签里的语音识别设置，走 `asrHotWord/asr/*` 接�
   ```
 
   绑定变量必填，写名称或 id，只能是可用于场景采集的变量；提取说明最多 200 字、收集策略最多 300 字、正例 / 反例每条非空且最多 50 字。
-- 关联工具、关联知识（FAQ / RAG）暂不支持。
+- 关联工具、RAG 暂不支持。
 
 全局配置一律走接口，不写页面表单：页面表单里的输入框不一定渲染（沉默提醒话术列表为空时，页面上只有「添加」按钮），页面自己的保存也会被接口拦（空列表会被拒）。沉默提醒话术写的是列表第 1 条，接口里没有这一段时会自动补成数组。接口要求兜底动作非空（否则返回 code 1010）：写转人工话术 / 挂断话术时，把「兜底动作」和话术放在同一次推送里。
 
