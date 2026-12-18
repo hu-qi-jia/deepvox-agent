@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "呼入机器人助手",
   "short_name": "呼入助手",
-  "version": "0.2.29",
+  "version": "0.2.30",
   "description": "给网易云商呼入机器人配置页的「处理流程」「场景知识」加展开编辑弹窗，内容实时同步回页面。",
   "icons": {
     "16": "icons/icon16.png",
@@ -33,10 +33,11 @@
   "content_scripts": [
     {
       "matches": [
-        "https://b.163.com/deepvox/agentbot*"
+        "https://b.163.com/deepvox*"
       ],
       "js": [
         "src/lib/value-codec.js",
+        "src/lib/route-wait.js",
         "src/lib/config.js",
         "src/lib/messages.js",
         "src/lib/fields.js",
@@ -59,7 +60,7 @@
     },
     {
       "matches": [
-        "https://b.163.com/deepvox/agentbot*"
+        "https://b.163.com/deepvox*"
       ],
       "js": [
         "src/content/page-bridge.js"

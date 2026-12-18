@@ -17,8 +17,6 @@
 (() => {
   'use strict';
 
-  if (!/^\/deepvox\/agentbot(\/|$)/.test(location.pathname)) return;
-
   const SOURCE_ISOLATED = 'prompt-kit:isolated';
   const SOURCE_MAIN = 'prompt-kit:main';
   const ACTION_WRITE_RICH = 'write-rich';
@@ -57,6 +55,8 @@
 
   window.addEventListener('message', (event) => {
     if (event.source !== window) return;
+    // 这个脚本在 /deepvox 的所有页面都会注入（等页内路由进入配置页），只响应配置页上的消息。
+    if (!/^\/deepvox\/agentbot(\/|$)/.test(location.pathname)) return;
     const data = event.data;
     if (!data || data.source !== SOURCE_ISOLATED || typeof data.requestId !== 'string') return;
     if (data.action !== ACTION_WRITE_RICH) return;

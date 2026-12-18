@@ -47,14 +47,22 @@ test('manifest 是 MV3，并声明了存储权限与弹窗', () => {
   assert.equal(manifest.action.default_popup, 'src/popup/popup.html');
 });
 
-test('内容脚本同时覆盖隔离世界与 MAIN 世界', () => {
+test('内容脚本同时覆盖隔离世界与 MAIN 世界，注入范围是 /deepvox 全部页面', () => {
   const scripts = manifest.content_scripts;
   assert.equal(scripts.length, 2);
   assert.ok(scripts.some((s) => s.world === 'MAIN'), '缺少 MAIN 世界脚本');
   assert.ok(scripts.some((s) => !s.world), '缺少隔离世界脚本');
   for (const s of scripts) {
-    assert.deepEqual(s.matches, ['https://b.163.com/deepvox/agentbot*']);
+    assert.deepEqual(s.matches, ['https://b.163.com/deepvox*'], '覆盖整个 /deepvox，页内路由切到 agentbot 时不用刷新');
   }
+});
+
+test('内容脚本等页内路由进入 agentbot 再启动（登录后落在别的 /deepvox 页面）', () => {
+  const index = read('src/content/index.js');
+  assert.match(index, /PromptRouteWait\.whenAgentbot\(boot\)/);
+  const bridge = read('src/content/page-bridge.js');
+  assert.match(bridge, /window\.addEventListener\('message'/);
+  assert.match(bridge, /location\.pathname/);
 });
 
 test('manifest 引用的文件都存在', () => {

@@ -561,3 +561,15 @@
   - 扩展 0.2.29，插件 0.4.6。
 - **为什么**：FAQ 是呼入机器人最常用的知识配置之一，和字段一样应该走 MCP；写入校验放在扩展里和现有列表类字段一致。
 - **代价 / 影响**：接口和规则都来自页面脚本，没有在真实机器人上调用过；`faqConfig_categoryIds` 只写 id，不更新 `faqConfig.categories`（详情里本来也没有这个键）；`category_order`、FAQ 批量移动 / 导入导出 / 训练没做。
+
+## 2026-12-18 — 登录后直接进配置页就能连上（注入范围放宽到 /deepvox*）
+
+- **背景**：正常登录后进入机器人配置页，弹窗显示「配置页 未连接」，刷新一次才能连上。原因是内容脚本只在 `https://b.163.com/deepvox/agentbot*` 注入：登录后页面先落在别的 `/deepvox/*` 页面（如机器人列表），再经 SPA 页内路由（pushState）切到 `/deepvox/agentbot`——页内路由不会重新注入内容脚本，所以端口没连上，刷新（整页加载）才注入。
+- **决定**：
+  - manifest 两个世界的 `matches` 都改成 `https://b.163.com/deepvox*`（同一个站点权限，不新增主机）。
+  - 新增 `src/lib/route-wait.js`：路径已经是 agentbot 立刻回调，否则监听 popstate / hashchange + 300ms 轮询兜底（pushState 不发事件），进入 `/deepvox/agentbot` 再回调一次并停止。
+  - `index.js` 把原来自执行的初始化包进 `boot()`，由 `PromptRouteWait.whenAgentbot(boot)` 触发。
+  - `page-bridge.js`（MAIN 世界）同样在所有 /deepvox 页面注入，收到消息时再核对路径，不在配置页就忽略。
+  - 扩展 0.2.30，插件 0.4.7。
+- **为什么**：SPA 站内跳转不会重新注入内容脚本，只有在整个 /deepvox 注入并等路由到位才能「点进去就连上」；同时不改变用户在配置页原地刷新时的行为。
+- **代价 / 影响**：内容脚本在所有 /deepvox 页面加载（列表、画布等），但只挂监听、不做 DOM 操作，直到路径变成 agentbot 才初始化；离开 agentbot 后已建立的连接仍保留（和原来点返回再前进时一样）。
